@@ -13,7 +13,7 @@ export const ownerAnalyticsEn = {
   sessionEnded: "Your session ended. Sign in again to see the figures.",
   retry: "Retry",
   signInAgain: "Sign in again",
-  needsSecondFactor: "Revenue and customer figures need your second factor. Verify your authenticator code and you will come back to this page. If it brings you straight back without asking, sign out and sign in again with your code.",
+  needsSecondFactor: "These owner figures need your second factor. Verify your authenticator code and you will come back to this page. If it brings you straight back without asking, sign out and sign in again with your code.",
   verifySecondFactor: "Verify code",
   loading: "Loading figures…",
   // Tabs

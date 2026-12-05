@@ -2,7 +2,7 @@ import { CardHead, HubFrame, HubState, Kpi, hubContext } from "@/components/owne
 import { Bars } from "@/components/owner-analytics/DrillChart";
 import { DataTable } from "@/components/owner-analytics/DataTable";
 import { BalanceForm, CostEntryForm, DeleteCost } from "@/components/owner-analytics/CostForms";
-import { readBalances, readCostEntries } from "@/lib/server/owner-analytics";
+import { readBalances, readCostEntries, secondFactorAsked } from "@/lib/server/owner-analytics";
 import { readMoneyFor, readSpendFor } from "@/lib/server/owner-analytics-data";
 import { grossProfit, monthlyResults, summarizeSpend } from "@/lib/owner-analytics/costs";
 import { costEntriesTable, monthlyTable, spendModelsTable, spendProvidersTable } from "@/lib/owner-analytics/cost-tables";
@@ -31,6 +31,8 @@ export default async function OwnerAnalyticsCosts({ searchParams }: { searchPara
     readBalances(),
     readCostEntries(`${(sel.previous ?? p).startDay.slice(0, 7)}-01`, `${p.endDay.slice(0, 7)}-01`),
   ]);
+  // 0286: one read refused for the code means the session is refused; nothing from the others is drawn as if measured.
+  if (secondFactorAsked(money, spend, balances, entries)) return <HubState state="second_factor" ctx={ctx} />;
   if (!money.ok) return <HubState state={money.reason} ctx={ctx} />;
   if (!spend.ok) {
     if (spend.reason === "missing") {

@@ -6,7 +6,7 @@ import type { Dictionary } from "@/lib/i18n";
 import { headers } from "next/headers";
 import { getChannelPath } from "@/lib/channels-path-server";
 import { PATH_HEADER, SEARCH_HEADER } from "@/lib/channels";
-import { mfaVerifyUrl } from "@/lib/security/admin-mfa";
+import { SecondFactorActions } from "@/components/auth/SecondFactorActions";
 import { EXPORT_REAUTH_MINUTES, ownerAccess, presentMode, type Access, type ReadFailure } from "@/lib/server/owner-analytics";
 import { parseSelection, selectionQuery, tashkentDay, type PeriodSelection } from "@/lib/owner-analytics/period";
 import { delta } from "@/lib/owner-analytics/period";
@@ -79,9 +79,7 @@ export async function HubState({ state, ctx }: { state: Access | ReadFailure; ct
         <div className="oa-card">
           <p className="oa-note">{d.needsSecondFactor}</p>
           <div className="oa-export">
-            <Link href={mfaVerifyUrl(await thisPage())} className="oa-chip">
-              {d.verifySecondFactor}
-            </Link>
+            <SecondFactorActions next={await thisPage()} verifyLabel={d.verifySecondFactor} linkClassName="oa-chip" />
           </div>
         </div>
       </div>

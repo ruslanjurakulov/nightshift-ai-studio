@@ -1,9 +1,10 @@
-"""Migration 0286: the owner analytics reads ask 0107's second-factor gate (Breach B882-5).
+"""Migration 0286: the owner analytics reads ask 0107's second-factor gate (Breach B882-5, Lens M1).
 
-Before 0286, owner_analytics_money / _people / _activity / _jobs checked only that the caller is the platform owner. With
+Before 0286, owner_analytics_money / _people / _activity / _jobs / _internal_list / _export_log (0182), _provider_spend /
+_balances / _costs / _model_activity (0184) and _fx_rates (0185) checked only that the caller is the platform owner. With
 owner_security_settings.admin_aal2_required on, an owner session that proved only a password (aal1), or whose authenticator code
 is older than recent_mfa_minutes, still read every payment and every person, while 0182's own export record and internal flag
-refused the same session with 'mfa_required' (NS401). Each test here would fail on 0182's bodies.
+refused the same session with 'mfa_required' (NS401). Each test here would fail on the earlier bodies.
 
 Every world is built inside one transaction that is rolled back.
 """
@@ -26,17 +27,54 @@ READS = {
     "people": ("select * from public.owner_analytics_people()", None),
     "activity": ("select * from public.owner_analytics_activity(%s, %s)", [FROM, FROM + timedelta(days=30)]),
     "jobs": ("select * from public.owner_analytics_jobs(%s, %s)", [FROM, TO]),
+    "internal_list": ("select * from public.owner_analytics_internal_list()", None),
+    "export_log": ("select * from public.owner_analytics_export_log(50)", None),
+    "provider_spend": ("select * from public.owner_analytics_provider_spend(%s, %s)", [FROM, TO]),
+    "balances": ("select * from public.owner_analytics_balances()", None),
+    "costs": ("select * from public.owner_analytics_costs(%s, %s)", [FROM.date(), TO.date()]),
+    "model_activity": ("select * from public.owner_analytics_model_activity(%s, %s)", [FROM, FROM + timedelta(days=30)]),
+    "fx_rates": ("select * from public.owner_analytics_fx_rates(%s, %s)", [FROM.date(), TO.date()]),
 }
 SIGS = {
     "money": "public.owner_analytics_money(timestamptz, timestamptz)",
     "people": "public.owner_analytics_people()",
     "activity": "public.owner_analytics_activity(timestamptz, timestamptz)",
     "jobs": "public.owner_analytics_jobs(timestamptz, timestamptz)",
+    "internal_list": "public.owner_analytics_internal_list()",
+    "export_log": "public.owner_analytics_export_log(integer)",
+    "provider_spend": "public.owner_analytics_provider_spend(timestamptz, timestamptz)",
+    "balances": "public.owner_analytics_balances()",
+    "costs": "public.owner_analytics_costs(date, date)",
+    "model_activity": "public.owner_analytics_model_activity(timestamptz, timestamptz)",
+    "fx_rates": "public.owner_analytics_fx_rates(date, date)",
 }
-BODY_0182 = {"money": "bdfaa4744c8ac591314a48f4f343b52f", "people": "65601b04ab14a5cc8f4ad022639ebc60",
-             "activity": "e1c1d3054c6324d66e9f2b66155d2934", "jobs": "72019f1f345661acc1416e1f500b9ac0"}
-BODY_0286 = {"money": "fb746360b009cb268d1c21c6f1cafd81", "people": "9c827a21d69674cd151f9930f42a2c25",
-             "activity": "d1aa77de08911be8de2b39bcccbdd61e", "jobs": "c9cfde92b42c8631055eb1e75529e4b4"}
+# The body each read had before 0286 (0182's, 0184's or 0185's), and 0286's.
+BODY_BEFORE = {
+    "money": "bdfaa4744c8ac591314a48f4f343b52f",
+    "people": "65601b04ab14a5cc8f4ad022639ebc60",
+    "activity": "e1c1d3054c6324d66e9f2b66155d2934",
+    "jobs": "72019f1f345661acc1416e1f500b9ac0",
+    "internal_list": "21c4db89271eef97b0a0c916f5eaad0c",
+    "export_log": "680f17b00756c61160170d379d2e7d45",
+    "provider_spend": "5a562451cf1637c5b34278ab21d8073b",
+    "balances": "0667330504c2ca25f04dce15e2b9fd01",
+    "costs": "b7b9c959bc0bc7e1ec58129f8c6fc657",
+    "model_activity": "f381a88523135b59a1bbdb5eb0ad4519",
+    "fx_rates": "4b397d7db5e9455f0da14b0407ae95f5",
+}
+BODY_0286 = {
+    "money": "fb746360b009cb268d1c21c6f1cafd81",
+    "people": "9c827a21d69674cd151f9930f42a2c25",
+    "activity": "d1aa77de08911be8de2b39bcccbdd61e",
+    "jobs": "c9cfde92b42c8631055eb1e75529e4b4",
+    "internal_list": "2cd77faa71acacf437276b8f3c8c78ba",
+    "export_log": "c16a8953e52362f86df9e3a672697e8f",
+    "provider_spend": "7b80321989b44156fbf3f14d0c03952f",
+    "balances": "ab57e481f1152b7ceea6284b8d5740e2",
+    "costs": "04857eb1dffa422180a28dc31ae50fed",
+    "model_activity": "3373846051d429d5acbe8ed8841403d1",
+    "fx_rates": "3461dfda5ae8116b15c13ddb044556f1",
+}
 MIGRATION = MIGRATIONS / "0286_owner_reads_second_factor.sql"
 ROLLBACK = REPO / "docs" / "sql" / "rollback_0286_owner_reads_second_factor.sql"
 MD5 = "select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc where oid = %s::regprocedure"
@@ -143,7 +181,7 @@ def test_a_non_owner_is_refused_as_before_and_learns_nothing_about_the_gate(conn
             assert not out.ok and out.sqlstate == "42501" and out.error == "not available", (who, name, out)
 
 
-def test_0286_is_live_with_0182s_owner_definer_search_path_and_grants(conn):
+def test_0286_is_live_with_the_earlier_owner_definer_search_path_and_grants(conn):
     with as_superuser(conn, commit=False) as su:
         for name, sig in SIGS.items():
             assert su.value(MD5, [sig]) == BODY_0286[name], name
@@ -162,8 +200,8 @@ def test_the_guard_refuses_a_drifted_body_by_name_and_the_rollback_round_trips(c
         out = su.run(rollback)
         assert out.ok, out
         for name, sig in SIGS.items():
-            assert su.value(MD5, [sig]) == BODY_0182[name], name
-        assert su.run(rollback).ok, "the rollback over 0182's bodies is a no-op"
+            assert su.value(MD5, [sig]) == BODY_BEFORE[name], name
+        assert su.run(rollback).ok, "the rollback over the earlier bodies is a no-op"
         assert su.run(migration).ok
         for name, sig in SIGS.items():
             assert su.value(MD5, [sig]) == BODY_0286[name], name
@@ -177,3 +215,17 @@ def test_the_guard_refuses_a_drifted_body_by_name_and_the_rollback_round_trips(c
         assert not back.ok and "owner_analytics_jobs" in back.error and "neither 0286" in back.error, back
         # Nothing was changed by either refusal: money is still 0286's.
         assert su.value(MD5, [SIGS["money"]]) == BODY_0286["money"]
+
+
+def test_a_drifted_0184_body_is_refused_by_name_as_0184s(conn):
+    # Lens M1 widened the guard to bodies from 0184 and 0185: a hand-edited balances is named, with its own file, and nothing moves.
+    migration = MIGRATION.read_text(encoding="utf-8")
+    rollback = ROLLBACK.read_text(encoding="utf-8").replace("begin;", "", 1).replace("commit;", "")
+    with as_superuser(conn, commit=False) as su:
+        body = su.value("select pg_get_functiondef(%s::regprocedure)", [SIGS["balances"]])
+        assert su.run(body.replace("return query", "return query /* by hand */", 1)).ok
+        drifted = su.run(migration)
+        assert not drifted.ok and "owner_analytics_balances" in drifted.error and "neither 0184" in drifted.error, drifted
+        back = su.run(rollback)
+        assert not back.ok and "owner_analytics_balances" in back.error and "neither 0286" in back.error, back
+        assert su.value(MD5, [SIGS["fx_rates"]]) == BODY_0286["fx_rates"]

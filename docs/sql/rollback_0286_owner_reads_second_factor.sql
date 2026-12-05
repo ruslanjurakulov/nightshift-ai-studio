@@ -7,9 +7,10 @@
 --   payment and every person while the gate is on).
 -- WHAT COMES BACK, byte for byte: 0182's owner_analytics_money, _people, _activity and _jobs (md5 of prosrc with white space folded
 --   bdfaa4744c8ac591314a48f4f343b52f, 65601b04ab14a5cc8f4ad022639ebc60, e1c1d3054c6324d66e9f2b66155d2934,
---   72019f1f345661acc1416e1f500b9ac0), their 0182 comments, execute for authenticated only.
--- WHAT IT DOES: 0. REFUSES (changes nothing) if any of the four is neither 0286's nor 0182's body. 1. Puts 0182's bodies back.
---   2. Asserts them, the owner, SECURITY DEFINER, the pinned search_path and the grants.
+--   72019f1f345661acc1416e1f500b9ac0), 0182's _internal_list and _export_log, 0184's _provider_spend, _balances, _costs and
+--   _model_activity, and 0185's _fx_rates (the same md5 order as the guard below), their comments, execute for authenticated only.
+-- WHAT IT DOES: 0. REFUSES (changes nothing) if any of the eleven is neither 0286's body nor its earlier one. 1. Puts the earlier
+--   bodies back. 2. Asserts them, the owner, SECURITY DEFINER, the pinned search_path and the grants.
 -- The app keeps reading NS401 as "second factor"; without 0286 the database never sends it from these reads.
 
 begin;
@@ -19,8 +20,9 @@ do $$
 declare
   h text;
 begin
-  if to_regprocedure('public.admin_aal_ok()') is null or to_regprocedure('public.owner_analytics_is_owner()') is null then
-    raise exception 'rollback 0286 needs 0107_owner_safety.sql (admin_aal_ok) and 0182_owner_analytics.sql: apply them first';
+  if to_regprocedure('public.admin_aal_ok()') is null or to_regprocedure('public.owner_analytics_is_owner()') is null
+     or to_regprocedure('public.owner_analytics_costs(date, date)') is null or to_regprocedure('public.owner_analytics_fx_rates(date, date)') is null then
+    raise exception 'rollback 0286 needs 0107_owner_safety.sql (admin_aal_ok), 0182_owner_analytics.sql, 0184_owner_costs.sql and 0185_owner_fx_rates.sql: apply them first';
   end if;
   select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) into h
     from pg_proc p where p.oid = to_regprocedure('public.owner_analytics_money(timestamp with time zone, timestamp with time zone)');
@@ -41,6 +43,41 @@ begin
     from pg_proc p where p.oid = to_regprocedure('public.owner_analytics_jobs(timestamp with time zone, timestamp with time zone)');
   if h is null or h <> all (array['c9cfde92b42c8631055eb1e75529e4b4', '72019f1f345661acc1416e1f500b9ac0']) then
     raise exception 'rollback 0286: public.owner_analytics_jobs(timestamp with time zone, timestamp with time zone) is neither 0286''s body nor 0182''s (md5 %): read the live body first', coalesce(h, 'missing');
+  end if;
+  select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) into h
+    from pg_proc p where p.oid = to_regprocedure('public.owner_analytics_provider_spend(timestamp with time zone, timestamp with time zone)');
+  if h is null or h <> all (array['7b80321989b44156fbf3f14d0c03952f', '5a562451cf1637c5b34278ab21d8073b']) then
+    raise exception 'rollback 0286: public.owner_analytics_provider_spend(timestamp with time zone, timestamp with time zone) is neither 0286''s body nor 0184''s (md5 %): read the live body first', coalesce(h, 'missing');
+  end if;
+  select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) into h
+    from pg_proc p where p.oid = to_regprocedure('public.owner_analytics_balances()');
+  if h is null or h <> all (array['ab57e481f1152b7ceea6284b8d5740e2', '0667330504c2ca25f04dce15e2b9fd01']) then
+    raise exception 'rollback 0286: public.owner_analytics_balances() is neither 0286''s body nor 0184''s (md5 %): read the live body first', coalesce(h, 'missing');
+  end if;
+  select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) into h
+    from pg_proc p where p.oid = to_regprocedure('public.owner_analytics_costs(date, date)');
+  if h is null or h <> all (array['04857eb1dffa422180a28dc31ae50fed', 'b7b9c959bc0bc7e1ec58129f8c6fc657']) then
+    raise exception 'rollback 0286: public.owner_analytics_costs(date, date) is neither 0286''s body nor 0184''s (md5 %): read the live body first', coalesce(h, 'missing');
+  end if;
+  select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) into h
+    from pg_proc p where p.oid = to_regprocedure('public.owner_analytics_model_activity(timestamp with time zone, timestamp with time zone)');
+  if h is null or h <> all (array['3373846051d429d5acbe8ed8841403d1', 'f381a88523135b59a1bbdb5eb0ad4519']) then
+    raise exception 'rollback 0286: public.owner_analytics_model_activity(timestamp with time zone, timestamp with time zone) is neither 0286''s body nor 0184''s (md5 %): read the live body first', coalesce(h, 'missing');
+  end if;
+  select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) into h
+    from pg_proc p where p.oid = to_regprocedure('public.owner_analytics_fx_rates(date, date)');
+  if h is null or h <> all (array['3461dfda5ae8116b15c13ddb044556f1', '4b397d7db5e9455f0da14b0407ae95f5']) then
+    raise exception 'rollback 0286: public.owner_analytics_fx_rates(date, date) is neither 0286''s body nor 0185''s (md5 %): read the live body first', coalesce(h, 'missing');
+  end if;
+  select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) into h
+    from pg_proc p where p.oid = to_regprocedure('public.owner_analytics_internal_list()');
+  if h is null or h <> all (array['2cd77faa71acacf437276b8f3c8c78ba', '21c4db89271eef97b0a0c916f5eaad0c']) then
+    raise exception 'rollback 0286: public.owner_analytics_internal_list() is neither 0286''s body nor 0182''s (md5 %): read the live body first', coalesce(h, 'missing');
+  end if;
+  select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) into h
+    from pg_proc p where p.oid = to_regprocedure('public.owner_analytics_export_log(integer)');
+  if h is null or h <> all (array['c16a8953e52362f86df9e3a672697e8f', '680f17b00756c61160170d379d2e7d45']) then
+    raise exception 'rollback 0286: public.owner_analytics_export_log(integer) is neither 0286''s body nor 0182''s (md5 %): read the live body first', coalesce(h, 'missing');
   end if;
 end $$;
 
@@ -338,6 +375,329 @@ comment on function public.owner_analytics_jobs(timestamptz, timestamptz) is
 revoke all on function public.owner_analytics_jobs(timestamptz, timestamptz) from public, anon, authenticated, service_role;
 grant execute on function public.owner_analytics_jobs(timestamptz, timestamptz) to authenticated;
 
+-- 0184's owner_analytics_provider_spend body, byte for byte.
+create or replace function public.owner_analytics_provider_spend(p_from timestamptz, p_to timestamptz)
+  returns table (
+    day            date,
+    source         text,
+    provider       text,
+    model          text,
+    internal       boolean,
+    cost_rows      bigint,
+    usd_known      numeric,
+    unpriced_count bigint
+  )
+  language plpgsql stable security definer set search_path = public, pg_temp
+as $$
+#variable_conflict use_column
+declare
+  v_internal uuid[];
+begin
+  if not public.owner_analytics_is_owner() then
+    raise exception 'not available' using errcode = '42501';
+  end if;
+  if p_from is null or p_to is null or p_to <= p_from or p_to - p_from > interval '1100 days' then
+    raise exception 'a window is a start before its end, at most 1100 days' using errcode = '22023';
+  end if;
+  v_internal := array(select public.owner_analytics_internal_org_ids());
+
+  return query
+  select (c.recorded_at at time zone 'Asia/Tashkent')::date,
+         'creative'::text,
+         c.provider,
+         coalesce(c.vendor_model, c.route, 'unknown'),
+         coalesce(c.org_id = any (v_internal), false),
+         count(*),
+         -- Only the priced rows are summed; the unpriced ones are counted beside it, never added as 0.
+         coalesce(sum(c.usd_estimate), 0),
+         count(*) filter (where c.usd_estimate is null)
+    from public.creative_job_costs c
+   where c.recorded_at >= p_from and c.recorded_at < p_to
+   group by 1, 3, 4, 5
+  union all
+  -- The pipeline's own videos (the operator's channels): internal by nature, so flagged as such and left out unless asked. The
+  -- provider is named as 0106's owner_provider_spend names it (tts_characters -> elevenlabs, gemini_* -> gemini, broll:<p>,
+  -- image:<p>), so the same vendor is one row, not a unit. recorded_at is text (0002): an ISO-dated row is placed on its day
+  -- (prefiltered as text, so the scan stays cheap); a row whose date cannot be read is returned with day = null — undated,
+  -- counted, and making the total incomplete — never silently dropped.
+  select case when v.recorded_at ~ '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])' then left(v.recorded_at, 10)::date end,
+         'pipeline'::text,
+         coalesce(nullif(lower(btrim(case
+               when v.unit = 'tts_characters' then 'elevenlabs'
+               when v.unit in ('gemini_input_tokens', 'gemini_output_tokens') then 'gemini'
+               when v.unit = 'video_gen_clips' and v.stage ~ '^broll:.+' then substring(v.stage from '^broll:(.+)$')
+               when v.unit = 'image_generations' and v.stage ~ '^image:.+' then substring(v.stage from '^image:(.+)$')
+               else split_part(v.unit, '_', 1) end)), ''), 'unknown'),
+         v.unit,
+         true,
+         count(*),
+         coalesce(sum(v.estimated_usd), 0)::numeric,
+         count(*) filter (where v.estimated_usd is null)
+    from public.video_costs v
+   where (v.recorded_at ~ '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])'
+          and left(v.recorded_at, 10) >= to_char((p_from at time zone 'Asia/Tashkent')::date, 'YYYY-MM-DD')
+          and left(v.recorded_at, 10) < to_char((p_to at time zone 'Asia/Tashkent')::date + 1, 'YYYY-MM-DD'))
+      or v.recorded_at !~ '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])'
+   group by 1, 3, 4
+   -- Every grouping column, so OFFSET paging never repeats or skips a row on a tie.
+   order by 1 nulls first, 2, 3, 4, 5
+   limit 50000;
+end
+$$;
+
+comment on function public.owner_analytics_provider_spend(timestamptz, timestamptz) is
+  'Migration 0184: provider cost in [p_from, p_to) by Tashkent day (pipeline rows by their recorded date; undated ones with day = null), source (creative jobs / the pipeline), provider and model: how many cost rows, the sum of the priced ones, and how many were unpriced (unknown, never 0). Platform owner only; read-only.';
+
+revoke all on function public.owner_analytics_provider_spend(timestamptz, timestamptz) from public, anon, authenticated, service_role;
+grant execute on function public.owner_analytics_provider_spend(timestamptz, timestamptz) to authenticated;
+
+-- 0184's owner_analytics_balances body, byte for byte.
+create or replace function public.owner_analytics_balances()
+  returns table (provider text, metric text, remaining double precision, total double precision, unit text, source text,
+                 checked_at timestamptz)
+  language plpgsql stable security definer set search_path = public, pg_temp
+as $$
+#variable_conflict use_column
+begin
+  if not public.owner_analytics_is_owner() then
+    raise exception 'not available' using errcode = '42501';
+  end if;
+  -- The provider's own newest reading and the owner's newest typed one, each per provider and metric, side by side: the page
+  -- shows both, labelled, and never lets one stand in for the other.
+  return query
+  (select distinct on (b.provider, b.metric)
+          b.provider, b.metric, b.remaining, b.total, b.unit, 'api'::text, b.checked_at
+     from public.provider_balances b
+    where b.source = 'api'
+    order by b.provider, b.metric, b.checked_at desc, b.id desc
+    limit 500)
+  union all
+  (select distinct on (m.provider, m.metric)
+          m.provider, m.metric, m.remaining, null::double precision, m.unit, 'manual'::text, m.entered_at
+     from public.owner_manual_balances m
+    order by m.provider, m.metric, m.entered_at desc, m.id desc
+    limit 500);
+end
+$$;
+
+comment on function public.owner_analytics_balances() is
+  'Migration 0184: the newest balance per provider and metric from the provider''s API (provider_balances, source api) and, separately, the newest one the owner typed in (owner_manual_balances, source manual), each with its time. Platform owner only; read-only.';
+
+revoke all on function public.owner_analytics_balances() from public, anon, authenticated, service_role;
+grant execute on function public.owner_analytics_balances() to authenticated;
+
+-- 0184's owner_analytics_costs body, byte for byte.
+create or replace function public.owner_analytics_costs(p_from_month date, p_to_month date)
+  returns table (id bigint, month date, category text, amount_usd numeric, note text, entered_by uuid, entered_at timestamptz)
+  language plpgsql stable security definer set search_path = public, pg_temp
+as $$
+#variable_conflict use_column
+begin
+  if not public.owner_analytics_is_owner() then
+    raise exception 'not available' using errcode = '42501';
+  end if;
+  if p_from_month is null or p_to_month is null or p_to_month < p_from_month then
+    raise exception 'a range of months is a first month no later than the last' using errcode = '22023';
+  end if;
+  return query
+  select e.id, e.month, e.category, e.amount_usd, e.note, e.entered_by, e.entered_at
+    from public.owner_cost_entries e
+   where e.month >= date_trunc('month', p_from_month)::date and e.month <= p_to_month
+   order by e.month, e.category, e.id
+   limit 5000;
+end
+$$;
+
+comment on function public.owner_analytics_costs(date, date) is
+  'Migration 0184: the owner''s cost entries for a range of months. Platform owner only; read-only.';
+
+revoke all on function public.owner_analytics_costs(date, date) from public, anon, authenticated, service_role;
+grant execute on function public.owner_analytics_costs(date, date) to authenticated;
+
+-- 0184's owner_analytics_model_activity body, byte for byte.
+create or replace function public.owner_analytics_model_activity(p_from timestamptz, p_to timestamptz)
+  returns table (
+    model           text,
+    unit            text,
+    jobs            bigint,
+    completed       bigint,
+    failed          bigint,
+    quota_failed    bigint,
+    units           numeric,
+    units_counted   bigint,
+    first_at        timestamptz,
+    last_at         timestamptz,
+    last_status     text,
+    last_error_code text,
+    last_ok_at      timestamptz,
+    last_quota_at   timestamptz
+  )
+  language plpgsql stable security definer set search_path = public, pg_temp
+as $$
+#variable_conflict use_column
+begin
+  if not public.owner_analytics_is_owner() then
+    raise exception 'not available' using errcode = '42501';
+  end if;
+  if p_from is null or p_to is null or p_to <= p_from or p_to - p_from > interval '200 days' then
+    raise exception 'a window is a start before its end, at most 200 days' using errcode = '22023';
+  end if;
+
+  return query
+  with w as (
+    select j.id, coalesce(j.routed_model, j.requested_model, 'unknown') as m,
+           coalesce(j.credit_unit, 'unknown') as u,
+           j.status, j.error_code, j.quantity, j.created_at, coalesce(j.finished_at, j.created_at) as ended_at
+      from public.creative_jobs j
+     where j.created_at >= p_from and j.created_at < p_to
+  ),
+  newest as (
+    select distinct on (w.m) w.m, w.status, w.error_code
+      from w
+     order by w.m, w.created_at desc
+  ),
+  -- A routed job that a model refused for want of balance moves on to the next model (reroute_creative_job, 0088): the job row
+  -- then names the model that ran, and the refusal lives only in the platform-only route row, tried[k] refused with reasons[k].
+  -- Without this, a provider whose balance is spent would never read as empty while routing hides it.
+  refused as (
+    select r.tried ->> (k.i - 1)::int as m, w.created_at as at
+      from w
+      join public.creative_job_routes r on r.job_id = w.id
+      cross join lateral jsonb_array_elements_text(r.reasons) with ordinality as k(reason, i)
+     where k.reason = 'quota'
+  ),
+  marks as (
+    select m,
+           max(at) filter (where kind = 'ok') as ok_at,
+           max(at) filter (where kind = 'quota') as quota_at
+      from (
+        select w.m, w.ended_at as at, 'ok' as kind from w where w.status = 'completed'
+        union all
+        select w.m, w.ended_at, 'quota' from w where w.status = 'failed' and w.error_code = 'quota'
+        union all
+        select refused.m, refused.at, 'quota' from refused where refused.m is not null
+      ) e
+     group by m
+  )
+  select w.m, w.u,
+         count(*),
+         count(*) filter (where w.status = 'completed'),
+         count(*) filter (where w.status = 'failed'),
+         count(*) filter (where w.status = 'failed' and w.error_code = 'quota'),
+         coalesce(sum(w.quantity), 0),
+         -- How many jobs said how much they used: a job with no quantity must not read as one that used nothing.
+         count(w.quantity),
+         min(w.created_at),
+         max(w.created_at),
+         n.status,
+         n.error_code,
+         mk.ok_at,
+         mk.quota_at
+    from w
+    join newest n on n.m = w.m
+    left join marks mk on mk.m = w.m
+   group by w.m, w.u, n.status, n.error_code, mk.ok_at, mk.quota_at
+  union all
+  -- A model that only ever refused inside routing has no job row of its own: it still gets a line, with no job counted.
+  select mk.m, 'unknown', 0, 0, 0, 0, 0, 0, null, null, null, null, mk.ok_at, mk.quota_at
+    from marks mk
+   where not exists (select 1 from w where w.m = mk.m)
+   order by 1, 2
+   limit 5000;
+end
+$$;
+
+comment on function public.owner_analytics_model_activity(timestamptz, timestamptz) is
+  'Migration 0184: creative jobs in [p_from, p_to) by model and unit — counts by outcome, units used, first and last time, how the newest job of each model ended — and per model the last completion and the last refusal for want of balance (quota), routing failovers included. At most 200 days. Platform owner only; read-only.';
+
+revoke all on function public.owner_analytics_model_activity(timestamptz, timestamptz) from public, anon, authenticated, service_role;
+grant execute on function public.owner_analytics_model_activity(timestamptz, timestamptz) to authenticated;
+
+-- 0185's owner_analytics_fx_rates body, byte for byte.
+create or replace function public.owner_analytics_fx_rates(p_from date, p_to date)
+  returns table (rate_date date, currency text, uzs_per_unit numeric, source text, entered_at timestamptz)
+  language plpgsql stable security definer set search_path = public, pg_temp
+as $$
+#variable_conflict use_column
+begin
+  if not public.owner_analytics_is_owner() then
+    raise exception 'not available' using errcode = '42501';
+  end if;
+  if p_from is null or p_to is null or p_to < p_from or p_to - p_from > 1100 then
+    raise exception 'a range of days is a first day no later than the last, at most 1100 days' using errcode = '22023';
+  end if;
+  return query
+  select r.rate_date, r.currency, r.uzs_per_unit, r.source, r.entered_at
+    from public.owner_fx_rates r
+   where r.rate_date between p_from and p_to
+   order by r.rate_date, r.currency
+   limit 5000;
+end
+$$;
+
+comment on function public.owner_analytics_fx_rates(date, date) is
+  'Migration 0185: the frozen rates for a range of days. Platform owner only; read-only.';
+
+revoke all on function public.owner_analytics_fx_rates(date, date) from public, anon, authenticated, service_role;
+grant execute on function public.owner_analytics_fx_rates(date, date) to authenticated;
+
+-- 0182's owner_analytics_internal_list body, byte for byte.
+create or replace function public.owner_analytics_internal_list()
+  returns table (org_id uuid, name text, source text, reason text, flagged_at timestamptz)
+  language plpgsql stable security definer set search_path = public, pg_temp
+as $$
+#variable_conflict use_column
+begin
+  if not public.owner_analytics_is_owner() then
+    raise exception 'not available' using errcode = '42501';
+  end if;
+  return query
+  select o.id,
+         o.name,
+         case when o.id = public.default_org_id() then 'default'
+              when f.org_id is not null then 'flag'
+              else 'roster' end,
+         f.reason,
+         f.flagged_at
+    from public.organizations o
+    left join public.owner_analytics_internal_orgs f on f.org_id = o.id
+   where o.id in (select public.owner_analytics_internal_org_ids())
+   order by 3, o.name
+   limit 500;
+end
+$$;
+
+comment on function public.owner_analytics_internal_list() is
+  'Migration 0182: the workspaces the analytics hub treats as internal, and why (default, roster-owned, or flagged with a reason). Platform owner only; read-only.';
+
+revoke all on function public.owner_analytics_internal_list() from public, anon, authenticated, service_role;
+grant execute on function public.owner_analytics_internal_list() to authenticated;
+
+-- 0182's owner_analytics_export_log body, byte for byte.
+create or replace function public.owner_analytics_export_log(p_limit integer default 50)
+  returns table (id bigint, actor_user_id uuid, what text, format text, period_from timestamptz, period_to timestamptz,
+                 present_mode boolean, created_at timestamptz)
+  language plpgsql stable security definer set search_path = public, pg_temp
+as $$
+#variable_conflict use_column
+begin
+  if not public.owner_analytics_is_owner() then
+    raise exception 'not available' using errcode = '42501';
+  end if;
+  return query
+  select e.id, e.actor_user_id, e.what, e.format, e.period_from, e.period_to, e.present_mode, e.created_at
+    from public.owner_analytics_exports e
+   order by e.created_at desc, e.id desc
+   limit greatest(1, least(coalesce(p_limit, 50), 500));
+end
+$$;
+
+comment on function public.owner_analytics_export_log(integer) is
+  'Migration 0182: the newest owner analytics exports (at most 500). Platform owner only; read-only.';
+
+revoke all on function public.owner_analytics_export_log(integer) from public, anon, authenticated, service_role;
+grant execute on function public.owner_analytics_export_log(integer) to authenticated;
+
 do $$
 declare
   pair text[];
@@ -348,7 +708,14 @@ begin
     ['public.owner_analytics_money(timestamp with time zone, timestamp with time zone)', 'bdfaa4744c8ac591314a48f4f343b52f'],
     ['public.owner_analytics_people()', '65601b04ab14a5cc8f4ad022639ebc60'],
     ['public.owner_analytics_activity(timestamp with time zone, timestamp with time zone)', 'e1c1d3054c6324d66e9f2b66155d2934'],
-    ['public.owner_analytics_jobs(timestamp with time zone, timestamp with time zone)', '72019f1f345661acc1416e1f500b9ac0']
+    ['public.owner_analytics_jobs(timestamp with time zone, timestamp with time zone)', '72019f1f345661acc1416e1f500b9ac0'],
+    ['public.owner_analytics_provider_spend(timestamp with time zone, timestamp with time zone)', '5a562451cf1637c5b34278ab21d8073b'],
+    ['public.owner_analytics_balances()', '0667330504c2ca25f04dce15e2b9fd01'],
+    ['public.owner_analytics_costs(date, date)', 'b7b9c959bc0bc7e1ec58129f8c6fc657'],
+    ['public.owner_analytics_model_activity(timestamp with time zone, timestamp with time zone)', 'f381a88523135b59a1bbdb5eb0ad4519'],
+    ['public.owner_analytics_fx_rates(date, date)', '4b397d7db5e9455f0da14b0407ae95f5'],
+    ['public.owner_analytics_internal_list()', '21c4db89271eef97b0a0c916f5eaad0c'],
+    ['public.owner_analytics_export_log(integer)', '680f17b00756c61160170d379d2e7d45']
   ] loop
     fn := to_regprocedure(pair[1]);
     if fn is null then
@@ -356,7 +723,7 @@ begin
     end if;
     select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) into got from pg_proc p where p.oid = fn;
     if got <> pair[2] then
-      raise exception 'rollback 0286 end state: % does not hold 0182''s body (md5 %)', pair[1], got;
+      raise exception 'rollback 0286 end state: % does not hold its pre-0286 body (md5 %)', pair[1], got;
     end if;
     if not exists (select 1 from pg_proc p
                     where p.oid = fn

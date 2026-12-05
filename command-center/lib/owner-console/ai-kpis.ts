@@ -55,7 +55,13 @@ function gap(why: string): { state: "unknown"; why: string } | { state: "error" 
 }
 
 export function revenueTodayCard(money: MoneyRead, nowMs: number): KpiCard<number> {
-  if (!money.ok) return money.reason === "missing" ? { state: "unknown", why: "migration 0182 is not applied" } : { state: "error" };
+  if (!money.ok) {
+    if (money.reason === "missing") return { state: "unknown", why: "migration 0182 is not applied" };
+    // 0286: refused for the code, not broken, and "Retry" cannot fix it. OwnerFacts' whyText shows this as its translated
+    // "second factor" reason (it matches the words "second factor").
+    if (money.reason === "second_factor") return { state: "unknown", why: "second factor required (0286)" };
+    return { state: "error" };
+  }
   const s = summarize(money.data, { from: tashkentDayStart(nowMs), to: new Date(nowMs).toISOString() });
   // A sale with no amount makes the total a floor: the facts builder says "unknown" for the same case, and so does this card.
   if (s.netBeforeFees.unknownCount > 0) return { state: "unknown", why: `${s.netBeforeFees.unknownCount} payment(s) had no amount` };

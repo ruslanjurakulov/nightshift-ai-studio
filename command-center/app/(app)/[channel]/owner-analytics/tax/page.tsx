@@ -1,7 +1,7 @@
 import { CardHead, HubFrame, HubState, hubContext } from "@/components/owner-analytics/HubFrame";
 import { DataTable } from "@/components/owner-analytics/DataTable";
 import { FxForm } from "@/components/owner-analytics/CostForms";
-import { readFxRates } from "@/lib/server/owner-analytics";
+import { readFxRates, secondFactorAsked } from "@/lib/server/owner-analytics";
 import { readMoneyFor } from "@/lib/server/owner-analytics-data";
 import { applyScope } from "@/lib/owner-analytics/money";
 import { monthlyTotals, quarterlyTotals, registerRows, registerTable, totalsTable } from "@/lib/owner-analytics/tax";
@@ -24,6 +24,8 @@ export default async function OwnerAnalyticsTax({ searchParams }: { searchParams
   const p = sel.current;
 
   const [money, fx] = await Promise.all([readMoneyFor(sel), readFxRates(p.startDay, p.endDay)]);
+  // 0286: one read refused for the code means the session is refused; nothing from the others is drawn as if measured.
+  if (secondFactorAsked(money, fx)) return <HubState state="second_factor" ctx={ctx} />;
   if (!money.ok) return <HubState state={money.reason} ctx={ctx} />;
   const rows = registerRows(applyScope(money.data, sel.includeInternal), fx.ok ? fx.data : [], p);
   const currencies = [...new Set(rows.map((r) => r.currency).filter((c): c is string => Boolean(c) && c !== "UZS"))];
