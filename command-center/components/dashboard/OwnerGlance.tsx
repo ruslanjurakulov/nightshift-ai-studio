@@ -57,7 +57,7 @@ export function OwnerGlance({
             <li key={t.key} className={t.wide ? "col-span-2 min-w-0" : "min-w-0"}>
               <Link
                 href={t.href}
-                className="flex min-h-[5.25rem] flex-col justify-between gap-1 rounded-xl border bg-[var(--color-panel)] p-3 transition-colors hover:bg-[var(--color-hover)]"
+                className="flex min-h-[5.25rem] flex-col justify-between gap-1 rounded-xl border bg-[var(--color-panel)] p-3 [overflow-wrap:anywhere] transition-colors hover:bg-[var(--color-hover)]"
                 style={{ borderColor: flagged ? TONE_VAR[t.tone] : "var(--color-border)" }}
               >
                 <span className="text-xs leading-tight text-[var(--color-muted)]">{t.label}</span>

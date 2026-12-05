@@ -1,13 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 import { fmt } from "@/lib/i18n";
-import { nextFocusIndex } from "@/lib/feedback";
 import { typedMatches } from "@/lib/confirm-tier";
 import { useToast } from "@/components/feedback/ToastProvider";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/Sheet";
 
 export interface ConfirmDetail {
   label: string;
@@ -28,10 +27,14 @@ export interface ConfirmOptions {
   cancelLabel?: string;
   /** "danger" (the default, a solid red key) or "primary" for a consequential but not destructive action. */
   tone?: "danger" | "primary";
+  /** Let a tall question start at its heading when Cancel sits below the visible part of the sheet. */
+  focusTitleWhenCancelClipped?: boolean;
   /** Facts to read before agreeing — who, how much — shown under the message. */
   details?: ConfirmDetail[];
   /** Tier 3: this text must be typed (case, spaces and ʻ ignored) before the key works. */
   typeToConfirm?: string;
+  /** Require an exact match for identifiers that the server compares verbatim. */
+  exactConfirmation?: boolean;
   /**
    * A statement the person must tick before the key works ("I checked rights and AI-content labels"). Unticked on
    * every new question; the key stays disabled until it is ticked.
@@ -41,15 +44,13 @@ export interface ConfirmOptions {
    * The work itself. With it the sheet stays open while it runs: both keys lock
    * (a second tap does nothing), the key shows a spinner, and a failure — `false`,
    * a returned message or a throw — is shown in the sheet with the keys live
-   * again. Resolves the confirm as `true` only once the work succeeded.
+   * again. Receives the input verbatim (empty when no text is requested).
+   * Resolves the confirm as `true` only once the work succeeded.
    */
-  run?: () => Promise<boolean | string | void>;
+  run?: (typed: string) => Promise<boolean | string | void>;
   /** Shown as a toast once `run` has succeeded (so the result is seen after the sheet closes). */
   successMessage?: string;
 }
-
-const FOCUSABLE =
-  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
  * A modal "are you sure" for destructive actions, in place of window.confirm —
@@ -57,9 +58,12 @@ const FOCUSABLE =
  * warning rather than the product, and is suppressed outright by some embedded
  * browsers (the action then silently never runs).
  *
- * Focus moves to Cancel on open, so a stray Enter backs out rather than
- * destroying something; Tab is kept inside; Escape and the scrim cancel; and
- * focus returns to whatever opened it.
+ * Focus moves to Cancel on open, or to the heading for an opted-in tall
+ * question. Tab is kept inside; Escape and the scrim cancel; and
+ * focus returns to whatever opened it. The shell is the shared Sheet
+ * (components/ui, Radix) with the alertdialog role: at the bottom of a phone,
+ * in thumb reach, and centred from 640px. While the work runs, neither Escape
+ * nor a press outside can close it.
  */
 export function ConfirmDialog({
   open,
@@ -71,12 +75,10 @@ export function ConfirmDialog({
   onResolve: (ok: boolean) => void;
 }) {
   const { t } = useI18n();
-  const titleId = useId();
-  const bodyId = useId();
   const ackHintId = useId();
   const panel = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
-  const opener = useRef<HTMLElement | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [typed, setTyped] = useState("");
@@ -92,13 +94,32 @@ export function ConfirmDialog({
     };
   }, []);
 
-  // Each new question starts clean.
+  // The question on screen now. A run that finishes after its question was replaced (a second ask settles the first as
+  // "no") must not answer the new one: its yes was given to a different question.
+  const asking = useRef<ConfirmOptions | null>(options);
+  asking.current = options;
+
+  const focusTitleWhenCancelClipped = options?.focusTitleWhenCancelClipped;
+  const focusQuestion = useCallback(() => {
+    const sheet = panel.current;
+    const safeKey = cancelRef.current;
+    if (!sheet || !safeKey) return;
+    sheet.scrollTop = 0;
+    const title = focusTitleWhenCancelClipped ? titleRef.current : null;
+    const cancelClipped = title && safeKey.getBoundingClientRect().bottom > sheet.getBoundingClientRect().bottom;
+    (cancelClipped ? title : safeKey).focus({ preventScroll: true });
+  }, [focusTitleWhenCancelClipped]);
+
+  // Each new question starts clean at the top of the sheet.
   useEffect(() => {
     lock.current = false;
     setBusy(false);
     setFailure(null);
     setTyped("");
     setAcknowledged(false);
+    if (open && options) focusQuestion();
+    // Only a new question resets; `open` follows it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [options]);
 
   // A failed attempt disabled the keys for a moment: put focus back on the safe one.
@@ -106,45 +127,29 @@ export function ConfirmDialog({
     if (failure) cancelRef.current?.focus();
   }, [failure]);
 
-  useEffect(() => {
-    if (!open) return;
-    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    // Focus the safe key WITHOUT scrolling to it: on a long sheet (a post's three texts) the key is at the bottom, and
-    // focusing it the usual way opened the sheet scrolled down past the words and "this goes public". Start at the top.
-    cancelRef.current?.focus({ preventScroll: true });
-    if (panel.current) panel.current.scrollTop = 0;
-    // The page behind must not scroll under a modal on a phone.
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      // The opener may have re-rendered away (a row removed); only return focus
-      // to it while it is still on the page.
-      const el = opener.current;
-      if (el && el.isConnected) el.focus();
-    };
-  }, [open]);
+  const matches = (word: string) => options?.exactConfirmation ? typed === word : typedMatches(typed, word);
 
   async function go() {
     if (lock.current || !options) return;
-    if (options.typeToConfirm && !typedMatches(typed, options.typeToConfirm)) return;
+    if (options.typeToConfirm && !matches(options.typeToConfirm)) return;
     if (options.acknowledge && !acknowledged) return;
     if (!options.run) {
       onResolve(true);
       return;
     }
+    const question = options;
     lock.current = true;
     setBusy(true);
     setFailure(null);
     let problem: string | null = null;
     try {
-      const out = await options.run();
+      const out = await options.run(typed);
       if (out === false) problem = t.ownerSafety.actionFailed;
       else if (typeof out === "string" && out) problem = out;
     } catch {
       problem = t.ownerSafety.actionFailed;
     }
-    if (!alive.current) return;
+    if (!alive.current || asking.current !== question) return;
     if (problem === null) {
       onResolve(true);
       return;
@@ -160,54 +165,64 @@ export function ConfirmDialog({
     onResolve(false);
   }
 
-  function onKeyDown(e: React.KeyboardEvent) {
-    if (e.key === "Escape") {
-      // preventDefault also tells SectionShell's page-level Escape handler that
-      // this press was spent closing the dialog, not leaving the section.
-      e.preventDefault();
-      e.stopPropagation();
-      cancel();
-      return;
-    }
-    if (e.key !== "Tab" || !panel.current) return;
-    const items = Array.from(panel.current.querySelectorAll<HTMLElement>(FOCUSABLE));
-    const current = items.indexOf(document.activeElement as HTMLElement);
-    const next = nextFocusIndex(current, items.length, e.shiftKey);
-    if (next < 0) return;
-    e.preventDefault();
-    items[next].focus();
-  }
-
-  if (!open || !options || typeof document === "undefined") return null;
+  if (!options) return null;
 
   const danger = (options.tone ?? "danger") === "danger";
   const needsWord = Boolean(options.typeToConfirm);
-  const wordOk = (!needsWord || typedMatches(typed, options.typeToConfirm ?? "")) && (!options.acknowledge || acknowledged);
+  const wordOk = (!needsWord || matches(options.typeToConfirm ?? "")) && (!options.acknowledge || acknowledged);
 
-  return createPortal(
-    <div className="fixed inset-0 z-[130] flex items-end justify-center p-4 sm:items-center" onKeyDown={onKeyDown}>
-      <div
-        aria-hidden
-        className="scrim-enter absolute inset-0 bg-black/60 backdrop-blur-[2px]"
-        onClick={cancel}
-      />
-      <div
+  return (
+    <Sheet open={open} onOpenChange={(o) => !o && cancel()}>
+      <SheetContent
         ref={panel}
         role="alertdialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={bodyId}
-        className="sheet-enter relative max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] p-5 shadow-[var(--shadow-elevated)]"
+        side="auto"
+        closeLabel={null}
+        className={`block max-h-[calc(100dvh-2rem)] overflow-y-auto p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] ${focusTitleWhenCancelClipped ? "scroll-py-[12px]" : ""}`}
+        style={{ "--ui-sheet-w": "28rem" } as CSSProperties}
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          focusQuestion();
+        }}
+        onFocus={(e) => {
+          if (!focusTitleWhenCancelClipped || e.target === titleRef.current) return;
+          const { currentTarget: sheet, target } = e;
+          // WebKit can scroll only part of a newly focused field into the sheet.
+          requestAnimationFrame(() => {
+            if (document.activeElement !== target || sheet.scrollHeight <= sheet.clientHeight) return;
+            const top = sheet.getBoundingClientRect().top + sheet.clientTop;
+            const bottom = top + sheet.clientHeight;
+            const control = target.getBoundingClientRect();
+            if (control.top < top + 4 || control.bottom > bottom - 4) {
+              sheet.scrollTop += (control.top + control.bottom - top - bottom) / 2;
+            }
+          });
+        }}
+        // While the work runs nothing closes it: the answer has somewhere to land, and the lock stays honest. Radix marks a
+        // dismissing Escape as handled (preventDefault), so SectionShell's page-level Escape still knows it was spent here.
+        onEscapeKeyDown={(e) => {
+          if (lock.current) e.preventDefault();
+        }}
+        onInteractOutside={(e) => {
+          if (lock.current) e.preventDefault();
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") e.stopPropagation();
+        }}
       >
         <div className="flex items-start gap-3">
           <AlertTriangle aria-hidden className="mt-0.5 size-5 shrink-0" style={{ color: danger ? "var(--color-fail)" : "var(--color-warn)" }} />
           <div className="min-w-0 flex-1">
-            <h2 id={titleId} className="break-words text-base font-semibold leading-snug text-[var(--color-fg)]">
+            <SheetTitle
+              ref={titleRef}
+              tabIndex={focusTitleWhenCancelClipped ? -1 : undefined}
+              className="break-words text-base font-semibold leading-snug text-[var(--color-fg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ds-focus)]"
+            >
               {options.title ?? t.ux.confirmTitle}
-            </h2>
-            <p id={bodyId} className="mt-1.5 break-words text-sm leading-relaxed text-[var(--color-muted)]">
+            </SheetTitle>
+            <SheetDescription className="mt-1.5 break-words text-sm leading-relaxed text-[var(--color-muted)]">
               {options.message}
-            </p>
+            </SheetDescription>
           </div>
         </div>
         {options.details && options.details.length > 0 && (
@@ -296,9 +311,8 @@ export function ConfirmDialog({
             {busy ? t.ownerSafety.confirmWorking : options.confirmLabel}
           </button>
         </div>
-      </div>
-    </div>,
-    document.body,
+      </SheetContent>
+    </Sheet>
   );
 }
 

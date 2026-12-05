@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { useI18n } from "@/lib/i18n/context";
@@ -32,10 +32,15 @@ export function HandleSection({ row, signupHandle }: { row: HandleRow | null; si
   const router = useRouter();
   const toast = useToast();
   const [input, setInput] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [refreshing, startRefresh] = useTransition();
+  const busy = saving || refreshing;
   const [error, setError] = useState<string | null>(null);
   const [lost, setLost] = useState(false);
   const askedRef = useRef(false);
+  const submitting = useRef(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const clearAfterRefresh = useRef(false);
 
   const ask = useCallback(async (handle: string): Promise<boolean | null> => {
     const supabase = createClient();
@@ -51,6 +56,13 @@ export function HandleSection({ row, signupHandle }: { row: HandleRow | null; si
 
   const next = nextHandleChange(row);
 
+  useEffect(() => {
+    if (!busy && clearAfterRefresh.current) {
+      clearAfterRefresh.current = false;
+      setInput("");
+    }
+  }, [busy]);
+
   // A handle chosen at sign-up that has not landed yet: apply it once.
   useEffect(() => {
     if (row || !signupHandle || askedRef.current) return;
@@ -63,21 +75,28 @@ export function HandleSection({ row, signupHandle }: { row: HandleRow | null; si
     });
   }, [row, signupHandle, router]);
 
-  async function save(e: React.FormEvent) {
+  function refreshAfterSave(origin: Element | null) {
+    if (origin && document.activeElement === origin) heading.current?.focus();
+    startRefresh(() => router.refresh());
+  }
+
+  async function save(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (busy || !handleAllowsSubmit(status)) return;
+    if (submitting.current || busy || !handleAllowsSubmit(status)) return;
     const supabase = createClient();
     if (!supabase) return;
-    setBusy(true);
+    const origin = e.currentTarget.contains(document.activeElement) ? document.activeElement : null;
+    submitting.current = true;
+    setSaving(true);
     setError(null);
     try {
       const { data, error: e2 } = await supabase.rpc("set_handle", { p_handle: handle });
       const out = e2 ? { code: "failed" as const } : parseSetHandle(data);
       if (out.code === "ok" || out.code === "same") {
-        setInput("");
+        clearAfterRefresh.current = true;
         setLost(false);
         toast.success(fmt(a.handleSaved, { handle: out.handle ?? handle }));
-        router.refresh();
+        refreshAfterSave(origin);
       } else if (out.code === "taken") {
         setError(fmt(t.signup.handleTaken, { handle }));
       } else if (out.code === "invalid") {
@@ -85,7 +104,7 @@ export function HandleSection({ row, signupHandle }: { row: HandleRow | null; si
       } else if (out.code === "cooldown") {
         const due = out.nextChangeAt ? new Date(out.nextChangeAt) : null;
         setError(due && Number.isFinite(due.getTime()) ? fmt(a.handleCooldown, { date: formatDay(due, locale, "UTC") }) : a.handleFailed);
-        router.refresh();
+        refreshAfterSave(origin);
       } else if (out.code === "rate_limited") {
         setError(a.handleRateLimited);
       } else {
@@ -94,13 +113,14 @@ export function HandleSection({ row, signupHandle }: { row: HandleRow | null; si
     } catch {
       setError(a.handleFailed);
     } finally {
-      setBusy(false);
+      submitting.current = false;
+      setSaving(false);
     }
   }
 
   return (
     <div className="flex flex-col gap-3" data-testid="handle-section">
-      <h3 className="g5-h">{row ? a.handleTitle : a.handlePickTitle}</h3>
+      <h3 ref={heading} tabIndex={-1} className="g5-h">{row ? a.handleTitle : a.handlePickTitle}</h3>
       {row ? (
         <p className="g5-note">
           {a.handleYours} <strong className="g5-v">@{row.handle}</strong>
@@ -129,15 +149,17 @@ export function HandleSection({ row, signupHandle }: { row: HandleRow | null; si
               status={status}
               handle={handle}
               strings={t.signup}
+              saveError={error}
+              readOnly={busy}
             />
           </div>
-          {error && (
-            <p role="alert" className="g5-note g5-fail-text">
-              {error}
-            </p>
-          )}
           <div className="g5-actions">
-            <button type="submit" className="btn-quiet px-5 text-sm" disabled={busy || !handleAllowsSubmit(status)}>
+            <button
+              type="submit"
+              className="btn-quiet min-w-0 max-w-full px-5 text-sm [overflow-wrap:anywhere]"
+              disabled={!busy && !handleAllowsSubmit(status)}
+              aria-disabled={busy || undefined}
+            >
               {busy ? a.handleSaving : a.handleSave}
             </button>
           </div>

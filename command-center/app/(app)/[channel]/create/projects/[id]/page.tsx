@@ -12,6 +12,7 @@ import { getOrgContext } from "@/lib/orgs-server";
 import { getChannelPath } from "@/lib/channels-path-server";
 import { STUDIO_PROJECTS } from "@/lib/navigation";
 import { filmStudioStrings } from "@/lib/i18n/film-studio";
+import { readFilmProjectModels } from "@/lib/server/film-project-models";
 import { filmStudioOpenFor, readFilm } from "@/lib/server/films";
 import { MEDIA_ASSET_COLUMNS, coerceAssets } from "@/lib/media";
 import { mediaDir, mediaUrlSecret, withUrls } from "@/lib/server/media";
@@ -62,7 +63,10 @@ async function loadPickables(supabase: Client, orgId: string): Promise<{ picture
  * One project's canvas (Studio → Projects; NIGHTSHIFT_FILM_STUDIO, default off: a 404). The read model is 0166's film_json as the
  * member: another workspace's project reads exactly like a missing one, and either says so, never an empty canvas.
  */
-export default async function StudioProjectPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function StudioProjectPage({ params, searchParams }: {
+  params: Promise<{ id: string }>;
+  searchParams?: Promise<{ panel?: string | string[] }>;
+}) {
   const { id } = await params;
   // The project's own workspace, not only the open one (filmStudioOpenFor): a person in two workspaces can name the other's project.
   if (!(await filmStudioOpenFor(id))) notFound();
@@ -100,6 +104,6 @@ export default async function StudioProjectPage({ params }: { params: Promise<{ 
   // Presentation only: only an editor of the project's own workspace sees the fields enabled. The database checks again on every write.
   const canEdit = org.current?.id === film.orgId && EDIT_ROLES.includes(org.current.role);
   // Read for a viewer too: the references are named by them.
-  const pick = await loadPickables(supabase, film.orgId);
-  return <FilmCanvas initial={read.view} canEdit={canEdit} pictures={pick.pictures} characters={pick.characters} listHref={listHref} />;
+  const [pick, models] = await Promise.all([loadPickables(supabase, film.orgId), readFilmProjectModels(film.orgId)]);
+  return <FilmCanvas openModels={(await searchParams)?.panel === "models"} models={models} initial={read.view} canEdit={canEdit} pictures={pick.pictures} characters={pick.characters} listHref={listHref} />;
 }

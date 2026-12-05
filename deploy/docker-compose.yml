@@ -109,7 +109,7 @@ services:
     logging: *default-logging
 
   caddy:
-    image: caddy:2@sha256:0c994536bddb66445885237f1a5dcc1916bccea922661c76b4e9fc24061f9b52
+    image: caddy:2@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b
     restart: unless-stopped
     depends_on:
       web:
@@ -274,6 +274,40 @@ services:
     # other limits already add up to 58.5 GB (web 2, worker 48, media 4, creative 2, four at 256m, brand-scan 1.5),
     # so 4g would put the caps at 62.5 of 64.
     mem_limit: 3g
+    logging: *default-logging
+
+  # ── Film sweep (migration 0212, tools/film_sweep.py --loop) ────────────────
+  # The fallback schedule of switch-on gate G2 (pg_cron is the primary, where
+  # installed): film_sweep('server') every 300 s, so a segment past its
+  # deadline and grace settles while its hold is open even with film-worker
+  # stopped. It spends nothing (0171's settle rules only) and needs no media,
+  # ffmpeg or provider key: the service key from the worker env file, never a
+  # flag. Switched by NIGHTSHIFT_FILM_SWEEP (with NIGHTSHIFT_WORKER on, whose
+  # env file it reads), independent of NIGHTSHIFT_FILM_WORKER: `on` and every
+  # deploy starts or recreates it, anything else and it is removed
+  # (deploy/remote-deploy.sh). The process reads the same word and sweeps
+  # nothing unless it is exactly `on`. SIGTERM stops it between passes.
+  film-sweep:
+    profiles: ["worker"]
+    image: nightshift-worker:latest
+    command: ["python", "tools/film_sweep.py", "--loop"]
+    restart: unless-stopped
+    user: "1000:1000"
+    env_file:
+      - path: ${WORKER_ENV_FILE:-/opt/nightshift/.env.worker}
+        required: false
+    environment:
+      HOME: /tmp
+    stop_grace_period: 30s
+    tmpfs:
+      - /tmp
+    init: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    cpu_shares: 64
+    mem_limit: 128m
     logging: *default-logging
 
   # ── Creative worker (migration 0036, tools/creative_worker.py) ─────────────
@@ -562,7 +596,7 @@ volumes:
   worker_history:
   worker_logs:
   worker_downloads:
-  # The media library (0038). NOT a backup: RAID1 survives a disk, not a
-  # deletion or the server; an off-site copy is a later step.
+  # The media library (0038). Back up with worker_output and worker_history
+  # using the off-site restore procedure in docs/DEPLOY_AX42.md, section 12.
   media:
   media_staging:

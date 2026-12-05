@@ -19,6 +19,17 @@
  * Pure functions, unit-tested in tests/billing.test.ts.
  */
 
+import "server-only";
+// The pure arithmetic lives in vendor-free modules that client code may import. Re-exported here so the server code and
+// tests that read them from lib/billing keep working; client code must import them from lib/stats / lib/topup-plan,
+// because this module carries vendor billing URLs, a vendor credit price and our routing map
+// (scripts/billing-bundle-check.mjs fails the build if any of it reaches .next/static).
+import { daysLeft, oldestRowMs, percentile, providerHistoryStart, rowMs, splitCents, utcDayStart } from "@/lib/stats";
+import { planTopups, type TopupPlan, type TopupPlanInput, type TopupPlanLine } from "@/lib/topup-plan";
+
+export { daysLeft, oldestRowMs, percentile, planTopups, providerHistoryStart, rowMs, splitCents, utcDayStart };
+export type { TopupPlan, TopupPlanInput, TopupPlanLine };
+
 export interface CostRowLite {
   unit: string;
   quantity: number;
@@ -260,16 +271,6 @@ function finite(n: unknown): number | null {
   return typeof v === "number" && Number.isFinite(v) ? v : null;
 }
 
-/** Linear-interpolated percentile of `values` (0..1), or null for none. */
-export function percentile(values: number[], p: number): number | null {
-  const xs = values.filter((v) => Number.isFinite(v)).sort((a, b) => a - b);
-  if (xs.length === 0) return null;
-  const idx = Math.min(1, Math.max(0, p)) * (xs.length - 1);
-  const lo = Math.floor(idx);
-  const hi = Math.ceil(idx);
-  return xs[lo] + (xs[hi] - xs[lo]) * (idx - lo);
-}
-
 export interface Burn {
   /** Native units consumed in the window. */
   units: number;
@@ -278,22 +279,6 @@ export interface Burn {
   usdPerDay: number | null;
   /** The number of days the per-day figures are averaged over (the window, shortened to the history there is). */
   windowDays: number;
-}
-
-/** A stored stamp in ms. The bot writes UTC with no zone; a bare stamp is read as UTC, never as the server's local time. */
-export function rowMs(recordedAt: string | null | undefined): number {
-  const text = String(recordedAt ?? "");
-  return Date.parse(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(text) || !text.includes("T") ? text : `${text}Z`);
-}
-
-/** The oldest `recorded_at` among the rows, in ms, or null. */
-export function oldestRowMs(rows: { recorded_at: string }[]): number | null {
-  let oldest: number | null = null;
-  for (const r of rows) {
-    const t = rowMs(r.recorded_at);
-    if (Number.isFinite(t) && (oldest === null || t < oldest)) oldest = t;
-  }
-  return oldest;
 }
 
 /** When THIS provider was first used: the oldest ledger row that consumed something on it, in ms, or null. */
@@ -305,15 +290,6 @@ export function firstUseMs(provider: BilledProvider, rows: CostRowLite[]): numbe
     if (Number.isFinite(t) && (first === null || t < first)) first = t;
   }
   return first;
-}
-
-/**
- * Where this provider's own history starts, for the burn window: its first usage row, or its first top-up when that
- * came later (spend before the account was funded is not what the balance is spent at). Null with neither.
- */
-export function providerHistoryStart(firstUse: number | null, firstTopup: number | null): number | null {
-  if (firstUse !== null && firstTopup !== null) return Math.max(firstUse, firstTopup);
-  return firstUse ?? firstTopup;
 }
 
 /**
@@ -391,18 +367,6 @@ export function ledgerBalanceUsd(
   return left < 0 ? null : left;
 }
 
-/**
- * Days until a balance is spent at the current burn. `"never"` when nothing is
- * being consumed; null when either side is unknown.
- */
-export function daysLeft(balance: number | null, perDay: number | null): number | "never" | null {
-  if (balance === null || perDay === null) return null;
-  // A negative balance is not "0 days left": the books do not add up (see ledgerBalanceUsd), so it is unknown.
-  if (balance < 0) return null;
-  if (perDay <= 0) return "never";
-  return balance / perDay;
-}
-
 export interface ElevenLabsRunway {
   remainingCredits: number;
   /** Conservative minutes of narration the remaining credits cover. */
@@ -444,77 +408,6 @@ export function elevenLabsRunway(
   return { remainingCredits: remaining, minMinutes, minVideos, perVideoChars };
 }
 
-export interface TopupPlanInput {
-  id: string;
-  /** USD burned per day, or null when used but unpriced. */
-  usdPerDay: number | null;
-  /** Current balance in USD, or null when unknown (treated as empty — the plan errs toward enough). */
-  balanceUsd: number | null;
-}
-
-export interface TopupPlanLine {
-  id: string;
-  /** USD needed to cover `days` at the current burn, or null when unpriced. */
-  need: number | null;
-  /** USD to pay now, or null when unpriced (excluded from the total). */
-  amount: number | null;
-  /** The balance was unknown, so the need assumes an empty account. */
-  balanceUnknown: boolean;
-}
-
-export interface TopupPlan {
-  lines: TopupPlanLine[];
-  /** Exactly the sum of the line amounts — what the operator will be charged in total. */
-  total: number;
-  /** The cap was lower than the need, so amounts were split proportionally. */
-  scaled: boolean;
-}
-
-const cents = (v: number) => Math.round(v * 100);
-
-/**
- * Split `totalCents` across `weights` proportionally, in whole cents, so the
- * parts add up to exactly the total (largest-remainder rounding).
- */
-export function splitCents(totalCents: number, weights: number[]): number[] {
-  const sum = weights.reduce((s, w) => s + Math.max(0, w), 0);
-  const ws = sum > 0 ? weights.map((w) => Math.max(0, w)) : weights.map(() => 1);
-  const wsum = ws.reduce((s, w) => s + w, 0);
-  if (wsum === 0 || totalCents <= 0) return weights.map(() => 0);
-  const raw = ws.map((w) => (totalCents * w) / wsum);
-  const floors = raw.map(Math.floor);
-  let rest = totalCents - floors.reduce((s, v) => s + v, 0);
-  const order = raw.map((r, i) => [r - Math.floor(r), i] as const).sort((a, b) => b[0] - a[0]);
-  for (let k = 0; rest > 0 && k < order.length; k++, rest--) floors[order[k][1]] += 1;
-  return floors;
-}
-
-/**
- * Plan a prepayment across the selected providers.
- *
- * need_i = max(0, burn_i × days − balance_i). With no cap every provider gets
- * its need (rounded up to the cent). With a cap below the total need, the cap
- * is split in proportion to each provider's need, to the cent, summing to the
- * cap exactly. Unpriced providers get no amount — the page asks for a price.
- */
-export function planTopups(inputs: TopupPlanInput[], days: number, cap: number | null = null): TopupPlan {
-  const lines: TopupPlanLine[] = inputs.map((p) => {
-    if (p.usdPerDay === null) return { id: p.id, need: null, amount: null, balanceUnknown: p.balanceUsd === null };
-    const need = Math.max(0, p.usdPerDay * Math.max(0, days) - (p.balanceUsd ?? 0));
-    return { id: p.id, need, amount: Math.max(0, Math.ceil(need * 100 - 1e-9)) / 100, balanceUnknown: p.balanceUsd === null };
-  });
-  const priced = lines.filter((l) => l.need !== null);
-  const needCents = priced.reduce((s, l) => s + (l.amount ?? 0) * 100, 0);
-  let scaled = false;
-  if (cap !== null && Number.isFinite(cap) && cap >= 0 && priced.length > 0 && cents(cap) < Math.round(needCents)) {
-    scaled = true;
-    const parts = splitCents(cents(cap), priced.map((l) => l.need ?? 0));
-    priced.forEach((l, i) => (l.amount = parts[i] / 100));
-  }
-  const total = Math.round(priced.reduce((s, l) => s + (l.amount ?? 0) * 100, 0)) / 100;
-  return { lines, total, scaled };
-}
-
 // ── The owner's ledger per provider: what was bought, what was used (pipeline / Studio / probes), what is left ──────────
 
 /** One Studio provider charge (creative_job_costs, 0037). `usd_estimate` is NULL unless the worker had a price. */
@@ -524,8 +417,20 @@ export interface StudioCostRow {
   unit: string | null;
   quantity: number | string | null;
   usd_estimate: number | string | null;
+  /** Where a price came from; FAILED_CALL marks a call that delivered nothing (its quantity is what was asked). */
+  price_source?: string | null;
   recorded_at: string;
 }
+
+/**
+ * The price_source the workers write on the cost row of a vendor call that delivered nothing: it failed, timed out, answered
+ * without a file, or was abandoned (modules/creative_worker.py FAILED_CALL_PRICE_SOURCE). Its quantity is what was ASKED for, and
+ * whether the vendor bills such a call is not known: it is never priced at the rate card and never counted as spend, only shown
+ * beside it as "failed calls, billing unknown", and it keeps the total unknown (CLAUDE.md #5).
+ */
+export const FAILED_CALL = "failed_call";
+
+export const isFailedCall = (r: { price_source?: string | null }) => r.price_source === FAILED_CALL;
 
 /** One probe call (model_probe_runs, 0035). `vendor_credits` exists from 0152 on; absent or NULL = the vendor said nothing. */
 export interface ProbeRunRow {
@@ -644,6 +549,8 @@ export interface SourceUse {
   unpriced: UnpricedPart[];
   /** Probes that failed in a way the vendor may still have billed (a timeout, an outage, a bad answer after the task ran). */
   billingUnknown: number;
+  /** Studio calls that delivered nothing (FAILED_CALL rows): whether the vendor billed them is unknown. */
+  failedCalls: number;
 }
 
 export interface LedgerInputs {
@@ -673,7 +580,8 @@ export interface LedgerInputs {
 }
 
 export type Remaining =
-  | { kind: "reported"; amount: number; unit: string; checkedAt: string; usd: number | null }
+  // `source`: whose reading it is, the provider's API or the owner typing one in (0012's check); null when the row said neither.
+  | { kind: "reported"; amount: number; unit: string; checkedAt: string; usd: number | null; source?: "api" | "manual" | null }
   | { kind: "estimate"; usd: number; credits: number | null }
   | { kind: "unknown"; why: "unread" | "no_topup" | "negative" | UsedUnknownWhy };
 
@@ -684,6 +592,7 @@ export type UsedUnknownWhy =
   | "used_untracked"
   | "used_no_rows"
   | "used_unpriced"
+  | "used_failed_calls"
   | "used_may_have_billed";
 
 /** The cause that keeps the sum of these sources unknown, or null when it is known. */
@@ -694,6 +603,7 @@ export function usedUnknownWhy(sources: readonly SourceUse[]): UsedUnknownWhy | 
   if (sources.some((s) => s.state === "untracked")) return "used_untracked";
   if (sources.some((s) => s.state === "no_rows")) return "used_no_rows";
   if (sources.some((s) => s.unpriced.length > 0)) return "used_unpriced";
+  if (sources.some((s) => s.failedCalls > 0)) return "used_failed_calls";
   return "used_may_have_billed";
 }
 
@@ -733,16 +643,14 @@ export interface ProviderLedger {
 // plan_required (0190): the account's plan refused the request outright, like an empty balance; nothing was made.
 export const REFUSED_BEFORE_WORK: ReadonlySet<string> = new Set(["auth", "quota", "rate_limited", "not_configured", "plan_required"]);
 
-export const utcDayStart = (ms: number): number => Math.floor(ms / DAY_MS) * DAY_MS;
-
 type Part = { usd: number | null; estimate: boolean; unit: string; quantity: number | null };
 
 function emptySource(state: SourceState): SourceUse {
-  return { state, rows: 0, usd: state === "not_used" ? 0 : null, pricedUsd: 0, estimate: false, unpriced: [], billingUnknown: 0 };
+  return { state, rows: 0, usd: state === "not_used" ? 0 : null, pricedUsd: 0, estimate: false, unpriced: [], billingUnknown: 0, failedCalls: 0 };
 }
 
 /** Sums priced and unpriced parts into one SourceUse. No part at all is a measured zero (the read worked and found none). */
-function sumParts(parts: Part[], billingUnknown = 0): SourceUse {
+function sumParts(parts: Part[], billingUnknown = 0, failedCalls = 0): SourceUse {
   let priced = 0;
   let estimate = false;
   const unpriced = new Map<string, UnpricedPart>();
@@ -757,15 +665,16 @@ function sumParts(parts: Part[], billingUnknown = 0): SourceUse {
     u.rows += 1;
     unpriced.set(p.unit, u);
   }
-  const whole = unpriced.size === 0 && billingUnknown === 0;
+  const whole = unpriced.size === 0 && billingUnknown === 0 && failedCalls === 0;
   return {
     state: "ok",
-    rows: parts.length + billingUnknown,
+    rows: parts.length + billingUnknown + failedCalls,
     usd: whole ? priced : null,
     pricedUsd: priced,
     estimate,
     unpriced: [...unpriced.values()],
     billingUnknown,
+    failedCalls,
   };
 }
 
@@ -799,8 +708,14 @@ function pipelineUse(x: LedgerInputs, start: number): SourceUse {
 function studioUse(x: LedgerInputs, start: number): SourceUse {
   if (x.studioUnread) return emptySource("unread");
   const parts: Part[] = [];
+  let failedCalls = 0;
   for (const r of x.studioRows) {
     if (billingIdFor(r.provider, r.vendor_model) !== x.provider.id || !inWindow(rowMs(r.recorded_at), start, x.now)) continue;
+    if (isFailedCall(r)) {
+      // What was asked of a call that delivered nothing, not what was used: never at the rate card, never a $0.
+      failedCalls += 1;
+      continue;
+    }
     const qty = positive(r.quantity);
     const unit = r.unit || "unit";
     const recorded = positive(r.usd_estimate);
@@ -815,7 +730,7 @@ function studioUse(x: LedgerInputs, start: number): SourceUse {
     const rate = model?.usdPerUnit ?? null;
     parts.push({ usd: rate !== null && qty !== null ? rate * qty : null, estimate: true, unit, quantity: qty });
   }
-  return cutAt(sumParts(parts), x.studioFromMs, start);
+  return cutAt(sumParts(parts, 0, failedCalls), x.studioFromMs, start);
 }
 
 function probeUse(x: LedgerInputs, start: number): SourceUse {
@@ -887,7 +802,8 @@ export function providerLedger(x: LedgerInputs): ProviderLedger {
       amount: snapLeft,
       unit: snap.unit,
       checkedAt: snap.checked_at,
-      usd: snap.unit === "credits" && p.creditUsd ? snapLeft * p.creditUsd : null,
+      source: snap.source === "api" || snap.source === "manual" ? snap.source : null,
+      usd: snap.unit === "usd" ? snapLeft : snap.unit === "credits" && p.creditUsd ? snapLeft * p.creditUsd : null,
     };
   } else if (bought.state === "ok" && used.usd !== null) {
     const left = bought.usd - used.usd;

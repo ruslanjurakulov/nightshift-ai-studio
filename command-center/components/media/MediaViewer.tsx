@@ -3,6 +3,7 @@
 import { AssetDownloads } from "./AssetDownloads";
 import { previewVariantFor } from "@/lib/libraryDownload";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject, type TouchEvent } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight, ExternalLink, Pencil, Trash2, X } from "lucide-react";
 import { useOverlay } from "@/components/a11y/useOverlay";
@@ -52,7 +53,6 @@ export function MediaViewer({
   onNavigate,
   onClose,
   onDelete,
-  deleting,
   opener,
   folderName,
   orgId,
@@ -64,8 +64,7 @@ export function MediaViewer({
   index: number;
   onNavigate: (index: number) => void;
   onClose: () => void;
-  onDelete?: (asset: LibraryAsset) => void;
-  deleting: boolean;
+  onDelete?: (asset: LibraryAsset) => Promise<string | null>;
   opener?: RefObject<HTMLElement | null>;
   /** The name of the folder a file is in (migration 0049); absent before folders exist. */
   folderName?: (id: string | null | undefined) => string | null;
@@ -86,8 +85,17 @@ export function MediaViewer({
   const tm = t.media;
   const tv = tm.viewer;
   const box = useRef<HTMLDivElement>(null);
+  const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
   const titleId = useId();
+  const deleteDescriptionId = useId();
   const [confirm, setConfirm] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const deleteInFlight = useRef(false);
+  const deleteTrigger = useRef<HTMLButtonElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  const deletePanel = useRef<HTMLDivElement>(null);
+  const returnToDelete = useRef(false);
   // While the "open in editor" dialog is up it owns Escape and Tab.
   const [sending, setSending] = useState(false);
   // Same for the "Improve with AI" dialog.
@@ -95,16 +103,45 @@ export function MediaViewer({
   const touch = useRef<{ x: number; y: number } | null>(null);
   const asset = items[index];
 
-  useOverlay(!sending && !improving, { onClose, container: box, opener });
+  function cancelDelete() {
+    if (deleteInFlight.current) return;
+    returnToDelete.current = true;
+    setDeleteError(null);
+    setConfirm(false);
+  }
+
+  function closeIfIdle() {
+    if (!deleteInFlight.current) onClose();
+  }
+
+  useEffect(() => {
+    // The library sits in a stacking context below the mobile app chrome.
+    setPortalTarget(document.body);
+  }, []);
+
+  useOverlay(portalTarget !== null && !sending && !improving, {
+    onClose: confirm ? cancelDelete : closeIfIdle,
+    container: box,
+    opener,
+  });
+
+  useEffect(() => {
+    if (confirm) cancelButton.current?.focus();
+    else if (returnToDelete.current) {
+      returnToDelete.current = false;
+      deleteTrigger.current?.focus();
+    }
+  }, [confirm]);
 
   // A new file never inherits the last one's "delete?" question. And if the
   // arrow button that brought us here just disabled itself (first or last
   // file), keep focus in the dialog so ←/→ and Tab still work.
   useEffect(() => {
     setConfirm(false);
+    setDeleteError(null);
     const el = box.current;
     const active = document.activeElement;
-    if (el && (!el.contains(active) || (active instanceof HTMLButtonElement && active.disabled))) el.focus();
+    if (el && (!el.contains(active) || deletePanel.current?.contains(active) || (active instanceof HTMLButtonElement && active.disabled))) el.focus();
   }, [asset?.id]);
 
   // The page behind a full-screen sheet must not scroll under a finger.
@@ -117,16 +154,34 @@ export function MediaViewer({
     };
   }, []);
 
-  if (!asset) return null;
+  if (!asset || !portalTarget) return null;
 
   const name = asset.name ?? tm.kinds[asset.kind];
   const Icon = KIND_ICON[asset.kind];
   const hasPrev = index > 0;
   const hasNext = index < items.length - 1;
   const go = (delta: number) => {
+    if (deleteInFlight.current) return;
     const next = stepIndex(index, delta, items.length);
     if (next !== index && next >= 0) onNavigate(next);
   };
+
+  async function confirmDelete() {
+    if (!asset || !onDelete || deleteInFlight.current) return;
+    deleteInFlight.current = true;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      const error = await onDelete(asset);
+      if (error) setDeleteError(error);
+      else setConfirm(false);
+    } catch {
+      setDeleteError(tm.errors.failed);
+    } finally {
+      deleteInFlight.current = false;
+      setDeleting(false);
+    }
+  }
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
@@ -163,7 +218,7 @@ export function MediaViewer({
   const canEdit = imageEditor && asset.kind === "image" && isEditableMime(asset.mime);
   const picture = asset.kind === "image" ? (asset.viewUrl ?? asset.thumbUrl) : null;
 
-  return (
+  return createPortal(
     <div
       ref={box}
       role="dialog"
@@ -174,7 +229,7 @@ export function MediaViewer({
       data-media-viewer
       className="fixed inset-0 z-50 flex items-stretch justify-center outline-none sm:items-center sm:p-6"
     >
-      <div aria-hidden className="scrim-enter absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
+      <div aria-hidden className="scrim-enter absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={closeIfIdle} />
       <div className="sheet-enter relative flex h-full w-full flex-col overflow-hidden bg-[var(--color-panel)] sm:h-[min(88vh,880px)] sm:max-w-6xl sm:rounded-[var(--ns-r-sheet)] sm:border sm:border-[var(--color-border)] sm:shadow-[var(--shadow-elevated)]">
         <header className="flex items-center gap-3 border-b border-[var(--color-border)] px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:pt-3">
           <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-[var(--ns-r-key)] bg-[var(--color-panel-2)] text-[var(--color-muted)]">
@@ -188,7 +243,13 @@ export function MediaViewer({
               {fmt(tv.position, { n: index + 1, total: items.length })}
             </span>
           </div>
-          <button type="button" className="sheet-close shrink-0" aria-label={tv.close} onClick={onClose}>
+          <button
+            type="button"
+            className="sheet-close shrink-0"
+            aria-label={tv.close}
+            aria-disabled={deleting || undefined}
+            onClick={closeIfIdle}
+          >
             <X className="size-4" aria-hidden />
           </button>
         </header>
@@ -240,6 +301,7 @@ export function MediaViewer({
                   type="button"
                   onClick={() => go(-1)}
                   disabled={!hasPrev}
+                  aria-disabled={deleting || undefined}
                   aria-label={tv.prev}
                   className="press absolute left-2 top-1/2 grid size-10 -translate-y-1/2 max-sm:size-11 place-items-center rounded-[var(--ns-r-key)] border border-[var(--color-border)] bg-[var(--color-panel)] text-[var(--color-fg)] shadow-[var(--shadow-panel)] hover:border-[var(--color-primary)] disabled:pointer-events-none disabled:opacity-0 sm:left-4"
                 >
@@ -249,6 +311,7 @@ export function MediaViewer({
                   type="button"
                   onClick={() => go(1)}
                   disabled={!hasNext}
+                  aria-disabled={deleting || undefined}
                   aria-label={tv.next}
                   className="press absolute right-2 top-1/2 grid size-10 -translate-y-1/2 max-sm:size-11 place-items-center rounded-[var(--ns-r-key)] border border-[var(--color-border)] bg-[var(--color-panel)] text-[var(--color-fg)] shadow-[var(--shadow-panel)] hover:border-[var(--color-primary)] disabled:pointer-events-none disabled:opacity-0 sm:right-4"
                 >
@@ -301,6 +364,7 @@ export function MediaViewer({
                   key={`improve:${asset.id}`}
                   assetId={asset.id}
                   kind={asset.kind}
+                  durationS={asset.durationS}
                   name={asset.name}
                   available={aiTools}
                   models={aiModels}
@@ -327,9 +391,11 @@ export function MediaViewer({
                 <AssetDownloads
                   key={`dl:${asset.id}`}
                   assetId={asset.id}
+                  captions={asset.filmCaptions ? "film" : false}
                   preview={previewVariantFor(asset) !== null ? "ready" : asset.kind === "video" ? "missing" : "none"}
                   width={asset.width}
                   height={asset.height}
+                  viewerScoped
                 />
               ) : null}
               {/* A picture with no lighter copy, or a sound, is shown as itself, as it always was: open it in a tab. */}
@@ -346,27 +412,38 @@ export function MediaViewer({
               )}
               {onDelete &&
                 (confirm ? (
-                  <div className="flex flex-col gap-2 rounded-[var(--ns-r-key)] border border-[var(--color-border)] p-3">
-                    <p className="m-0 text-xs text-[var(--color-muted)]">{fmt(tm.deleteConfirm, { name })}</p>
-                    <div className="flex gap-2">
+                  <div ref={deletePanel} className="flex flex-col gap-2 rounded-[var(--ns-r-key)] border border-[var(--color-border)] p-3">
+                    <p id={deleteDescriptionId} className="m-0 break-words text-sm text-[var(--color-muted)]">{fmt(tm.deleteConfirm, { name })}</p>
+                    {deleteError && <p role="alert" className="m-0 text-sm text-[var(--color-fail)]">{deleteError}</p>}
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        ref={cancelButton}
+                        type="button"
+                        onClick={cancelDelete}
+                        aria-disabled={deleting || undefined}
+                        aria-describedby={deleteDescriptionId}
+                        className="btn-quiet min-h-11 text-sm aria-disabled:opacity-40"
+                      >
+                        {tm.cancel}
+                      </button>
                       <button
                         type="button"
-                        disabled={deleting}
-                        onClick={() => onDelete(asset)}
-                        className="btn-primary flex-1 text-sm disabled:opacity-40"
+                        onClick={() => void confirmDelete()}
+                        aria-busy={deleting || undefined}
+                        aria-disabled={deleting || undefined}
+                        aria-describedby={deleteDescriptionId}
+                        className="btn-danger flex-1 text-sm aria-disabled:opacity-40"
                       >
                         {deleting ? tm.deleting : tm.delete}
-                      </button>
-                      <button type="button" onClick={() => setConfirm(false)} className="btn-quiet text-sm">
-                        {tm.cancel}
                       </button>
                     </div>
                   </div>
                 ) : (
                   <button
+                    ref={deleteTrigger}
                     type="button"
                     onClick={() => setConfirm(true)}
-                    className="btn-quiet text-sm hover:text-[var(--color-fail)]!"
+                    className="btn-quiet btn-danger-quiet text-sm"
                   >
                     <Trash2 size={14} aria-hidden />
                     {tm.delete}
@@ -378,6 +455,7 @@ export function MediaViewer({
           </aside>
         </div>
       </div>
-    </div>
+    </div>,
+    portalTarget,
   );
 }

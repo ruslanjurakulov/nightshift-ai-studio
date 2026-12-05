@@ -93,6 +93,7 @@
 #   NIGHTSHIFT_DOCKER         docker binary            (docker)
 #   NIGHTSHIFT_HEALTH_TIMEOUT seconds to wait for web  (420)
 #   NIGHTSHIFT_WORKER_SETTLE_SECONDS  pause before the worker state line (20)
+#   NIGHTSHIFT_MEDIA_PROBE_TIMEOUT  seconds for each media probe call (60)
 #   NIGHTSHIFT_CURL           curl binary              (curl)
 #   NIGHTSHIFT_CADDYFILE_APPROVED_SHA256  the pinned hash (see CADDYFILE_APPROVED_SHA256)
 #   NIGHTSHIFT_CADDY_STATE_DIR where the last loaded Caddyfile is kept (dir of the env file)
@@ -129,6 +130,7 @@ CADDY_VERIFY_HOST="${NIGHTSHIFT_CADDY_VERIFY_HOST:-}"
 CADDY_VERIFY_SCHEME="${NIGHTSHIFT_CADDY_VERIFY_SCHEME:-https}"
 CADDY_VERIFY_PORT="${NIGHTSHIFT_CADDY_VERIFY_PORT:-443}"
 CADDY_VERIFY_TIMEOUT="${NIGHTSHIFT_CADDY_VERIFY_TIMEOUT:-30}"
+MEDIA_PROBE_TIMEOUT="${NIGHTSHIFT_MEDIA_PROBE_TIMEOUT:-60}"
 CADDY_RETRY_SLEEP="${NIGHTSHIFT_CADDY_RETRY_SLEEP:-2}"
 # Set only for one `compose run` of caddy_prepare_mount (the candidate it checks); never taken from
 # the environment, so nothing outside this script can point the caddy mount anywhere else.
@@ -221,10 +223,14 @@ compose() {
   # CADDYFILE_LOADED is the file the caddy service mounts as /etc/caddy/Caddyfile: the LAST
   # VERIFIED Caddyfile (caddy_prepare_mount, caddy_apply), never the checkout's. CADDY_MOUNT
   # points one `compose run` at a candidate instead (caddy_prepare_mount's checks only).
+  # COMPOSE_TIMEOUT (seconds), set for one call, bounds that call: a stuck
+  # container must not hold the deploy lock with 8b and Caddy still to run.
+  local -a bound=()
+  [[ -n "${COMPOSE_TIMEOUT:-}" ]] && bound=(timeout -k 5 "$COMPOSE_TIMEOUT")
   CADDYFILE_LOADED="${CADDY_MOUNT:-$CADDY_STATE_DIR/.caddyfile.loaded}" \
   WEB_ENV_FILE="$ENV_FILE" WORKER_ENV_FILE="$WORKER_ENV_FILE" \
     NOTIFY_ENV_FILE="$NOTIFY_ENV_FILE" EMAIL_ENV_FILE="$EMAIL_ENV_FILE" \
-    OPERATOR_ENV_FILE="$OPERATOR_ENV_FILE" MARKETING_ENV_FILE="$MARKETING_ENV_FILE" BRANDSCAN_ENV_FILE="$BRANDSCAN_ENV_FILE" "$DOCKER" compose \
+    OPERATOR_ENV_FILE="$OPERATOR_ENV_FILE" MARKETING_ENV_FILE="$MARKETING_ENV_FILE" BRANDSCAN_ENV_FILE="$BRANDSCAN_ENV_FILE" "${bound[@]}" "$DOCKER" compose \
     --profile worker --profile notify --profile email --profile operator --profile marketing --profile brandscan \
     --env-file "$ENV_FILE" -f "$APP_DIR/deploy/docker-compose.yml" "$@"
 }
@@ -927,12 +933,14 @@ main() {
   # The creative worker's switch is one of the worker keys (the repository
   # variable NIGHTSHIFT_CREATIVE_WORKER): exactly `on` starts it, anything
   # else (empty, off, a typo) leaves it off. No worker, no creative worker.
-  local creative=off film=off
+  local creative=off film=off filmsweep=off
   if [[ "$worker" == on ]]; then
     for line in "${worker_lines[@]}"; do
       if [[ "$line" == NIGHTSHIFT_CREATIVE_WORKER=on ]]; then creative=on; fi
       # The film worker's switch (NIGHTSHIFT_FILM_WORKER), the same rule: exactly `on`.
       if [[ "$line" == NIGHTSHIFT_FILM_WORKER=on ]]; then film=on; fi
+      # The film sweep's own switch (NIGHTSHIFT_FILM_SWEEP), independent of the film worker's: the sweep must run with it off.
+      if [[ "$line" == NIGHTSHIFT_FILM_SWEEP=on ]]; then filmsweep=on; fi
     done
   fi
   if (( ${#problems[@]} > 0 )); then
@@ -1017,6 +1025,10 @@ main() {
 
   # ── 8. The worker ──────────────────────────────────────────────────────────
   # After web is healthy, so a long worker stop never delays the dashboard.
+  # A failed media readiness probe fails the deploy, but only at the very end:
+  # dying here would skip 8b, and a sender switched off would keep running with
+  # its token still on the disk, behind a Caddy that never got this commit's file.
+  local media_unready=0 media_remedy=""
   if [[ "$worker" == on ]]; then
     log "docker compose up -d --build --no-deps worker"
     compose up -d --build --no-deps worker \
@@ -1051,6 +1063,16 @@ main() {
       compose rm --stop --force film-worker >/dev/null 2>&1 || true
       log "film-worker is off (GitHub variable NIGHTSHIFT_FILM_WORKER is not 'on')"
     fi
+    # The film sweep (migration 0212's fallback schedule): its own switch, NIGHTSHIFT_FILM_SWEEP, not the film worker's.
+    if [[ "$filmsweep" == on ]]; then
+      log "docker compose up -d --no-deps film-sweep"
+      compose up -d --no-deps film-sweep \
+        || die "the film sweep did not start; on the server: dc logs --tail 100 film-sweep"
+      services+=(film-sweep)
+    else
+      compose rm --stop --force film-sweep >/dev/null 2>&1 || true
+      log "film-sweep is off (GitHub variable NIGHTSHIFT_FILM_SWEEP is not 'on')"
+    fi
     compose ps --format 'table {{.Service}}\t{{.State}}\t{{.Status}}' "${services[@]}" || true
     # A container that dies right after start still reads "Up" in the line
     # above. Wait a moment, then print how each worker is doing: state, last
@@ -1063,21 +1085,53 @@ main() {
         "$DOCKER" inspect -f "$svc after ${WORKER_SETTLE_SECONDS}s: state={{.State.Status}} exit={{.State.ExitCode}} restarts={{.RestartCount}} oom={{.State.OOMKilled}}" "$cid" || true
       fi
     done
-    # Why does the media worker stop? Its exit code says only "2". Run its own
-    # probe in its own configuration (same uid, env file, volumes): yes/no
-    # checks and one HTTP status, nothing else. Only "probe:" lines are kept
-    # (the output is public), and a probe that fails never fails the deploy.
-    # No "probe:" line at all means the run itself failed: say so with the exit
-    # code and, if there is one, only the name of the exception class.
-    probe_out="$(compose run --rm --no-deps -T media-worker python tools/media_worker.py --probe 2>&1)" \
-      && probe_rc=0 || probe_rc=$?
-    if ! printf '%s\n' "$probe_out" | grep '^probe: '; then
-      probe_err="$(printf '%s\n' "$probe_out" | grep -oE '^[A-Za-z_.]*(Error|Exception)\b' | tail -n 1 || true)"
-      echo "probe: no result exit=${probe_rc} error=${probe_err:-none}"
-      # Which known phrases appear in the output? The phrases come from this
-      # list, never from the output, so no value, path or message gets out.
-      probe_hints="$(hint_words "$probe_out")"
-      echo "probe: output_hints=${probe_hints:-none}"
+    # Check the actual media worker container's user, configuration and mounts.
+    # Only a complete diagnostic made of the probe's fixed words is public.
+    local probe_out probe_rc=0 probe_report probe_pattern probe_ready fallback_out fallback_rc=0 fallback_report
+    probe_out="$(COMPOSE_TIMEOUT="$MEDIA_PROBE_TIMEOUT" compose exec -T media-worker python tools/media_worker.py --probe 2>&1)" || probe_rc=$?
+    local dir_state='(unset|relative|missing|not_writable|writable)'
+    probe_pattern="^probe: uid=[0-9]{1,10} url_set=(true|false) key_set=(true|false) media_dir=${dir_state} staging_dir=${dir_state} ffmpeg=(true|false) heic=(true|false) report=([1-5][0-9]{2}|unknown|skipped|error)$"
+    probe_ready='^probe: uid=[0-9]{1,10} url_set=true key_set=true media_dir=writable staging_dir=writable ffmpeg=true heic=(true|false) report=2[0-9]{2}$'
+    probe_report="$(grep -E "$probe_pattern" <<<"$probe_out" || true)"
+    [[ "$probe_report" == *$'\n'* ]] && probe_report=""
+    if [[ -n "$probe_report" ]]; then
+      printf '%s\n' "$probe_report"
+    else
+      echo "probe: no valid result exit=${probe_rc}"
+      echo "probe: output_hints=$(hint_words "$probe_out")"
+    fi
+    if (( probe_rc != 0 )) || [[ ! "$probe_report" =~ $probe_ready ]]; then
+      media_unready=1
+    fi
+    # A crash-looping media worker cannot be exec'd into, and that is exactly
+    # when the reason matters (a volume uid 1000 cannot write, say); an exec that
+    # exits 0 with nothing to show, or times out (124), needs the same. Ask again
+    # in a fresh container of the same configuration, for the diagnosis only: the
+    # deploy has already failed and nothing this prints can make it pass.
+    if [[ -z "$probe_report" ]]; then
+      fallback_out="$(COMPOSE_TIMEOUT="$MEDIA_PROBE_TIMEOUT" compose run --rm --no-deps -T media-worker python tools/media_worker.py --probe 2>&1)" || fallback_rc=$?
+      fallback_report="$(grep -E "$probe_pattern" <<<"$fallback_out" || true)"
+      if [[ -n "$fallback_report" && "$fallback_report" != *$'\n'* ]]; then
+        printf 'probe (fresh container): %s\n' "${fallback_report#probe: }"
+        probe_report="$fallback_report"
+      else
+        echo "probe (fresh container): no valid result exit=${fallback_rc}"
+      fi
+    fi
+    # The fix for each failing field, in fixed words: the deploy log is public.
+    if (( media_unready )); then
+      if [[ "$probe_report" =~ (media_dir|staging_dir)=not_writable ]]; then
+        [[ "$probe_report" =~ ^probe:\ uid=([0-9]+) ]]
+        media_remedy+="; make both media volumes writable by uid ${BASH_REMATCH[1]} (docker run --rm -v <volume>:/v alpine chown ${BASH_REMATCH[1]} /v)"
+      fi
+      [[ "$probe_report" =~ (media_dir|staging_dir)=(unset|relative|missing) ]] \
+        && media_remedy+="; mount the media and media_staging volumes at the absolute paths in deploy/docker-compose.yml"
+      [[ "$probe_report" == *" url_set=false"* || "$probe_report" == *" key_set=false"* ]] \
+        && media_remedy+="; set SUPABASE_URL and SUPABASE_SERVICE_KEY in the worker env section (NIGHTSHIFT_WORKER_ENV)"
+      [[ "$probe_report" == *" ffmpeg=false"* ]] && media_remedy+="; the worker image has no ffmpeg/ffprobe: rebuild it from Dockerfile.worker"
+      [[ "$probe_report" == *" report=404" ]] && media_remedy+="; apply migration 0045_worker_status.sql"
+      [[ "$probe_report" =~ \ report=(401|403)$ ]] && media_remedy+="; SUPABASE_SERVICE_KEY is not accepted: replace it in the worker env section"
+      true
     fi
     # The same question for the media worker's own log: which known phrases
     # does its recent output contain (why it exits with 2)?
@@ -1097,6 +1151,7 @@ main() {
     compose rm --stop --force worker >/dev/null 2>&1 || true
     compose rm --stop --force creative-worker >/dev/null 2>&1 || true
     compose rm --stop --force film-worker >/dev/null 2>&1 || true
+    compose rm --stop --force film-sweep >/dev/null 2>&1 || true
     rm -f "$WORKER_ENV_FILE" "${WORKER_ENV_FILE}.prev"
     log "worker is off (GitHub variable NIGHTSHIFT_WORKER is not 'on'); creative-worker is off with it"
   fi
@@ -1132,7 +1187,11 @@ main() {
   # a disk. Only dangling images: nothing a container still uses.
   "$DOCKER" image prune -f >/dev/null 2>&1 || true
 
-  log "deployed $sha; web is healthy; worker $worker; creative-worker $creative; film-worker $film; notify-worker $notify; email-worker $email; operator-bot $operator; marketing-worker $marketing; brand-scan-worker $brandscan"
+  if (( media_unready )); then
+    die "media-worker readiness failed${media_remedy}; on the server: dc ps media-worker, then dc logs --tail 100 media-worker"
+  fi
+
+  log "deployed $sha; web is healthy; worker $worker; creative-worker $creative; film-worker $film; film-sweep $filmsweep; notify-worker $notify; email-worker $email; operator-bot $operator; marketing-worker $marketing; brand-scan-worker $brandscan"
 }
 
 main "$@"

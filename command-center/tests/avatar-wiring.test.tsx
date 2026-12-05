@@ -123,10 +123,11 @@ describe("the customer's top-bar avatar (below lg; the bottom bar has no account
     expect(button().querySelector("img")).toBeNull();
   });
 
-  it("puts nothing of the e-mail in the bottom bar", () => {
+  it("keeps the e-mail and the avatar photo out of the bottom bar", () => {
     render(wrap(<SideNav email={EMAIL} avatarV={V} plan={null} />));
     expect(bar().innerHTML).not.toContain(EMAIL);
     expect(bar().innerHTML).not.toContain("ana.k");
+    expect(bar().querySelector("img")).toBeNull();
   });
 });
 
@@ -320,6 +321,24 @@ describe("a photo that failed before the page was interactive", () => {
 });
 
 describe("ScrollToHash", () => {
+  it.each([["h1", "usage-page-title"], ["section", "extra"]] as const)("focuses a focusable %s that arrives after navigation", async (tag, id) => {
+    const target = document.createElement(tag);
+    target.id = id;
+    target.tabIndex = -1;
+    target.scrollIntoView = vi.fn();
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => (cb(0), 1));
+    window.location.hash = `#${id}`;
+    try {
+      render(<ScrollToHash />);
+      document.body.append(target);
+      await waitFor(() => expect(document.activeElement).toBe(target));
+      expect(target.scrollIntoView).toHaveBeenCalledOnce();
+    } finally {
+      target.remove();
+      window.location.hash = "";
+    }
+  });
+
   it("scrolls to the section the address names once it is drawn, and ignores an address that names nothing", async () => {
     const section = document.createElement("section");
     section.id = "invite";

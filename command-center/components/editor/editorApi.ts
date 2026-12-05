@@ -1,3 +1,4 @@
+import { parseProjectFile, PROJECT_FILE_FORMAT } from "@/lib/editorProjectFile";
 import { coerceExports, editorErrorWord, type EditorAsset, type EditorError, type EditorExport, type TimelineDoc } from "@/lib/editor";
 import { PROJECT_FRAME, isExportFrameChoice, type ExportFrameChoice } from "@/lib/multiRatioExport/frames";
 import { parseExportQuote, type ExportQuote, type QuotableFrame } from "@/lib/hiresExport/limits";
@@ -34,6 +35,13 @@ const base = (id: string) => `/api/editor/projects/${encodeURIComponent(id)}`;
 
 export function createProject(orgId: string, title: string, assetId: string): Promise<EditorResult<{ id: string }>> {
   return call("/api/editor/projects", "POST", { org_id: orgId, title, asset_id: assetId }, (b) => (typeof b.id === "string" ? { id: b.id } : null));
+}
+
+/** Only the native edit document goes into a project file. Signed media links and job data stay in the session. */
+export function readProjectFile(id: string) {
+  return call(base(id), "GET", undefined, b => parseProjectFile({
+    format: PROJECT_FILE_FORMAT, projectId: b.id, rev: b.rev, doc: b.doc,
+  }, id));
 }
 
 export function saveProject(id: string, baseRev: number, title: string | null, doc: TimelineDoc): Promise<EditorResult<{ rev: number }>> {
@@ -112,6 +120,7 @@ export function fetchHiresQuote(id: string, rev: number, frame: QuotableFrame): 
 }
 
 export interface ProjectSnapshot {
+  sourceUrl?: string;
   rev: number;
   exports: EditorExport[];
   assets: Record<string, EditorAsset>;
@@ -120,7 +129,8 @@ export interface ProjectSnapshot {
 export function fetchProject(id: string): Promise<EditorResult<ProjectSnapshot>> {
   return call(base(id), "GET", undefined, (b) =>
     Number.isInteger(b.rev) && typeof b.assets === "object" && b.assets !== null
-      ? { rev: b.rev as number, exports: coerceExports(b.exports), assets: b.assets as Record<string, EditorAsset> }
+      ? { rev: b.rev as number, exports: coerceExports(b.exports), assets: b.assets as Record<string, EditorAsset>,
+          ...(b.filmSource && typeof b.filmSource === "object" && "url" in b.filmSource && typeof b.filmSource.url === "string" ? { sourceUrl: b.filmSource.url } : {}) }
       : null,
   );
 }

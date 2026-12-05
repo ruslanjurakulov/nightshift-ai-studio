@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { Button } from "@/components/ds/Button";
-import { coerceAgeState, type AgeState } from "@/lib/age";
+import { coerceAgeState, mustAsk, type AgeState } from "@/lib/age";
 import { useChannelPath } from "@/lib/channels-client";
 
 const BOX = "flex flex-col gap-3 rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] p-4";
@@ -38,24 +38,25 @@ export function AgeGate({
   const a = t.age;
   const router = useRouter();
   const titleId = useId();
-  const [now, setNow] = useState<AgeState>(state);
+  const [result, setResult] = useState<"adult" | "minor" | null>(null);
   const [pressed, setPressed] = useState<"adult" | "minor" | null>(null);
   const [confirmingMinor, setConfirmingMinor] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
+  const saved = result === "adult";
+  const now = result ?? state;
   const savedRef = useRef<HTMLParagraphElement>(null);
   const backRef = useRef<HTMLButtonElement>(null);
   const underRef = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (saved) savedRef.current?.focus();
   }, [saved]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (confirmingMinor) backRef.current?.focus();
   }, [confirmingMinor]);
 
-  if (now === "minor") return <MinorNotice contactEmail={contactEmail} home={home} focusOnMount={pressed === "minor"} />;
-  if (now !== "none" && !saved) return null;
+  if (now === "minor") return <MinorNotice contactEmail={contactEmail} home={home} focusOnMount={result === "minor"} />;
+  if (!mustAsk(now) && !saved) return null;
 
   async function answer(adult: boolean) {
     if (pressed) return;
@@ -74,8 +75,12 @@ export function AgeGate({
         return;
       }
       const next = coerceAgeState(body);
-      if (next === "adult") setSaved(true);
-      setNow(next);
+      if (next !== "adult" && next !== "minor") {
+        setError(a.unavailable);
+        setPressed(null);
+        return;
+      }
+      setResult(next);
       onDone?.(next);
       // The model list's "for adults only" locks are drawn on the server: read the page again.
       router.refresh();
@@ -104,6 +109,7 @@ export function AgeGate({
               <div className="flex flex-wrap gap-2">
                 <Button
                   ref={backRef}
+                  disabled={pressed !== null}
                   variant="primary"
                   onClick={() => {
                     setConfirmingMinor(false);
@@ -122,7 +128,7 @@ export function AgeGate({
               <Button variant="primary" loading={pressed === "adult"} busyLabel={a.saving} onClick={() => answer(true)} data-testid="age-confirm">
                 {a.confirm}
               </Button>
-              <Button ref={underRef} variant="secondary" onClick={() => setConfirmingMinor(true)} data-testid="age-under">
+              <Button ref={underRef} variant="secondary" disabled={pressed !== null} onClick={() => setConfirmingMinor(true)} data-testid="age-under">
                 {a.under}
               </Button>
             </div>
@@ -150,7 +156,7 @@ export function MinorNotice({
   const path = useChannelPath();
   const id = useId();
   const head = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (focusOnMount) head.current?.focus();
   }, [focusOnMount]);
   return (

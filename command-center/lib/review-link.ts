@@ -52,23 +52,23 @@ function iso(v: unknown): string | null {
   return Number.isFinite(Date.parse(v)) ? v : null;
 }
 
-/** Rows from list_review_links(); anything malformed is dropped, never guessed. */
+/** Rows from list_review_links() or the normalized API response. */
 export function coerceReviewLinks(data: unknown): ReviewLinkRow[] {
   if (!Array.isArray(data)) return [];
   const out: ReviewLinkRow[] = [];
   for (const r of data) {
     if (!r || typeof r !== "object") continue;
     const o = r as Record<string, unknown>;
-    const createdAt = iso(o.created_at);
-    const expiresAt = iso(o.expires_at);
+    const createdAt = iso(o.created_at ?? o.createdAt);
+    const expiresAt = iso(o.expires_at ?? o.expiresAt);
     if (!isReviewLinkId(o.id) || !createdAt || !expiresAt) continue;
     out.push({
       id: o.id,
       createdAt,
       expiresAt,
-      revokedAt: iso(o.revoked_at),
+      revokedAt: iso(o.revoked_at ?? o.revokedAt),
       views: typeof o.views === "number" && Number.isFinite(o.views) && o.views >= 0 ? Math.floor(o.views) : 0,
-      lastViewedAt: iso(o.last_viewed_at),
+      lastViewedAt: iso(o.last_viewed_at ?? o.lastViewedAt),
     });
   }
   return out;

@@ -5,11 +5,12 @@ import { Suspense, useState } from "react";
 import { PanelLeft } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
-import { useChannelPath, useChannelSlug } from "@/lib/channels-client";
-import { ALL_CHANNELS_SLUG } from "@/lib/channels";
+import { useCustomerCurrent } from "@/components/navigation/useCustomerCurrent";
+import { revealHiddenStudioAi } from "@/lib/brain/dock-nav";
+import { useChannelPath } from "@/lib/channels-client";
 import { CUSTOMER_SIDEBAR, customerRail, sidebarCurrent, type NavItem } from "@/lib/navigation";
 import { AccountMenu } from "@/components/account/AccountMenu";
-import { ICONS } from "@/components/navigation/navIcons";
+import { NavGlyph } from "@/components/navigation/NavGlyph";
 import { useShell } from "@/components/shell/ShellContext";
 import { Wordmark } from "@/components/site/Wordmark";
 import type { AccountPlan } from "@/lib/account";
@@ -70,13 +71,16 @@ export function CustomerSidebar({
 
   return (
     <SharedLayout id="customer-sidebar">
+      {/* Both this and the top bar are z-30 and the bar comes later, so the account sheet (wider than the sidebar, opening
+          upwards from the card) was drawn under the bar with its Close key half hidden. While the sheet is open the sidebar
+          rises one step (z-40); dialogs (z-50, portalled) stay above it. */}
       {/* layoutRoot: the sidebar is pinned to the viewport (sticky), so the
           plate measures itself against the sidebar, not the scrolled page. */}
       <MAside
         layoutRoot
         id="customer-sidebar"
         data-collapsed={collapsed ? "true" : "false"}
-        className="shell-sidebar sticky top-0 z-30 hidden h-dvh shrink-0 flex-col lg:flex"
+        className="shell-sidebar sticky top-0 z-30 hidden h-dvh shrink-0 flex-col has-[[data-account-sheet]]:z-40 lg:flex"
         onMouseOver={(e) => showTip(e.target as Element)}
         onMouseLeave={() => setTip(null)}
         onFocus={(e) => showTip(e.target as Element, true)}
@@ -127,18 +131,12 @@ export function CustomerSidebar({
 
 /** The rows that need the section (which one is lit). */
 function CurrentRows({ collapsed }: { collapsed: boolean }) {
-  const section = useSection();
-  return <SidebarRows current={sidebarCurrent(section)} collapsed={collapsed} />;
+  const current = useCustomerCurrent();
+  return <SidebarRows current={current} collapsed={collapsed} />;
 }
 
-/**
- * Nightshift Studio, the Media library, Nightshift Brain and Channels (lib/navigation CUSTOMER_RAIL). The Studio's desks and tools used to be rows
- * of their own here (and the creative screens a group of their own); they are tiles on Studio home
- * now, so the sidebar is a few places, not a wall of tools (docs/studio/STUDIO_IA.md §4).
- */
 function SidebarRows({ current, collapsed }: { current: string | null; collapsed: boolean }) {
-  // Nightshift AI only where the server's flag lets this workspace in; Analytics and Research only on one channel.
-  const work = customerRail(useShell().features, useChannelSlug() !== ALL_CHANNELS_SLUG);
+  const work = customerRail(useShell().features);
   return (
     <>
       <ul className="flex flex-col gap-0.5 pt-1">
@@ -176,15 +174,16 @@ function FooterList({ items, current, collapsed }: { items: readonly NavItem[]; 
 function Row({ item, current, collapsed }: { item: NavItem; current: string | null; collapsed: boolean }) {
   const { t } = useI18n();
   const path = useChannelPath();
-  const Icon = ICONS[item.key];
   // "Credits" in the rail, "Plans & credits" here: the page holds both.
   const label = item.key === "credits" ? t.shell.plansCredits : t.nav[item.key];
   const on = current === item.key;
+  const exact = usePathname() === path(item.href.split("?")[0]);
   return (
     <li>
-      <Link href={path(item.href)} aria-current={on ? "page" : undefined} className={rowClass(on)} data-tip={collapsed ? label : undefined}>
+      <Link href={path(item.href)} onNavigate={item.key === "nightshiftAi" ? revealHiddenStudioAi : undefined}
+        aria-current={on ? (exact ? "page" : "location") : undefined} className={rowClass(on)} data-tip={collapsed ? label : undefined}>
         {on && <Plate id={PLATE} />}
-        <Icon aria-hidden className="shell-icon size-[18px]" strokeWidth={1.9} />
+        <NavGlyph name={item.key} variant={on ? "filled" : "regular"} className="shell-icon size-5" />
         <span className={collapsed ? "sr-only" : "truncate"}>{label}</span>
       </Link>
     </li>

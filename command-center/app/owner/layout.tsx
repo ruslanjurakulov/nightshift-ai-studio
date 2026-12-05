@@ -10,8 +10,11 @@ import { AppProviders } from "@/components/AppProviders";
 import { getDictionary, getLocale } from "@/lib/i18n/server";
 import { AdminMfaBanner } from "@/components/security/AdminMfaBanner";
 import { OwnerShell } from "@/components/owner-console/OwnerShell";
+import { AppSkin } from "@/components/shell/AppSkin";
 import { OWNER_CONSOLE, OWNER_MODE_COOKIE } from "@/lib/owner-mode";
 import { PATH_HEADER, SEARCH_HEADER } from "@/lib/channels";
+import { safeNextPath } from "@/lib/safe-redirect";
+import { HOME } from "@/lib/navigation";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { robots: { index: false, follow: false } };
@@ -28,18 +31,19 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
  */
 export default async function OwnerLayout({ children }: { children: React.ReactNode }) {
   if (!isSupabaseConfigured) notFound();
+  const headerStore = await headers();
+  const path = headerStore.get(PATH_HEADER) ?? OWNER_CONSOLE;
+  const returnTo = safeNextPath(path + (headerStore.get(SEARCH_HEADER) ?? ""), path);
   const user = await getUser();
-  if (!user) redirect(`/login?next=${encodeURIComponent(OWNER_CONSOLE)}`);
+  if (!user) redirect(`/login?next=${encodeURIComponent(returnTo)}`);
 
   const lookup = await operatorLookup();
   const access = await ownerAccess();
   // The second factor is the admin's rule, and the platform owner is an admin: when the database has said "owner", that is
   // the answer even if the separate admin lookup failed — otherwise a failed lookup would let the owner in without the code.
   const mfa = await currentMfaAction(user, lookup.operator || access === "owner");
-  const headerStore = await headers();
-  const path = headerStore.get(PATH_HEADER) ?? OWNER_CONSOLE;
   // The query survives the code: /owner/revenue?period=… comes back to the same view, as the app's layout does it.
-  if (mfa === "challenge") redirect(mfaVerifyUrl(`${path}${headerStore.get(SEARCH_HEADER) ?? ""}`));
+  if (mfa === "challenge") redirect(mfaVerifyUrl(returnTo));
   if (mfa === "enrol_only") redirect(ENROL_PATH);
 
   const { t } = await getDictionary();
@@ -59,11 +63,17 @@ export default async function OwnerLayout({ children }: { children: React.ReactN
             <p role="alert" className="m-0 text-[var(--color-muted)]">
               {access === "missing" ? c.needsMigration : c.checkFailed}
             </p>
-            {access === "error" && (
-              <a className="btn-quiet self-start" href={OWNER_CONSOLE}>
-                {c.retry}
+            <div className="flex flex-wrap items-center gap-2">
+              {access === "error" && (
+                <a className="btn-quiet" href={OWNER_CONSOLE}>
+                  {c.retry}
+                </a>
+              )}
+              {/* Never a dead end: the app itself does not depend on the owner check. */}
+              <a className="btn-quiet" href={HOME}>
+                {c.backToCommandCenter}
               </a>
-            )}
+            </div>
           </main>
         </AppProviders>
       );
@@ -73,6 +83,7 @@ export default async function OwnerLayout({ children }: { children: React.ReactN
 
   return (
     <AppProviders locale={locale}>
+      <AppSkin />
       {/* The switcher shows the device's saved choice, not an assumed "Owner": opened from a bookmark in the User account,
           pressing Owner saves the choice, so the console's tool links open in the Owner frame too. */}
       <OwnerShell email={user.email ?? null} account={(await cookies()).get(OWNER_MODE_COOKIE)?.value === "off" ? "user" : "owner"}>

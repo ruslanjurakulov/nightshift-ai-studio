@@ -8,15 +8,24 @@ shorter than its scenes, a 9:16 film rendered 16:9, or captions that cross from 
 The fixture renders use the real editor path (timeline_render → render_backend → ffmpeg) on tiny clips
 made here by ffmpeg; they skip where ffmpeg is not installed."""
 
+import hashlib
 import json
+import os
 import shutil
 import subprocess
+import sys
 import tempfile
+import types
+import urllib.request
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from modules import film_assembly as fa
+from modules import film_whisper as fw
+# Breach's regressions (BR-L-207 to -210) need no database, so the unit suite runs them as well.
+from tests.security.test_film_whisper_security import (  # noqa: F401
+    ChildDecodeTest, ChildOutputTest, CueInjectionTest, TimingTest, WordCacheTest as SecWordCacheTest)
 from modules import film_timeline as ft
 from modules import media_library as ml
 
@@ -230,6 +239,21 @@ def fake_render(length_s, w, h):
     return render, calls, (lambda p: fa.Probed(length_s, w, h, True))
 
 
+LINEAR = {"target": {"I": -14.0, "TP": -1.0, "LRA": 11.0}, "measured": {"I": -16.0, "TP": -4.0, "LRA": 5.0, "thresh": -26.0},
+          "mode": "linear", "status": "linear", "result": {"I": -14.0, "TP": -2.0, "LRA": 5.0}}
+
+
+def fake_mix(loudness=None):
+    """film_mix.master without ffmpeg: the placeholder files here carry no sound to mix."""
+    calls = []
+
+    def mix(norm, cut, resolver, **kw):
+        calls.append(cut)
+        return fa.film_mix.Mixed(tracks=(), loudness=loudness or LINEAR, stem_shots=len((cut.sound or {}).get("stem", [])))
+    mix.calls = calls
+    return mix
+
+
 def fake_store_file(db: FakeDb, root: Path, proxy_bytes=1000, duration=6.0):
     def store_file(path, *, asset_id, org_id, store, media_root, tools, provenance, **kw):
         d = ml.asset_dir(media_root, asset_id)
@@ -255,7 +279,7 @@ class Base(unittest.TestCase):
                      asset_id=k["asset_id"], org=k["org_id"], kind="caption", mime="text/vtt", bytes=10, sha256="x",
                      source="generated", width=None, height=None, duration_s=None, provenance=k["provenance"],
                      derived_bytes=0, variants=[], parent_asset_id=None),
-                 has_audio=lambda p, m: False,
+                 has_audio=lambda p, m: False, mix=fake_mix(),
                  free_mb=lambda p: 1e9)
         d.update(kw)
         return fa.Deps(**d)
@@ -311,6 +335,130 @@ class FlagTest(Base):
         out = run(db, self.root, deps=self.fake_deps(db))
         self.assertTrue(out.ok, out)
         self.assertEqual(len(self.render_calls), 1)
+
+
+class EditorSnapshotTest(Base):
+    def record_editor(self, db, seg, worker, asset, snapshot):
+        return db.record(seg, worker, True, asset)
+
+    def test_the_master_record_uses_the_exact_rendered_sources_and_sidecar_cues(self):
+        film = self.film(captions="sidecar")
+        # A saved dialogue scene carries its lines (0264's film_scenes_sound_check); film_timeline refuses one that does not.
+        film.scenes[1].update(transition_in="crossfade", sound_role="dialogue",
+                              dialogue=[{"speaker": "Aziz", "line": "Salom, dada!", "lang": "uz"}])
+        db = film.db()
+        db.record_editor = mock.Mock(side_effect=lambda *args: self.record_editor(db, *args))
+        deps = self.fake_deps(db, has_audio=lambda path, mime: True)
+
+        outcome = run(db, self.root, deps=deps)
+        self.assertTrue(outcome.ok, outcome)
+        args = db.record_editor.call_args.args
+        self.assertEqual(args[:3], (SEG, "w-1", outcome.asset_id))
+        snapshot = args[3]
+        cut = deps.mix.calls[0]
+        self.assertEqual(snapshot["doc"], cut.doc)
+        self.assertEqual(snapshot["sound"], cut.sound)
+        self.assertEqual(snapshot["cut_sha256"], ft.cut_hash(snapshot["doc"], snapshot["sound"]))
+        self.assertEqual(snapshot["vtt_asset_id"], outcome.captions_asset_id)
+        self.assertEqual(snapshot["caption_mode"], "sidecar")
+        self.assertNotIn("captions", snapshot["doc"])
+        self.assertEqual(snapshot["caption_cues"], list(cut.caption_cues))
+        self.assertEqual(len(snapshot["caption_cues"]), 2)
+        self.assertEqual(snapshot["caption_cues"][0]["text"], "Scene 1 speaks.")
+        self.assertEqual(snapshot["dialogue_regions"], [{
+            "scene_id": film.scenes[1]["id"], "start_s": 3.25, "end_s": 5.75,
+        }])
+        self.assertEqual(snapshot["plan"]["audio"]["narration"]["take_id"], film.takes[-1]["id"])
+        for scene, take, clip in zip(snapshot["plan"]["scenes"], film.takes, cut.doc["tracks"][0]["clips"]):
+            self.assertEqual(scene["shots"][0]["take_id"], take["id"])
+            self.assertEqual(scene["shots"][0]["timeline_clip_id"], clip["id"])
+        self.assertEqual(snapshot["asset_ids"], sorted(film.assets))
+        self.assertEqual(db.records(), [("record", True, outcome.asset_id)])
+
+    def test_a_stored_cut_is_named_recorded(self):
+        db = self.film().db()
+        db.record_editor = mock.Mock(side_effect=lambda *args: self.record_editor(db, *args))
+        outcome = run(db, self.root, deps=self.fake_deps(db))
+        self.assertTrue(outcome.ok, outcome)
+        self.assertEqual(outcome.editor, "recorded")
+        self.assertNotIn("editable cut", outcome.detail or "")
+
+    def test_a_refused_cut_delivers_the_film_once_and_names_why_editing_is_unavailable(self):
+        # The film is good (rendered, probed, registered) and is what the price is for, so it completes and is charged
+        # once. What it must not be is a plain success: the refusal is named on the outcome and logged as an error, and
+        # Studio's read of the cut answers editor_snapshot_missing, so "Open in editor" is never offered for it.
+        db = self.film().db()
+        db.record_editor = mock.Mock(side_effect=fa.DbRefused("film_record_editor_assembly", 400, "snapshot_invalid"))
+        with self.assertLogs(fa.logger, level="ERROR") as logs:
+            outcome = run(db, self.root, deps=self.fake_deps(db))
+        self.assertTrue(outcome.ok, outcome)
+        db.record_editor.assert_called_once()
+        self.assertEqual(db.records(), [("record", True, outcome.asset_id)])
+        self.assertEqual(outcome.editor, "snapshot_invalid")
+        self.assertIn("no editable cut (snapshot_invalid)", outcome.detail)
+        self.assertTrue(any("snapshot_invalid" in line and SEG in line for line in logs.output), logs.output)
+
+    def test_a_database_without_the_snapshot_rpc_completes_the_film_and_says_so(self):
+        db = self.film().db()
+        db.record_editor = mock.Mock(return_value=None)
+        outcome = run(db, self.root, deps=self.fake_deps(db))
+        self.assertTrue(outcome.ok, outcome)
+        db.record_editor.assert_called_once()
+        self.assertEqual(db.records(), [("record", True, outcome.asset_id)])
+        self.assertEqual(outcome.editor, "unsupported")
+        self.assertIn("no editable cut (unsupported)", outcome.detail)
+
+    def test_a_cut_the_worker_could_not_build_is_named_not_built(self):
+        db = self.film().db()
+        db.record_editor = mock.Mock()
+        with mock.patch.object(fa.film_editor_snapshot, "build_snapshot", side_effect=ValueError("bad cut")), \
+                self.assertLogs(fa.logger, level="ERROR"):
+            outcome = run(db, self.root, deps=self.fake_deps(db))
+        self.assertTrue(outcome.ok, outcome)
+        db.record_editor.assert_not_called()
+        self.assertEqual(db.records(), [("record", True, outcome.asset_id)])
+        self.assertEqual(outcome.editor, "not_built")
+
+    def test_any_other_refusal_of_the_cut_is_not_turned_into_a_completed_film(self):
+        db = self.film().db()
+        db.record_editor = mock.Mock(side_effect=fa.DbRefused("film_record_editor_assembly", 409, "idempotency_conflict"))
+        outcome = run(db, self.root, deps=self.fake_deps(db))
+        self.assertFalse(outcome.ok, outcome)
+        self.assertEqual(outcome.reason, "store_failed")
+        self.assertNotIn(("record", True, outcome.asset_id), db.records())
+
+    def test_a_retry_uses_the_registered_master_and_checks_the_saved_sidecar_before_staging(self):
+        for changed_sidecar in (False, True):
+            with self.subTest(changed_sidecar=changed_sidecar):
+                db = self.film(captions="sidecar").db()
+                db.record_editor = mock.Mock(side_effect=fa.DbUnavailable("timeout recording editable cut"))
+                deps = self.fake_deps(db)
+                original_store = deps.store_captions
+                original_path = []
+
+                def persist_caption(path, *, asset_id, **kwargs):
+                    registered = original_store(path, asset_id=asset_id, **kwargs)
+                    target = ml.asset_file(self.root, asset_id, "original")
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(path.read_bytes())
+                    original_path.append(target)
+                    return registered
+
+                deps.store_captions = persist_caption
+                with self.assertRaises(fa.DbUnavailable):
+                    run(db, self.root, deps=deps)
+                original_args = db.record_editor.call_args.args
+                if changed_sidecar:
+                    original_path[0].write_text("WEBVTT\n\n", encoding="utf-8")
+                db.record_editor = mock.Mock(side_effect=lambda *args: self.record_editor(db, *args))
+                outcome = run(db, self.root, deps=deps)
+                self.assertTrue(outcome.ok, outcome)
+                self.assertFalse(outcome.rendered)
+                self.assertEqual(db.records(), [("record", True, outcome.asset_id)])
+                if changed_sidecar:
+                    db.record_editor.assert_not_called()
+                else:
+                    db.record_editor.assert_called_once_with(*original_args)
 
 
 # ── money and retries ────────────────────────────────────────────────────────
@@ -440,7 +588,7 @@ class LoudFailureTest(Base):
     def test_captions_asked_for_and_not_transcribable_fail(self):
         f = self.film(captions="sidecar", words=False)
 
-        def deaf(path, language):
+        def deaf(path, language, mime):
             raise RuntimeError("no model")
         self.assert_fails(f.db(), "captions_failed", transcribe=deaf)
 
@@ -471,6 +619,119 @@ class FakeHttp:
         if isinstance(a, Exception):
             raise a
         return FakeResponse(*a)
+
+
+class ReviewCopyCapTest(Base):
+    """The review copy is encoded for the 50 MB object ceiling (docs/studio/S4_GAPS.md G2): a 10-minute film of real
+    AI clips gave a 49.37 MB uncapped proxy, and a cross-fade film is expected near 63 MB. What would break: a paid,
+    rendered film failed over its preview, the cap made silently, a short film's copy tagged at an H.264 level a
+    phone refuses, or a refusal that tells the person to retry what cannot change."""
+
+    def test_the_cap_is_what_fits_45_mb_with_the_sound(self):
+        self.assertEqual(fa.review_maxrate_kbps(600), 504)        # 45 MB x 8 / 600 s = 600 kb/s, less 96 of AAC
+        self.assertEqual(fa.review_maxrate_kbps(180), 1904)
+        # A guard only: no film the timeline allows reaches the floor.
+        self.assertGreater(fa.review_maxrate_kbps(ft.MAX_FILM_S), fa.REVIEW_MIN_VIDEO_KBPS)
+        self.assertEqual(fa.review_maxrate_kbps(10_000), fa.REVIEW_MIN_VIDEO_KBPS)
+        # What it allows, sound and video at the cap plus one VBV buffer, fits the ceiling with room for the container.
+        cap = fa.review_maxrate_kbps(600)
+        self.assertLessEqual(((cap + fa.REVIEW_AUDIO_KBPS) * 600 + 2 * cap) * 1000 / 8, fa.REVIEW_TARGET_BYTES + 200_000)
+        self.assertLess(fa.REVIEW_TARGET_BYTES, fa.REVIEW_COPY_MAX_BYTES)
+
+    def test_a_short_film_is_capped_at_the_top_so_its_h264_level_stays_phone_safe(self):
+        # Uncapped at the top the formula gives 35,904 kb/s at 10 s, which x264 tags level 4.1 (6.2 at 1 s).
+        for secs in (0.5, 1, 10, 30, 60):
+            self.assertEqual(fa.review_maxrate_kbps(secs), fa.REVIEW_MAX_VIDEO_KBPS, secs)
+        self.assertLessEqual(fa.REVIEW_MAX_VIDEO_KBPS, 2500)
+
+    def test_a_length_that_is_not_a_positive_finite_number_is_refused(self):
+        for bad in (0, 0.0, -1, float("nan"), float("inf")):
+            with self.assertRaises(ValueError, msg=bad):
+                fa.review_maxrate_kbps(bad)
+
+    def stored_with(self, scenes: int, seconds: int):
+        f = self.film(scenes=scenes, seconds=seconds)
+        db = f.db()
+        length = float(scenes * seconds)
+        inner = fake_store_file(db, self.root, duration=length)
+        calls = []
+
+        def store_file(path, **kw):
+            calls.append(kw)
+            return inner(path, **kw)
+        out = run(db, self.root, deps=self.fake_deps(db, length=length, store_file=store_file))
+        self.assertTrue(out.ok, (out.reason, out.detail))
+        (call,) = calls
+        return call, db.asset_rows[out.asset_id]
+
+    def test_a_ten_minute_film_stores_its_master_with_the_review_copy_capped_at_504_kbps_and_says_so(self):
+        call, row = self.stored_with(60, 10)
+        self.assertEqual(call["proxy_maxrate_kbps"], 504)
+        # Recorded on the film's own row: "we capped the preview" survives into what a person reads (rule 5).
+        self.assertEqual(row["provenance"]["review_copy"],
+                         {"video_maxrate_kbps": 504, "target_bytes": fa.REVIEW_TARGET_BYTES})
+
+    def test_a_ten_second_film_gets_the_top_cap(self):
+        call, row = self.stored_with(2, 5)
+        self.assertEqual(call["proxy_maxrate_kbps"], fa.REVIEW_MAX_VIDEO_KBPS)
+        self.assertEqual(row["provenance"]["review_copy"]["video_maxrate_kbps"], fa.REVIEW_MAX_VIDEO_KBPS)
+
+    def test_a_review_copy_still_too_large_names_the_copy_and_its_cap_and_never_says_retry_or_shorten(self):
+        f = self.film()
+        db = f.db()
+        out = self.assert_fails(db, "review_copy_too_large",
+                                store_file=fake_store_file(db, self.root, proxy_bytes=fa.REVIEW_COPY_MAX_BYTES + 1))
+        self.assertIn("50.01 MB at the 2500 kb/s cap", out.detail)   # rounded up: never "50.00 MB, above the 50 MB"
+        self.assertIn("report it", out.detail)
+        for wrong in ("shorten", "retry"):
+            self.assertNotIn(wrong, out.detail)
+
+    def check(self, provenance):
+        aid = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        d = ml.asset_dir(self.root, aid)
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "proxy.mp4").write_bytes(b"\0" * (fa.REVIEW_COPY_MAX_BYTES + 1))
+        row = {"source": "generated", "duration_s": 6.0, "variants": ["proxy"], "provenance": provenance}
+        with self.assertRaises(fa.AssemblyFailed) as cm:
+            fa._check_master(row, self.root, aid, 6.0)
+        self.assertEqual(cm.exception.reason, "review_copy_too_large")
+        return cm.exception.detail
+
+    def test_a_master_stored_before_the_cap_does_not_claim_one(self):
+        # Crash recovery hands in a file an earlier attempt registered; one from before this change was not capped.
+        for prov in ({}, {"film_segment_id": SEG}, {"review_copy": "garbage"}, None):
+            detail = self.check(prov)
+            self.assertNotIn("cap", detail, prov)
+            self.assertIn("report it", detail)
+        self.assertIn("at the 504 kb/s cap", self.check({"review_copy": {"video_maxrate_kbps": 504}}))
+
+    def test_a_capped_proxy_encode_that_fails_is_review_copy_missing_named_in_the_log_and_not_retried(self):
+        f = self.film()
+        db = f.db()
+        mp4 = b"\x00\x00\x00\x20ftypisom\x00\x00\x02\x00isomiso2avc1mp41" + b"\x00" * 16
+
+        def render(norm, resolver, out, timings=None, **kw):
+            if timings is not None:
+                timings.mode, timings.intermediate = "sequential", "fast"
+            Path(out).write_bytes(mp4)
+            return out
+
+        def runner(argv, beat, **_k):
+            if "-maxrate" in argv:      # the capped review copy's encode fails
+                return 1
+            Path(argv[-1]).write_bytes(b"\xff\xd8\xff" + b"\0" * 10)
+            return 0
+
+        def store_file(path, **kw):   # the real store_generated, with ffmpeg and ffprobe faked
+            return ml.store_generated(path, runner=runner,
+                                      prober=lambda *a: ml.Probe("video", "video/mp4", 1280, 720, 6.0), **kw)
+        with self.assertLogs("modules.media_library", "WARNING") as logs:
+            out = self.assert_fails(db, "review_copy_missing", render=render, store_file=store_file)
+        self.assertTrue(any("no proxy for" in m and "ffmpeg exit 1" in m for m in logs.output), logs.output)
+        self.assertIn("report it", out.detail)
+        self.assertNotIn("retry", out.detail)
+
+    assert_fails = LoudFailureTest.assert_fails
 
 
 class RestStoreTest(unittest.TestCase):
@@ -581,15 +842,37 @@ class FindingsTest(Base):
     def test_dropped_words_are_recorded_on_the_film_and_in_the_outcome(self):
         f = self.film(captions="sidecar", words=False)
 
-        def transcribe(path, language):
+        def transcribe(path, language, mime):
             return [{"word": "Scene", "start": 0.35, "end": 0.7}, {"word": "uh", "start": 2.8, "end": 3.0}]
         db = f.db()
         out = run(db, self.root, deps=self.fake_deps(db, transcribe=transcribe))
         self.assertTrue(out.ok, out)
-        self.assertEqual(out.dropped_words, ({"word": "uh", "start_s": 2.8, "end_s": 3.0},))
-        self.assertIn("1 word(s) outside speech dropped", out.detail)
+        self.assertEqual(out.dropped_words, ({"word": "uh", "start_s": 2.8, "end_s": 3.0, "reason": "outside_speech"},))
+        self.assertIn("1 word(s) dropped from the captions (outside speech: 1)", out.detail)
         prov = db.asset_rows[out.asset_id]["provenance"]["captions_dropped_words"]
         self.assertEqual((prov["count"], prov["words"][0]["start_s"]), (1, 2.8))
+
+    def test_fifty_long_hallucinated_words_keep_the_films_provenance_under_0038s_16_kb(self):
+        # Whisper's invented "words" have no length limit; 50 x 500 characters on the row would fail 0038's
+        # pg_column_size(provenance) <= 16384 check and with it the store of a paid film.
+        f = self.film(captions="sidecar", words=False)
+
+        def transcribe(path, language, mime=None):
+            return ([{"word": "Scene", "start": 0.35, "end": 0.7}]
+                    + [{"word": chr(0x41 + i % 26) * 500, "start": 2.8 + i * 0.003, "end": 2.802 + i * 0.003}
+                       for i in range(60)])
+        db = f.db()
+        out = run(db, self.root, deps=self.fake_deps(db, transcribe=transcribe))
+        self.assertTrue(out.ok, out)
+        prov = db.asset_rows[out.asset_id]["provenance"]
+        self.assertLess(len(json.dumps(prov, ensure_ascii=False).encode()), 16384)
+        dropped = prov["captions_dropped_words"]
+        self.assertEqual(dropped["count"], 60)                     # the whole number, always
+        self.assertEqual(len(dropped["words"]), 50)
+        for w in dropped["words"]:
+            self.assertLessEqual(len(w["word"]), fa.DROPPED_WORD_CHARS)
+            self.assertTrue(w["word"].endswith("\u2026"), w["word"][-3:])
+        self.assertEqual(dropped["words"][0]["start_s"], 2.8)
 
     def test_a_5xx_on_begin_records_nothing(self):
         f = self.film()
@@ -673,8 +956,8 @@ class FindingsTest(Base):
         f = self.film(captions="sidecar", words=False)
         heard = []
 
-        def transcribe(path, language):
-            heard.append(path)
+        def transcribe(path, language, mime):
+            heard.append((path, mime))
             return [{"word": "Scene", "start": 0.35, "end": 0.7}, {"word": "speaks.", "start": 0.7, "end": 1.2}]
         shas = []
         for _ in range(2):
@@ -749,7 +1032,7 @@ class CaptionTest(unittest.TestCase):
         dropped = []
         cues = fa.cues_from_words(words, self.SEGS, 30, dropped=dropped)
         self.assertEqual([c["text"] for c in cues], ["a"])
-        self.assertEqual(dropped, [{"word": "stray", "start_s": 2.8, "end_s": 3.0}])
+        self.assertEqual(dropped, [{"word": "stray", "start_s": 2.8, "end_s": 3.0, "reason": "outside_speech"}])
 
     def test_a_word_that_overlaps_a_segment_even_slightly_is_kept(self):
         words = [{"word": "edge", "start": 2.45, "end": 2.9}]       # 50 ms inside the first segment
@@ -857,6 +1140,441 @@ class RenderTest(Base):
         self.assertIn("Scene 1 speaks.", vtt)
         self.assertEqual(db.asset_rows[out.captions_asset_id]["kind"], "caption")
         self.assertEqual(db.asset_rows[out.asset_id]["provenance"]["captions_asset_id"], out.captions_asset_id)
+
+
+# ── Whisper: the model folder and the child process (docs/studio/S4_GAPS.md G1, G4) ──────────────────────────
+
+# A stand-in for `python -m modules.film_whisper`: the first argument picks what it does, the rest is the real argv.
+FAKE_CHILD = r"""
+import json, os, signal, sys, time
+mode = sys.argv[1]
+args = sys.argv[2:]
+out = args[args.index("--out") + 1]
+if mode == "ok":
+    json.dump([{"word": "Scene", "start": 0.35, "end": 0.7}, {"word": "speaks.", "start": 0.7, "end": 1.2}], open(out, "w"))
+elif mode == "seen":
+    json.dump([{"word": "x", "start": 0, "end": 1, "argv": args, "env": sorted(os.environ)}], open(out, "w"))
+elif mode == "sleep":
+    time.sleep(30)
+elif mode == "badjson":
+    open(out, "w").write("{not json")
+elif mode == "notalist":
+    json.dump({"words": []}, open(out, "w"))
+elif mode == "kill":
+    os.kill(os.getpid(), signal.SIGKILL)
+elif mode == "empty":
+    json.dump([], open(out, "w"))
+elif mode == "badword":
+    json.dump([{"word": "x"}], open(out, "w"))
+elif mode == "marker":
+    open(os.path.join(os.environ["TMPDIR"], "never"), "w").write("started")
+else:
+    sys.stderr.write("boom\n")
+    sys.exit(int(mode))
+"""
+
+
+class WhisperModelDirTest(unittest.TestCase):
+    """What would break: a worker that downloads 139 MB into its tmpfs per start, or tells the person to retry an
+    assembly that can only fail the same way (S4_GAPS G1)."""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
+
+    def test_a_folder_with_the_model_is_ready(self):
+        (self.dir / "base.pt").write_bytes(b"model")
+        self.assertEqual(fa.captions_model_ready({fa.WHISPER_DIR_ENV: str(self.dir)}), (True, str(self.dir)))
+
+    def test_no_variable_is_not_ready_and_never_means_the_default_cache(self):
+        (self.dir / "whisper").mkdir()
+        (self.dir / "whisper" / "base.pt").write_bytes(b"model")
+        ok, why = fa.captions_model_ready({"HOME": str(self.dir), "XDG_CACHE_HOME": str(self.dir)})
+        self.assertFalse(ok)
+        self.assertIn(fa.WHISPER_DIR_ENV, why)
+        self.assertIn("rebuild the worker image", why)
+
+    def test_a_folder_without_the_model_is_not_ready(self):
+        ok, why = fa.captions_model_ready({fa.WHISPER_DIR_ENV: str(self.dir)})
+        self.assertFalse(ok)
+        self.assertIn("missing", why)
+        (self.dir / "base.pt").write_bytes(b"")
+        self.assertFalse(fa.captions_model_ready({fa.WHISPER_DIR_ENV: str(self.dir)})[0], "an empty file is no model")
+
+    def test_a_relative_folder_is_not_ready(self):
+        self.assertFalse(fa.captions_model_ready({fa.WHISPER_DIR_ENV: "whisper"})[0])
+
+    def test_an_unreadable_model_is_not_ready(self):
+        (self.dir / "base.pt").write_bytes(b"model")
+        with mock.patch("builtins.open", side_effect=PermissionError(13, "denied")):
+            ok, why = fa.captions_model_ready({fa.WHISPER_DIR_ENV: str(self.dir)})
+        self.assertFalse(ok)
+        self.assertIn("cannot be read", why)
+
+    def test_no_model_raises_captions_unavailable_and_never_starts_the_child(self):
+        with mock.patch.dict(os.environ, {fa.WHISPER_DIR_ENV: str(self.dir)}), \
+                mock.patch.object(fa.subprocess, "run", side_effect=AssertionError("the child was started")):
+            with self.assertRaises(fa.CaptionsUnavailable):
+                fa.whisper_words(self.dir / "n.mp3", "en", "audio/mpeg")
+
+    def test_the_timeout_is_the_renders_budget_for_the_same_length(self):
+        self.assertEqual(fa.whisper_timeout_s(600.0), 1920.0)
+        self.assertEqual(fa.whisper_timeout_s(30.0), 210.0)
+        self.assertEqual(fa.whisper_timeout_s(None), 1920.0, "an unknown length is budgeted as the longest film")
+        self.assertEqual(fa.whisper_timeout_s(600.0), fa.tl.render_timeout_s(600.0))
+
+
+class FilmWhisperChildMainTest(unittest.TestCase):
+    """The child itself, with a fake whisper: it loads "base" from the given folder only, and never downloads."""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
+        self.blob = b"the base checkpoint"
+        self.loads, self.heard = [], []
+        self.fetch = False     # True: the fake loader behaves as whisper's does on a checksum mismatch
+        sha = hashlib.sha256(self.blob).hexdigest()
+        fake = types.ModuleType("whisper")
+        fake._MODELS = {"base": f"https://example.invalid/models/{sha}/base.pt"}
+        test = self
+
+        class Model:
+            def transcribe(self, audio, **kw):
+                test.heard.append((audio, kw))
+                return {"segments": [{"words": [{"word": " Hi", "start": 0.1, "end": 0.4, "probability": 0.9}]}]}
+
+        def load_model(name, device=None, download_root=None, in_memory=False):
+            if name != "base" or download_root != str(test.dir):
+                raise AssertionError(f"load_model({name!r}, download_root={download_root!r}) could download")
+            if test.fetch:
+                urllib.request.urlopen(fake._MODELS["base"])
+            test.loads.append(download_root)
+            return Model()
+
+        def load_audio(path, sr=16000):
+            raise AssertionError("the child decoded through whisper.load_audio (demuxer auto-detected, BR-L-210)")
+
+        def decode(path, mime):
+            if "bad" in str(path):
+                raise fw.Undecodable("ffmpeg exited 1")
+            return ["samples-of", str(path), mime]
+        fake.load_model, fake.load_audio = load_model, load_audio
+        self.fake, self.decode = fake, decode
+        self.out = self.dir / "words.json"
+
+    def main(self, audio="n.mp3", language="en", mime="audio/mpeg"):
+        # urlopen is restored afterwards: main() disables it for the rest of its (child) process.
+        with mock.patch.dict(sys.modules, {"whisper": self.fake}), mock.patch.object(urllib.request, "urlopen"), \
+                mock.patch.object(fw, "decode", self.decode):
+            return fw.main(["--model-dir", str(self.dir), "--language", language, "--mime", mime, "--out",
+                            str(self.out), "--", audio])
+
+    def test_it_loads_base_from_the_folder_with_the_same_arguments_as_before(self):
+        (self.dir / "base.pt").write_bytes(self.blob)
+        self.assertEqual(self.main(), 0)
+        self.assertEqual(json.loads(self.out.read_text()), [{"word": " Hi", "start": 0.1, "end": 0.4}])
+        self.assertEqual(self.loads, [str(self.dir)])
+        audio, kw = self.heard[0]
+        self.assertEqual(audio, ["samples-of", "n.mp3", "audio/mpeg"])
+        self.assertEqual(kw, {"language": "en", "word_timestamps": True, "fp16": False,
+                              "condition_on_previous_text": False, "temperature": 0.0})
+
+    def test_a_download_attempt_is_refused_inside_the_child(self):
+        (self.dir / "base.pt").write_bytes(self.blob)
+        self.fetch = True
+        self.assertEqual(self.main(), fw.EXIT_MODEL, "a loader that tried to fetch was let through")
+        self.assertEqual(self.loads, [])
+
+    def test_a_model_that_is_not_the_checkpoint_is_refused_before_whisper_could_re_download_it(self):
+        (self.dir / "base.pt").write_bytes(b"truncated")
+        self.fake.load_model = mock.Mock(side_effect=AssertionError("loaded a corrupt model"))
+        self.assertEqual(self.main(), fw.EXIT_MODEL)
+        self.fake.load_model.assert_not_called()
+
+    def test_a_missing_model_is_exit_model(self):
+        self.assertEqual(self.main(), fw.EXIT_MODEL)
+
+    def test_ffmpeg_that_cannot_start_is_a_broken_worker_not_a_bad_narration(self):
+        (self.dir / "base.pt").write_bytes(self.blob)
+
+        self.decode = fw.decode
+        with mock.patch("shutil.which", return_value=None):
+            self.assertEqual(self.main(), fw.EXIT_MODEL)
+        with mock.patch("shutil.which", return_value="/usr/bin/ffmpeg"), \
+                mock.patch("subprocess.run", side_effect=PermissionError(13, "denied")):
+            self.assertEqual(self.main(), fw.EXIT_MODEL)
+
+    def test_a_whisper_that_no_longer_names_the_base_checksum_is_exit_model(self):
+        (self.dir / "base.pt").write_bytes(self.blob)
+        for models in ({}, {"base": "not-a-url"}, None):
+            self.fake._MODELS = models
+            self.assertEqual(self.main(), fw.EXIT_MODEL, models)
+        self.assertEqual(self.loads, [])
+
+    def test_out_of_memory_has_its_own_exit(self):
+        (self.dir / "base.pt").write_bytes(self.blob)
+        self.fake.load_model = mock.Mock(side_effect=MemoryError())
+        self.assertEqual(self.main(), fw.EXIT_MEMORY)
+
+        class Hungry:
+            def transcribe(self, audio, **kw):
+                raise MemoryError()
+        self.fake.load_model = lambda name, download_root=None, **k: Hungry()
+        self.assertEqual(self.main(), fw.EXIT_MEMORY)
+
+    def test_an_undecodable_narration_is_exit_audio(self):
+        (self.dir / "base.pt").write_bytes(self.blob)
+        self.assertEqual(self.main(audio="bad.mp3"), fw.EXIT_AUDIO)
+        self.assertFalse(self.out.exists())
+
+
+class WhisperChildProcessTest(unittest.TestCase):
+    """The parent side: a real child process (a fake transcriber), so the 800 MB Whisper keeps goes back to the kernel
+    before the render (S4_GAPS G4), and every way it can fail has a true remedy."""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
+        (self.dir / "base.pt").write_bytes(b"model")
+        self.script = self.dir / "fake_child.py"
+        self.script.write_text(FAKE_CHILD)
+        env = {fa.WHISPER_DIR_ENV: str(self.dir), "TMPDIR": str(self.dir),
+               "SUPABASE_SERVICE_ROLE_KEY": "sk-never-in-the-child", "ELEVENLABS_API_KEY": "el-never"}
+        p = mock.patch.dict(os.environ, env)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def words(self, mode, timeout=None):
+        with mock.patch.object(fa, "WHISPER_CHILD", (sys.executable, str(self.script), mode)):
+            if timeout is None:
+                return fa.whisper_words(self.dir / "n.mp3", "en", "audio/mpeg")
+            with mock.patch.object(fa, "whisper_timeout_s", lambda s: timeout):
+                return fa.whisper_words(self.dir / "n.mp3", "en", "audio/mpeg")
+
+    def test_success_returns_the_childs_words(self):
+        self.assertEqual(self.words("ok")[1], {"word": "speaks.", "start": 0.7, "end": 1.2})
+
+    def test_the_child_gets_no_secret_in_its_argv_or_environment(self):
+        seen = self.words("seen")[0]
+        self.assertNotIn("SUPABASE_SERVICE_ROLE_KEY", seen["env"])
+        self.assertNotIn("ELEVENLABS_API_KEY", seen["env"])
+        self.assertFalse(any("never" in a for a in seen["argv"]), seen["argv"])
+        self.assertEqual(seen["argv"][seen["argv"].index("--model-dir") + 1], str(self.dir))
+        self.assertEqual(seen["argv"][seen["argv"].index("--language") + 1], "en")
+        self.assertEqual(seen["argv"][-2:], ["--", str(self.dir / "n.mp3")], "the narration path could be read as an option")
+
+    def test_a_non_zero_exit_is_captions_failed_with_a_remedy(self):
+        with self.assertRaises(fa.TranscriptionFailed) as c, self.assertLogs(fa.logger, "WARNING"):
+            self.words("1")
+        self.assertIn("exit 1", c.exception.remedy)
+        self.assertIn("start the film again, or set captions to none", c.exception.remedy)
+        self.assertNotIn("retry", c.exception.remedy)
+
+    def test_out_of_memory_says_start_again_when_idle(self):
+        with self.assertRaises(fa.TranscriptionFailed) as c, self.assertLogs(fa.logger, "WARNING"):
+            self.words(str(fw.EXIT_MEMORY))
+        self.assertIn("ran out of memory", c.exception.remedy)
+        self.assertIn("start the film again when the worker is idle", c.exception.remedy)
+
+    def test_no_words_heard_is_not_a_broken_worker(self):
+        with self.assertRaises(fa.TranscriptionFailed) as c:
+            self.words("empty")
+        self.assertEqual(c.exception.remedy, "no speech was heard in the narration: generate the narration again, "
+                                             "or set captions to none")
+
+    def test_the_childs_stderr_reaches_the_log(self):
+        with self.assertRaises(fa.TranscriptionFailed), self.assertLogs(fa.logger, "WARNING") as logs:
+            self.words("7")
+        self.assertIn("boom", "\n".join(logs.output))
+
+    def test_the_childs_model_refusal_is_captions_unavailable(self):
+        with self.assertRaises(fa.CaptionsUnavailable), self.assertLogs(fa.logger, "WARNING"):
+            self.words(str(fw.EXIT_MODEL))
+
+    def test_an_undecodable_narration_names_the_narration(self):
+        with self.assertRaises(fa.TranscriptionFailed) as c, self.assertLogs(fa.logger, "WARNING"):
+            self.words(str(fw.EXIT_AUDIO))
+        self.assertIn("generate the narration again", c.exception.remedy)
+
+    def test_a_killed_child_says_memory_not_a_bare_retry(self):
+        with self.assertRaises(fa.TranscriptionFailed) as c, self.assertLogs(fa.logger, "WARNING"):
+            self.words("kill")
+        self.assertIn("signal 9", c.exception.remedy)
+        self.assertIn("start the film again when the worker is idle", c.exception.remedy)
+
+    def test_a_hung_child_is_stopped_at_its_budget(self):
+        with self.assertRaises(fa.TranscriptionFailed) as c, self.assertLogs(fa.logger, "WARNING"):
+            self.words("sleep", timeout=1.0)
+        self.assertIn("did not finish within 1 s", c.exception.remedy)
+        # n.mp3 does not exist, so ffprobe measured nothing: the detail must not present 600 s as measured (rule 5).
+        self.assertIn("a narration of unknown length (budgeted as the longest film, 600 s)", c.exception.remedy)
+        self.assertIn("start the film again when the worker is idle", c.exception.remedy)
+
+    def test_bad_json_or_not_a_list_is_captions_failed(self):
+        for mode in ("badjson", "notalist", "badword"):
+            with self.assertRaises(fa.TranscriptionFailed, msg=mode) as c, self.assertLogs(fa.logger, "WARNING"):
+                self.words(mode)
+            self.assertIn("rebuild the worker image", c.exception.remedy)
+
+
+# A stub `whisper` package for the real child command: the address shape whisper 20250625 uses, with the stub
+# checkpoint's own sha256, so film_whisper's checksum and load path run exactly as in the image.
+STUB_WHISPER = r"""
+import os
+HERE = os.path.dirname(__file__)
+SHA = open(os.path.join(HERE, "SHA")).read().strip()
+_MODELS = {"base": "https://openaipublic.azureedge.net/main/whisper/models/" + SHA + "/base.pt"}
+
+class _Model:
+    def transcribe(self, audio, **kw):
+        assert kw == {"language": "en", "word_timestamps": True, "fp16": False,
+                      "condition_on_previous_text": False, "temperature": 0.0}, kw
+        # What load_audio would hand over: float32 samples at 16 kHz (one second of tone here).
+        assert str(audio.dtype) == "float32" and 15000 < len(audio) < 17000, (audio.dtype, len(audio))
+        return {"segments": [{"words": [{"word": " Scene", "start": 0.35, "end": 0.7},
+                                        {"word": " speaks.", "start": 0.7, "end": 1.2}]}]}
+
+def load_model(name, device=None, download_root=None, in_memory=False):
+    if name != "base" or not download_root:
+        raise AssertionError("would download")
+    return _Model()
+
+def load_audio(path, sr=16000):
+    raise AssertionError("the child decoded through whisper.load_audio")
+"""
+
+
+@unittest.skipUnless(FFMPEG, "ffmpeg is not installed")
+class RealChildCommandTest(unittest.TestCase):
+    """`python -m modules.film_whisper` itself (WHISPER_CHILD untouched), with a stub whisper on PYTHONPATH and the real
+    ffmpeg decode."""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
+        self.mp3 = self.dir / "n.mp3"
+        subprocess.run([FFMPEG, "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=1",
+                        "-c:a", "libmp3lame", str(self.mp3)], check=True)
+        blob = b"stub base checkpoint"
+        (self.dir / "models").mkdir()
+        (self.dir / "models" / "base.pt").write_bytes(blob)
+        self.pkg = self.dir / "site" / "whisper"
+        self.pkg.mkdir(parents=True)
+        (self.pkg / "__init__.py").write_text(STUB_WHISPER)
+        (self.pkg / "SHA").write_text(hashlib.sha256(blob).hexdigest())
+        p = mock.patch.dict(os.environ, {fa.WHISPER_DIR_ENV: str(self.dir / "models"),
+                                         "PYTHONPATH": str(self.dir / "site"), "TMPDIR": str(self.dir)})
+        p.start()
+        self.addCleanup(p.stop)
+        self.assertEqual(fa.WHISPER_CHILD, (sys.executable, "-m", "modules.film_whisper"))
+
+    def test_the_real_child_returns_the_words(self):
+        words = fa.whisper_words(self.mp3, "en", "audio/mpeg")
+        self.assertEqual(words, [{"word": " Scene", "start": 0.35, "end": 0.7},
+                                 {"word": " speaks.", "start": 0.7, "end": 1.2}])
+
+    def test_the_real_child_names_an_undecodable_narration(self):
+        self.mp3.write_bytes(b"\0not an mp3 at all" * 64)
+        with self.assertRaises(fa.TranscriptionFailed) as c, self.assertLogs(fa.logger, "WARNING"):
+            fa.whisper_words(self.mp3, "en", "audio/mpeg")
+        self.assertIn("generate the narration again", c.exception.remedy)
+
+
+class WordCacheTest(unittest.TestCase):
+    """An empty or damaged cache entry must not pin a failure (or a wrong cut) on every later attempt."""
+
+    WORDS = [{"word": "Scene", "start": 0.35, "end": 0.7}]
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.entry = self.root / fa.CACHE_DIRNAME / f"{NARR}.json"
+        self.calls = 0
+
+    def transcribe(self, path, language, mime):
+        self.calls += 1
+        return list(self.WORDS)
+
+    def words(self, transcribe=None):
+        return fa.cached_words(self.root, NARR, self.root / "n.mp3", "en", "audio/mpeg", transcribe or self.transcribe)
+
+    def test_a_good_entry_is_read_back(self):
+        self.words()
+        self.assertEqual((self.words(), self.calls), (self.WORDS, 1))
+
+    def test_an_empty_list_is_never_cached(self):
+        self.assertEqual(self.words(lambda p, l, m: []), [])
+        self.assertFalse(self.entry.exists())
+
+    def test_an_empty_or_damaged_entry_is_a_miss_and_is_replaced(self):
+        for bad in ("[]", "{not json", '[{"word": "x"}]', '[{"word": "x", "start": true, "end": 1}]', '{"a": 1}'):
+            self.entry.parent.mkdir(parents=True, exist_ok=True)
+            self.entry.write_text(bad)
+            self.calls = 0
+            with self.assertLogs(fa.logger, "WARNING"):
+                self.assertEqual(self.words(), self.WORDS, bad)
+            self.assertEqual(self.calls, 1, bad)
+            self.assertEqual(json.loads(self.entry.read_text()), self.WORDS, bad)
+
+
+class AssembleWithWhisperChildTest(Base):
+    """The whole assembly with the default transcriber (the real child path, a fake transcriber behind it)."""
+
+    def setUp(self):
+        super().setUp()
+        self.mdir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.mdir, ignore_errors=True)
+        self.script = self.mdir / "fake_child.py"
+        self.script.write_text(FAKE_CHILD)
+
+    def assemble(self, mode, model_dir):
+        f = self.film(captions="sidecar", words=False)
+        db = f.db()
+        deps = self.fake_deps(db)
+        self.assertIs(deps.transcribe, fa.whisper_words)
+        with mock.patch.dict(os.environ, {"TMPDIR": str(self.mdir)}), \
+                mock.patch.object(fa, "WHISPER_CHILD", (sys.executable, str(self.script), mode)):
+            os.environ.pop(fa.WHISPER_DIR_ENV, None)
+            if model_dir:
+                os.environ[fa.WHISPER_DIR_ENV] = str(model_dir)
+            return db, run(db, self.root, deps=deps)
+
+    def test_a_captioned_film_is_assembled_through_the_child(self):
+        (self.mdir / "base.pt").write_bytes(b"model")
+        db, out = self.assemble("ok", self.mdir)
+        self.assertTrue(out.ok, out)
+        self.assertTrue(out.captions_asset_id)
+        cache = list((self.root / fa.CACHE_DIRNAME).glob("*.json"))
+        self.assertEqual(len(cache), 1, "the words were not cached per narration file")
+
+    def test_no_model_on_the_worker_is_captions_unavailable_not_retry(self):
+        db, out = self.assemble("marker", self.mdir)
+        self.assertEqual((out.ok, out.reason), (False, "captions_unavailable"), out.detail)
+        self.assertEqual(out.detail, fa.CAPTIONS_UNAVAILABLE_REMEDY)
+        self.assertNotIn("retry", out.detail)
+        self.assertEqual(db.seg["assembly"]["charged_credits"], 0.0)
+        self.assertFalse((self.mdir / "never").exists(), "the transcription started without a model")
+        self.assertEqual(self.render_calls, [])
+
+    def test_no_model_folder_variable_is_captions_unavailable(self):
+        db, out = self.assemble("marker", None)
+        self.assertEqual(out.reason, "captions_unavailable")
+        self.assertFalse((self.mdir / "never").exists())
+
+    def test_a_failing_child_is_captions_failed_with_its_remedy(self):
+        (self.mdir / "base.pt").write_bytes(b"model")
+        with self.assertLogs(fa.logger, "WARNING"):
+            db, out = self.assemble(str(fw.EXIT_AUDIO), self.mdir)
+        self.assertEqual(out.reason, "captions_failed")
+        self.assertIn("generate the narration again", out.detail)
+
+    def test_a_film_whose_narration_has_no_words_names_the_narration(self):
+        (self.mdir / "base.pt").write_bytes(b"model")
+        with self.assertLogs(fa.logger, "WARNING"):
+            db, out = self.assemble("empty", self.mdir)
+        self.assertEqual(out.reason, "captions_failed")
+        self.assertIn("no speech was heard", out.detail)
+        self.assertEqual(list((self.root / fa.CACHE_DIRNAME).glob("*.json")), [], "an empty transcription was cached")
 
 
 if __name__ == "__main__":

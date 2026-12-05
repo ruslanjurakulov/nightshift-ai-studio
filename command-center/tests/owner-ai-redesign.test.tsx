@@ -241,11 +241,14 @@ describe("the chat", () => {
     });
   };
 
-  it("starts empty with the mark and the greeting only, and a send button that is off until there is a question", () => {
+  it("starts empty with the mark and the two-line greeting only, and a send button that is off until there is a question", () => {
     mount();
     const empty = document.querySelector(".chat-empty") as HTMLElement;
     expect(empty.querySelector("svg")).not.toBeNull();
-    expect(empty.textContent).toBe(GREETING);
+    // The mono decision (4 Dec 2026) asked for the reference's two lines: the hello, then what to do, in the secondary grey.
+    expect(empty.querySelector(".chat-greeting")?.textContent).toBe(GREETING);
+    expect(empty.querySelector(".chat-greeting-sub")?.textContent).toBe(a.greetingSub);
+    expect(empty.textContent).toBe(GREETING + a.greetingSub);
     // Nothing else in the empty state: no explanation box, no suggestion cards.
     expect(document.querySelectorAll(".chat-thread button")).toHaveLength(0);
     expect(send().disabled).toBe(true);
@@ -262,6 +265,43 @@ describe("the chat", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(a.ai);
     // New chat has nothing to clear yet.
     expect((screen.getByRole("button", { name: a.newChat }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("disables unconfigured models and sends the remembered choice after remounting", async () => {
+    const storageKey = "ns.owner-ai.model";
+    localStorage.removeItem(storageKey);
+    try {
+      const mountPicker = () => render(
+        <OwnerAssistant
+          a={a}
+          greeting={GREETING}
+          verifyHref="/verify"
+          signInHref="/login"
+          configuredModels={{ "anthropic-claude-sonnet-5-5": true, "openai-gpt-6-luna": false, "gemini-3.6-flash": true }}
+          preferredModel="gemini-3.6-flash"
+        />,
+      );
+      const picker = () => screen.getByRole("combobox", { name: a.modelPicker.label }) as HTMLSelectElement;
+      const first = mountPicker();
+      expect(picker().value).toBe("gemini-3.6-flash");
+      const unavailable = screen.getByRole("option", { name: /GPT-6 Luna/ }) as HTMLOptionElement;
+      expect(unavailable.disabled).toBe(true);
+      expect(unavailable.textContent).toContain(a.modelPicker.notConfigured);
+      fireEvent.change(picker(), { target: { value: unavailable.value } });
+      expect(picker().value).toBe("gemini-3.6-flash");
+      expect(localStorage.getItem(storageKey)).toBeNull();
+
+      fireEvent.change(picker(), { target: { value: "anthropic-claude-sonnet-5-5" } });
+      first.unmount();
+      mountPicker();
+      expect(picker().value).toBe("anthropic-claude-sonnet-5-5");
+      reply(200, { answer: "Hello" });
+      await askByTyping("Hello");
+      expect(fetchMock.mock.calls[0][0]).toBe("/api/brain/owner/turn");
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ model: "anthropic-claude-sonnet-5-5" });
+    } finally {
+      localStorage.removeItem(storageKey);
+    }
   });
 
   it("sends on Enter, not on Shift+Enter, and never mid-composition", () => {

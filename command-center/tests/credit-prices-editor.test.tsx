@@ -43,6 +43,22 @@ function render(t: typeof en, locale: string, canEdit = true) {
 }
 
 describe("CreditPricesEditor", () => {
+  it("suggests the ledger units it is handed by the server, and holds no list of its own", () => {
+    dict.current = en;
+    dict.locale = "en";
+    const options = (html: string) =>
+      Array.from(new DOMParser().parseFromString(html, "text/html").querySelectorAll("#credit-price-units option")).map((o) => o.getAttribute("value"));
+    // The Credits page passes lib/server/ledger-units.ts LEDGER_UNITS: the vendor-named units never sit in this chunk.
+    expect(options(renderToStaticMarkup(<CreditPricesEditor prices={prices} canEdit ledgerUnits={["gemini_input_tokens", "tts_characters"]} />))).toEqual([
+      "video_minute",
+      "usd",
+      "job_minimum",
+      "gemini_input_tokens",
+      "tts_characters",
+    ]);
+    expect(options(renderToStaticMarkup(<CreditPricesEditor prices={prices} canEdit />))).toEqual(["video_minute", "usd", "job_minimum"]);
+  });
+
   it("renders a phone row per price with its value, margin and charge in view", () => {
     const { doc } = render(en, "en");
     const rows = Array.from(doc.querySelectorAll("ul li"));
@@ -106,5 +122,25 @@ describe("CreditPricesEditor", () => {
     expect(row.textContent?.toLowerCase()).toContain(t.credits.unitMeaning.videoMinute.toLowerCase());
     expect(Array.from(row.querySelectorAll("dt")).map((d) => d.textContent)).toContain(t.credits.colCharged);
     expect(row.querySelectorAll("dd")[2].textContent).toBe(new Intl.NumberFormat(locale, { maximumSignificantDigits: 6 }).format(60));
+  });
+});
+
+describe("CreditPricesEditor numbers", () => {
+  it("prints a rate the same on the server and in Chromium (which has no Uzbek number symbols)", () => {
+    // Chromium formats "uz" with English symbols; Node with full ICU uses CLDR's. Simulate the browser: if the editor
+    // still asked the runtime, it would print "0.008" here while the server printed "0,008" (React hydration error #418).
+    const RealNumberFormat = Intl.NumberFormat;
+    const spy = vi.spyOn(Intl, "NumberFormat").mockImplementation(
+      ((_locale: unknown, options?: Intl.NumberFormatOptions) => new RealNumberFormat("en", options)) as unknown as typeof Intl.NumberFormat,
+    );
+    try {
+      const { doc } = render(uz, "uz");
+      const row = Array.from(doc.querySelectorAll("ul li")).find((r) => r.textContent?.includes("model_elevenlabs_v4_character"))!;
+      const values = Array.from(row.querySelectorAll("dd")).map((d) => d.textContent);
+      expect(values[0]).toBe("0,008");
+      expect(values[2]).toBe("0,024");
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

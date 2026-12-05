@@ -187,7 +187,7 @@ function libraryAsset(kind: "video" | "image" | "audio" | "caption"): LibraryAss
 
 describe("the library viewer", () => {
   const viewer = (kind: "video" | "image" | "audio" | "caption", orgId?: string, onClose = vi.fn()) =>
-    mount(<MediaViewer items={[libraryAsset(kind)]} index={0} onNavigate={() => {}} onClose={onClose} deleting={false} orgId={orgId} />);
+    mount(<MediaViewer items={[libraryAsset(kind)]} index={0} onNavigate={() => {}} onClose={onClose} orgId={orgId} />);
 
   it.each(["video", "image", "audio"] as const)("offers Open in editor for a %s", (kind) => {
     viewer(kind, ORG);

@@ -459,12 +459,14 @@
    hairline colour. There the default moves into the lowest layer, where anything that names a colour wins; the app
    keeps exactly the rule it had.
    The --ds-* controls (app/tokens.css, also in @layer components) are carved out the same way, wherever they sit: their
-   edges (a field's 3:1 edge, an invalid field's red, a chosen chip's lime, the spinner's open ring) are the point of them. */
-:where(*:not(.st):not(.st *):not(.ds-btn, .ds-input, .ds-chip, .ds-toggle, .ds-tip, .ds-spinner)) {
+   edges (a field's 3:1 edge, an invalid field's red, a chosen chip's selection colour, the spinner's open ring) are the point of them.
+   So are the adopted primitives' (components/ui/primitives.css, effects.css): a dialog's 3:1 edge, the slider thumb's
+   accent ring, the beam's transparent track. */
+:where(*:not(.st):not(.st *):not(.ds-btn, .ds-input, .ds-chip, .ds-toggle, .ds-tip, .ds-spinner, .ui-dialog, .ui-sheet, .ui-popover, .ui-command-surface, .ui-tabs-list, .ui-command-input-row, .ui-slider-thumb, .fx-beam)) {
   border-color: var(--color-border);
 }
 @layer base {
-  :where(.st, .st *, .ds-btn, .ds-input, .ds-chip, .ds-toggle, .ds-tip, .ds-spinner) {
+  :where(.st, .st *, .ds-btn, .ds-input, .ds-chip, .ds-toggle, .ds-tip, .ds-spinner, .ui-dialog, .ui-sheet, .ui-popover, .ui-command-surface, .ui-tabs-list, .ui-command-input-row, .ui-slider-thumb, .fx-beam) {
     border-color: var(--color-border);
   }
 }
@@ -494,13 +496,19 @@ body {
 
 /* Headings are the same face at 600 and a tight 1.2 line: no condensed
    display face, no capitals. `.font-display` is kept as an alias of the face. */
-h1, h2, h3, h4, .font-display {
+/* A heading that takes a --ds type role (.ds-t-*, app/tokens.css) is left to it: this rule is unlayered and would beat the
+   layered role on weight, line-height and tracking. :not(:where(…)) keeps this rule's specificity exactly (0,0,1). */
+h1:not(:where([class*="ds-t-"])),
+h2:not(:where([class*="ds-t-"])),
+h3:not(:where([class*="ds-t-"])),
+h4:not(:where([class*="ds-t-"])),
+.font-display {
   font-family: var(--font-sans);
   font-weight: 600;
   line-height: var(--ns-lh-head);
   letter-spacing: -0.011em;
 }
-h1 { letter-spacing: -0.02em; }
+h1:not(:where([class*="ds-t-"])) { letter-spacing: -0.02em; }
 
 /* Numbers that line up: prices, credits, durations, counts. Tabular figures
    from the same face; never a different, "technical" typeface. */
@@ -814,6 +822,15 @@ option {
    the button clears that as well. */
 @media (max-width: 1023px) {
   .scroll-top[data-dock="true"] { bottom: calc(env(safe-area-inset-bottom) + 4.75rem); }
+  /* Use the reserved footer space on reading pages, clear of inputs and actions as the reader scrolls. */
+  .app-shell:not(:has([data-studio-canvas], [data-editor-preview-pin], .studio-dock, .sh-composer[data-sticky])) .scroll-top[data-dock="true"] {
+    position: absolute;
+  }
+  .app-shell:not(:has([data-studio-canvas], [data-editor-preview-pin], .studio-dock, .sh-composer[data-sticky])) .scroll-top[data-dock="true"][data-deep="true"] {
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+  }
   .app-shell:has(.studio-dock:not([data-at-top="true"])) .scroll-top[data-dock="true"] { bottom: calc(env(safe-area-inset-bottom) + 11rem); }
   /* /create's composer is pinned above the bar for the whole page and is taller than any spot the button could take:
      the button steps away there (the page's top is one swipe up, and the chips sit right under it). */
@@ -822,49 +839,39 @@ option {
 /* A fixed bottom action bar (the library's selection bar) owns that strip: the button steps away rather than sit on its actions. */
 .app-shell:has([data-bottom-bar]) .scroll-top { visibility: hidden; }
 
-/* The "Add to Home Screen" tip (components/shell/InstallHint.tsx): a card, not a dialog. Fixed to the bottom, clear of the
-   phone's tab bar when there is one, never wider than a phone's card, and out of the way of anything that owns that
-   strip: the selection bar, the composer's Generate dock, the back-to-top button (which steps aside while it is up). */
+/* The "Add to Home Screen" tip follows the start page content in the document flow. */
 .install-hint {
-  position: fixed;
-  inset-inline: max(1rem, env(safe-area-inset-left)) max(1rem, env(safe-area-inset-right));
-  bottom: max(1rem, env(safe-area-inset-bottom));
-  z-index: 41;
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: min(0.75rem, 12px);
   max-width: 28rem;
-  margin-inline: auto;
-  padding: 0.875rem 1rem;
+  margin: 1.5rem auto 0;
+  padding: min(0.875rem, 14px) min(1rem, 16px);
   border: 1px solid var(--color-border);
   border-radius: 1rem;
   background: var(--color-panel);
   color: var(--color-fg);
   box-shadow: var(--shadow-elevated);
 }
-.app-shell:has(.ns-tabbar) .install-hint { bottom: calc(env(safe-area-inset-bottom) + 4.75rem); }
-.app-shell:has(.studio-dock:not([data-at-top="true"])) .install-hint,
-.app-shell:has([data-bottom-bar]) .install-hint { display: none; }
-/* /create's pinned composer owns the bottom strip on a phone: the tip waits for another page. */
-@media (max-width: 1023.98px) {
-  .app-shell:has(.sh-composer[data-sticky]) .install-hint { display: none; }
-}
-.app-shell:has(.install-hint) .scroll-top { visibility: hidden; }
 .install-hint-body { display: flex; align-items: flex-start; gap: 0.75rem; }
+@container (max-width: 15rem) {
+  .install-hint-body { flex-direction: column; gap: 0.5rem; }
+}
 .install-hint-icon {
   display: inline-grid;
   place-items: center;
   flex: none;
-  width: 2.25rem;
-  height: 2.25rem;
+  width: min(2.25rem, 44px);
+  height: min(2.25rem, 44px);
   border-radius: 0.625rem;
   background: var(--color-hover);
   color: var(--color-primary);
 }
 .install-hint-title { margin: 0; font-size: 0.9375rem; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
 .install-hint-text { margin: 0.125rem 0 0; font-size: 0.875rem; line-height: 1.4; color: var(--color-muted); overflow-wrap: anywhere; }
-.install-hint-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; /* the end edge: mirrors under dir=rtl */ gap: 0.5rem; }
-.install-hint-actions > button { min-height: 2.75rem; min-width: 2.75rem; }
+.install-hint-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.install-hint-actions > button { min-height: 2.75rem; min-width: 2.75rem; max-width: 100%; overflow-wrap: anywhere; }
 
 /* A bar nav link carries the same sweep as every other control: the fill rises
    from the bottom edge on hover and the press scales in. The page you are on
@@ -974,6 +981,7 @@ option {
   background: var(--color-bg);
   border-bottom: 1px solid var(--shell-border);
 }
+.shell-topbar[data-customer-topbar]:not([data-customer-topbar-sticky]) { position: relative; }
 .shell-link {
   display: flex;
   align-items: center;
@@ -1147,7 +1155,31 @@ option {
   justify-content: center;
   border-radius: var(--ns-r-key);
 }
+/* Keep each bottom navigation target inside its column, even when rem sizes increase. */
+.app-shell:not(:has([data-studio-canvas], [data-editor-preview-pin], [data-studio-rail])) .ns-tab {
+  min-width: 0;
+}
+.app-shell:not(:has([data-studio-canvas], [data-editor-preview-pin], [data-studio-rail])) .ns-tab > span {
+  max-inline-size: 100%;
+}
+.app-shell:not(:has([data-studio-canvas], [data-editor-preview-pin], [data-studio-rail])) .ns-tab:focus-visible {
+  position: relative;
+  outline: none;
+}
+.app-shell:not(:has([data-studio-canvas], [data-editor-preview-pin], [data-studio-rail])) .ns-tab:focus-visible::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 3px solid var(--ns-focus);
+  border-radius: inherit;
+  pointer-events: none;
+}
 .ns-tab[aria-current="page"] .ns-tab-icon { color: var(--ns-amber-ink); background: var(--ns-select); }
+.owner-tool-nav-mobile .side-link {
+  max-inline-size: calc(100vw - 2rem);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 /* The account's initial where a tab has its glyph: the same circle and indigo
    ink as the sidebar card's, 24px. The selected tab keeps the amber plate and
    gains an amber ring, so the tab reads as selected without a new colour. */
@@ -1360,6 +1392,12 @@ option {
    ones that hold no control focusable on purpose). Its ring is drawn inside:
    outside, the box's own overflow — or its card's — would clip it away. */
 .scroll-focus:focus-visible { outline-offset: -2px; }
+
+/* A heading a sheet moves focus to on open (tabIndex=-1) is where reading starts, not a control: no key acts on it, and its
+   3px ring was clipped by the top bar at 1440 and touched the line under it at 360. Programmatic focus on any tabIndex=-1
+   target draws no ring; keyboard rings on controls are untouched. */
+[tabindex="-1"]:focus:not(:focus-visible),
+[data-reading-focus]:focus { outline: none; }
 
 /* ── Touch targets ──────────────────────────────────────────────────────────
    One rule for "big enough for a thumb": 44px. It applies on any touch device
@@ -1768,13 +1806,16 @@ html:has(.lp-root) { scroll-behavior: smooth; }
   bottom: 4px;
   height: 2px;
   border-radius: 1px;
-  background: var(--ns-amber);
+  background: var(--ds-focus);
 }
-.studio-tab[aria-selected="true"] svg { color: var(--ns-amber-ink); }
+.studio-tab[aria-selected="true"] svg { color: var(--ds-focus); }
 /* Segmented settings inside the prompt box (shape, length, size): a row of
-   interlocked keys; the pressed one is lit. */
-.studio-seg,
-.ns-seg {
+   interlocked keys; the pressed one is lit. The Studio composer's own look: the
+   shared components' .ns-seg and .ns-chip, below, are drawn from --ds-* instead,
+   and the two lists were split so that restyle could not move the composer. Only
+   the composer's selection moved with it: the selection colour, a person's mark, one selection
+   colour across the app (docs/design/SYSTEM.md §4). */
+.studio-seg {
   display: inline-flex;
   align-items: center;
   gap: 0;
@@ -1783,8 +1824,7 @@ html:has(.lp-root) { scroll-behavior: smooth; }
   border: 1px solid var(--color-border);
   background: var(--color-panel);
 }
-.studio-seg > button,
-.ns-seg > button {
+.studio-seg > button {
   min-height: 36px;
   padding: 0 12px;
   border-radius: var(--ns-r-chip);
@@ -1792,19 +1832,14 @@ html:has(.lp-root) { scroll-behavior: smooth; }
   color: var(--color-muted);
   transition: background-color var(--ns-dur-1) var(--ns-ease), color var(--ns-dur-1) var(--ns-ease);
 }
-.studio-seg > button:hover,
-.ns-seg > button:hover { color: var(--color-fg); }
-.studio-seg > button[aria-pressed="true"],
-.ns-seg > button[aria-pressed="true"],
-.ns-seg > button[aria-checked="true"],
-.ns-seg > button[aria-selected="true"] {
+.studio-seg > button:hover { color: var(--color-fg); }
+.studio-seg > button[aria-pressed="true"] {
   color: var(--studio-cta-fg);
   background: var(--studio-cta-bg);
 }
-/* A chip is a small key with a pilot lamp: unlit ring when off, lit amber
-   when on — so "on" never depends on colour alone (the lamp fills). */
-.studio-chip,
-.ns-chip {
+/* A chip is a small key with a pilot lamp: unlit ring when off, lit when on —
+   so "on" never depends on colour alone (the lamp fills). */
+.studio-chip {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
@@ -1818,8 +1853,7 @@ html:has(.lp-root) { scroll-behavior: smooth; }
   color: var(--color-muted);
   transition: border-color var(--ns-dur-1) var(--ns-ease), color var(--ns-dur-1) var(--ns-ease), background-color var(--ns-dur-1) var(--ns-ease);
 }
-.studio-chip[aria-pressed]::before,
-.ns-chip[aria-pressed]::before {
+.studio-chip[aria-pressed]::before {
   content: "";
   flex-shrink: 0;
   width: 6px;
@@ -1827,21 +1861,99 @@ html:has(.lp-root) { scroll-behavior: smooth; }
   border-radius: 999px;
   box-shadow: inset 0 0 0 1.5px var(--ns-lamp-off);
 }
-.studio-chip:hover,
-.ns-chip:hover { color: var(--color-fg); background: var(--ns-key-hi); }
-.studio-chip[aria-pressed="true"],
-.ns-chip[aria-pressed="true"] {
+.studio-chip:hover { color: var(--color-fg); background: var(--ns-key-hi); }
+.studio-chip[aria-pressed="true"] {
   color: var(--color-fg);
-  border-color: var(--ns-amber-ink);
-  background: var(--ns-select);
+  border-color: var(--ds-focus);
+  background: var(--ds-select-soft);
 }
-.studio-chip[aria-pressed="true"]::before,
+.studio-chip[aria-pressed="true"]::before {
+  background: var(--ds-focus);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ds-focus) 25%, transparent);
+}
+.studio-chip:disabled { opacity: 0.55; cursor: not-allowed; }
+
+/* ── The shared switch and chip (components/ui/SegmentedSwitch, Chip) ────────
+   Drawn from --ds-* only (docs/design/SYSTEM.md §3–§5, app/tokens.css), so
+   they read the same with or without the ds-skin remap. Edges: a control's own
+   edge is --ds-border-strong (3:1); a readout's is the hairline. Selection is a
+   person's mark, the selection colour: the chosen key's own edge plus --ds-glow-select,
+   and a lamp that fills. Focus is the same colour, so it differs by SHAPE: a 3px ring drawn
+   2px outside the key (below), never the key's own edge — a focused, chosen
+   key shows both, and neither reads as the other. Blue is never a selection. */
+.ns-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  padding: 2px;
+  border-radius: var(--ds-r-key);
+  border: 1px solid var(--ds-border-strong);
+  background: var(--ds-surface-1);
+}
+.ns-seg > button {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: var(--ds-r-chip);
+  font-size: var(--ns-t-small);
+  color: var(--ds-text-2);
+  transition: background-color var(--ds-dur-press) var(--ds-ease-press), color var(--ds-dur-press) var(--ds-ease-press), box-shadow var(--ds-dur-press) var(--ds-ease-press);
+}
+.ns-seg > button:hover { color: var(--ds-text); }
+.ns-seg > button[aria-pressed="true"],
+.ns-seg > button[aria-checked="true"],
+.ns-seg > button[aria-selected="true"] {
+  color: var(--ds-text);
+  background: var(--ds-select-soft);
+  box-shadow: inset 0 0 0 1px var(--ds-focus), var(--ds-glow-select);
+}
+.ns-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: var(--ns-chip-h);
+  max-width: 100%;
+  padding: 0 14px 0 12px;
+  border-radius: var(--ds-r-chip);
+  border: 1px solid var(--ds-border-strong);
+  background: var(--ds-surface-2);
+  font-size: var(--ns-t-small);
+  color: var(--ds-text-2);
+  transition: border-color var(--ds-dur-press) var(--ds-ease-press), color var(--ds-dur-press) var(--ds-ease-press), background-color var(--ds-dur-press) var(--ds-ease-press), box-shadow var(--ds-dur-press) var(--ds-ease-press);
+}
+.ns-chip[aria-pressed]::before {
+  content: "";
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1.5px var(--ds-border-strong);
+}
+.ns-chip:hover { color: var(--ds-text); background: var(--ds-surface-3); }
+.ns-chip[aria-pressed="true"] {
+  color: var(--ds-text);
+  border-color: var(--ds-focus);
+  background: var(--ds-select-soft);
+  box-shadow: var(--ds-glow-select);
+}
 .ns-chip[aria-pressed="true"]::before {
-  background: var(--ns-amber);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ns-amber) 25%, transparent);
+  background: var(--ds-focus);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ds-focus) 25%, transparent);
 }
-.studio-chip:disabled,
 .ns-chip:disabled { opacity: 0.55; cursor: not-allowed; }
+/* Keyboard focus: the global ring's shape (3px, 2px outside), in --ds-focus, on the key's own corners — the global
+   rule rounds every ring to 0.35rem, which would change the key's shape the moment it is focused. Unlayered, like
+   the global :focus-visible it refines, and more specific than it. */
+.ns-chip:focus-visible,
+.ns-seg > button:focus-visible {
+  outline: 3px solid var(--ds-focus);
+  outline-offset: 2px;
+  border-radius: var(--ds-r-chip);
+}
+/* Focused AND chosen: the select glow would fill the 2px gap between the key and the ring (in dark: ring, 1px gap, the glow's
+   1px spread, the edge, read as one band of the selection colour). While the ring is drawn, the mark is the key's own edge alone. */
+.ns-chip:is([aria-pressed="true"], [role="radio"][aria-checked="true"]):focus-visible { box-shadow: none; }
+.ns-chip[data-radio][data-on="true"]:has(:focus-visible) { box-shadow: none; }
+.ns-seg > button:is([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]):focus-visible { box-shadow: inset 0 0 0 1px var(--ds-focus); }
 /* The Studio's segment keys are 40px targets on a mouse too (Pixel audit, 2026-11-13: 36px), 44px under a finger (below); a chip already is (--ns-chip-h). */
 .studio-seg > button { min-height: 40px; }
 /* A setting with more values than fit as keys (a model with 16 lengths): the same frame, one select. */
@@ -2145,7 +2257,11 @@ html:has(.lp-root) { scroll-behavior: smooth; }
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.ns-tc[data-unknown="true"] { color: var(--color-muted); }
+.ns-tc[data-unknown="true"] {
+  color: var(--color-muted);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .ns-tc-unit {
   margin-left: 0.3em;
   font-size: 0.88em;
@@ -2313,9 +2429,10 @@ html:has(.lp-root) { scroll-behavior: smooth; }
   border-radius: 50%;
   background: var(--color-muted);
 }
-.usage-switch[data-on="true"] { border-color: var(--ns-amber-ink); }
-.usage-switch[data-on="true"] .usage-switch-lamp { border-color: var(--ns-amber-ink); background: var(--ns-amber); }
-.usage-switch[data-on="true"] .usage-switch-lamp::after { left: 21px; background: #16120a; }
+/* On is a person's choice: the selection colour, and the thumb in the ink made for it (#16120a was 2.9:1 on the public light lime). */
+.usage-switch[data-on="true"] { border-color: var(--ds-focus); }
+.usage-switch[data-on="true"] .usage-switch-lamp { border-color: var(--ds-focus); background: var(--ds-focus); }
+.usage-switch[data-on="true"] .usage-switch-lamp::after { left: 21px; background: var(--ds-on-select); }
 @media (prefers-reduced-motion: no-preference) {
   .usage-switch-lamp, .usage-switch-lamp::after { transition: left 140ms ease, background-color 140ms ease, border-color 140ms ease; }
 }
@@ -2389,42 +2506,46 @@ html:has(.lp-root) { scroll-behavior: smooth; }
 @media (min-width: 640px) {
   .ns-chip-row[data-wrap="true"] { flex-wrap: wrap; overflow: visible; }
 }
-.ns-chip > .ns-chip-count { color: var(--color-muted); }
-/* A readout chip is not a key: no hover, a normal-height line on a phone. */
-.ns-chip[data-plain="true"] { cursor: default; min-height: 32px; }
-.ns-chip[data-plain="true"]:hover { color: var(--color-muted); background: var(--ns-key); }
+.ns-chip > .ns-chip-count { color: var(--ds-text-2); }
+/* A readout chip is not a key: no hover, a normal-height line on a phone, and the hairline, not a control's 3:1 edge. */
+.ns-chip[data-plain="true"] { cursor: default; min-height: 32px; border-color: var(--ds-border); }
+.ns-chip[data-plain="true"]:hover { color: var(--ds-text-2); background: var(--ds-surface-2); }
+/* lit: the chosen one, so the person's mark in the selection colour. warn: needs attention, the warning colour. Words still say which. */
 .ns-chip[data-tone="lit"],
-.ns-chip[data-plain="true"][data-tone="lit"]:hover { color: var(--ns-amber-ink); border-color: var(--ns-amber-ink); }
+.ns-chip[data-plain="true"][data-tone="lit"]:hover { color: var(--ds-focus); border-color: var(--ds-focus); }
 .ns-chip[data-tone="warn"],
-.ns-chip[data-plain="true"][data-tone="warn"]:hover { color: var(--ns-caution); border-color: var(--ns-caution); }
+.ns-chip[data-plain="true"][data-tone="warn"]:hover { color: var(--ds-warning); border-color: var(--ds-warning); }
+/* status: a good state that nobody chose (approved, ready, a bonus): the success colour, never the selection colour. */
+.ns-chip[data-tone="status"],
+.ns-chip[data-plain="true"][data-tone="status"]:hover { color: var(--ds-success); border-color: var(--ds-success); }
 .ns-chip[data-tone] > .ns-chip-count { color: inherit; }
 
 /* Panel: three roles — flat (a hairline rack face), sunken (a well for a
    field or a feed), lifted (the one thing on the screen). */
 .ns-panel {
-  border-radius: var(--ns-r-panel);
-  border: 1px solid var(--color-border);
-  background: var(--color-panel);
+  border-radius: var(--ds-r-panel);
+  border: 1px solid var(--ds-border);
+  background: var(--ds-surface-1);
 }
-.ns-panel[data-tone="sunken"] { background: var(--ns-key); border-color: transparent; }
-.ns-panel[data-tone="lifted"] { border-color: var(--ns-rule-strong); box-shadow: var(--ns-lift); }
+.ns-panel[data-tone="sunken"] { background: var(--ds-surface-2); border-color: transparent; }
+.ns-panel[data-tone="lifted"] { border-color: var(--ds-border-strong); box-shadow: var(--ds-elev-2); }
 /* A drop zone is a well with a dashed edge until something is in it. */
-.ns-panel.ns-dropzone { border: 1px dashed var(--ns-rule-strong); }
-.ns-panel.ns-dropzone-filled { border-style: solid; border-color: var(--color-border); }
+.ns-panel.ns-dropzone { border: 1px dashed var(--ds-border-strong); }
+.ns-panel.ns-dropzone-filled { border-style: solid; border-color: var(--ds-border); }
 .ns-panel-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 1rem;
   padding: 1rem 1.25rem 0.875rem;
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--ds-border);
 }
 .ns-eyebrow {
   font-size: var(--ns-t-label);
   font-weight: 500;
-  color: var(--color-muted);
+  color: var(--ds-text-2);
 }
-.ns-panel-title { font-size: 1.0625rem; font-weight: 600; color: var(--color-fg); }
+.ns-panel-title { font-size: 1.0625rem; font-weight: 600; color: var(--ds-text); }
 
 /* Segmented switch (the mode switcher in a header): sits on .ns-seg above. */
 .ns-seg > button {
@@ -2433,12 +2554,31 @@ html:has(.lp-root) { scroll-behavior: smooth; }
   gap: 0.375rem;
 }
 .ns-seg[data-size="lg"] > button { min-height: 36px; padding: 0 14px; font-size: var(--ns-t-ui); font-weight: 500; }
+/* The large switch's 36px above is (0,2,1) and would beat a bare `.ns-seg > button` here: it is named too, or a phone gets a
+   36px key (measured on the style guide at 390px, 2026-11-28). */
 @media (pointer: coarse), (max-width: 40rem) {
   .ns-seg > button,
+  .ns-seg[data-size="lg"] > button,
   .ns-chip:not([data-plain]),
   .ns-price-button[data-size="md"] { min-height: 44px; }
   .studio-seg > button,
   .studio-seg-select > select { min-height: 44px; }
+}
+/* A phone: the large switch's keys in Russian or Uzbek are wider than the screen (357px of keys in a 258px groove at 390px,
+   2026-11-28), and a key that overflows its groove cannot be read or reached. The groove scrolls sideways instead, without a
+   visible bar; the keys keep their width. It clips, so it leaves room for the focus ring: 6px of padding holds the 3px ring
+   2px off a key, and scroll-padding keeps that room when arrow keys scroll a key into view. */
+@media (max-width: 40rem) {
+  .ns-seg {
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    padding: 6px;
+    scroll-padding-inline: 6px;
+  }
+  .ns-seg::-webkit-scrollbar { display: none; }
+  .ns-seg > button { flex: none; }
 }
 
 /* A chip that is a radio's label (the editor's speed, transition and caption
@@ -2453,16 +2593,17 @@ html:has(.lp-root) { scroll-behavior: smooth; }
   width: 6px;
   height: 6px;
   border-radius: 999px;
-  box-shadow: inset 0 0 0 1.5px var(--ns-lamp-off);
+  box-shadow: inset 0 0 0 1.5px var(--ds-border-strong);
 }
 .ns-chip[role="radio"][aria-checked="true"] {
-  color: var(--color-fg);
-  border-color: var(--ns-amber-ink);
-  background: var(--ns-select);
+  color: var(--ds-text);
+  border-color: var(--ds-focus);
+  background: var(--ds-select-soft);
+  box-shadow: var(--ds-glow-select);
 }
 .ns-chip[role="radio"][aria-checked="true"]::before {
-  background: var(--ns-amber);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ns-amber) 25%, transparent);
+  background: var(--ds-focus);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ds-focus) 25%, transparent);
 }
 .ns-chip[data-radio]::before {
   content: "";
@@ -2470,18 +2611,22 @@ html:has(.lp-root) { scroll-behavior: smooth; }
   width: 6px;
   height: 6px;
   border-radius: 999px;
-  box-shadow: inset 0 0 0 1.5px var(--ns-lamp-off);
+  box-shadow: inset 0 0 0 1.5px var(--ds-border-strong);
 }
 .ns-chip[data-radio][data-on="true"] {
-  color: var(--color-fg);
-  border-color: var(--ns-amber-ink);
-  background: var(--ns-select);
+  color: var(--ds-text);
+  border-color: var(--ds-focus);
+  background: var(--ds-select-soft);
+  box-shadow: var(--ds-glow-select);
 }
 .ns-chip[data-radio][data-on="true"]::before {
-  background: var(--ns-amber);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ns-amber) 25%, transparent);
+  background: var(--ds-focus);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ds-focus) 25%, transparent);
 }
-.ns-chip[data-radio]:focus-within { outline: 2px solid var(--ns-cue); outline-offset: 2px; }
+/* The radio inside is what takes focus: the label draws the same ring as a focused chip (it was a 2px blue one,
+   which read as "the machine" and was thinner than every other ring in the app). Only for keyboard focus: :focus-within
+   also matched a mouse click, which then looked focused. */
+.ns-chip[data-radio]:has(:focus-visible) { outline: 3px solid var(--ds-focus); outline-offset: 2px; }
 .ns-chip[data-radio][data-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
 @media (pointer: coarse), (max-width: 40rem) {
   .ns-chip[data-radio] { min-height: 44px; }
@@ -2529,7 +2674,7 @@ html:has(.lp-root) { scroll-behavior: smooth; }
   background: var(--color-panel);
   color: var(--color-fg);
 }
-.ns-frame[data-selected="true"] .ns-frame-media { outline: 2px solid var(--ns-amber); outline-offset: -2px; }
+.ns-frame[data-selected="true"] .ns-frame-media { outline: 2px solid var(--ds-focus); outline-offset: -2px; }
 .ns-edge {
   display: flex;
   align-items: center;
@@ -2556,7 +2701,7 @@ html:has(.lp-root) { scroll-behavior: smooth; }
 .ns-step {
   position: relative;
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: auto minmax(0, 1fr);
   gap: 0.25rem 0.875rem;
   padding: 0.875rem 1rem;
   border: 1px solid var(--color-border);
@@ -2589,6 +2734,7 @@ html:has(.lp-root) { scroll-behavior: smooth; }
   color: var(--color-muted);
 }
 .ns-step-price strong { color: var(--color-fg); font-weight: 600; }
+.ns-step-price > span { min-width: 0; overflow-wrap: anywhere; }
 
 /* Ruler: frame-number ticks for a timeline or a duration. Only drawn where
    the ticks are real positions (seconds of a clip), never as decoration. */
@@ -2604,6 +2750,24 @@ html:has(.lp-root) { scroll-behavior: smooth; }
   background-position: 0 100%, 0 100%;
   border-bottom: 1px solid var(--tick);
 }
+
+/* The ruler uses the lanes' exact horizontal scale. The shared playhead draws its thumb. */
+.ns-ruler-seek {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  appearance: none;
+  background: transparent;
+  cursor: crosshair;
+}
+.ns-ruler-seek::-webkit-slider-thumb { appearance: none; width: 0; height: 1px; }
+.ns-ruler-seek::-moz-range-thumb { width: 0; height: 1px; border: 0; }
+.ns-ruler-seek::-moz-range-track { background: transparent; }
+.ns-ruler-seek:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
 
 /* A clip's trim handle (TimelineStrip). With a mouse it is a 12px bar whose
    grab area reaches 16px past each side. On a phone or a touch screen it is a

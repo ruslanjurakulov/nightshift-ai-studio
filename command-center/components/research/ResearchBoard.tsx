@@ -2,15 +2,19 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { useI18n } from "@/lib/i18n/context";
+import { useRouteRefreshPolling } from "@/lib/useRouteRefreshPolling";
 import { fmt } from "@/lib/i18n";
 import { relativeTime, parseStoredTime } from "@/lib/format";
 import { formatNumber } from "@/lib/number-format";
 import { formatDay } from "@/lib/date-format";
 import { channelPath } from "@/lib/channels";
+import { researchStudioPath, type ResearchStarter } from "@/lib/brain/research-starter";
 import { pluralText } from "@/lib/plural";
 import {
+  RESEARCH_CARD_IDS,
+  RESEARCH_CONVERSATION_PARAM,
   lastFailed,
   type ChannelStats,
   type CommentSample,
@@ -32,12 +36,14 @@ export interface ResearchBoardProps {
   slug: string;
   /** Editor or above: presentation only, the database decides again. */
   canEdit: boolean;
+  canPlanWithAI?: boolean;
   own: Panel<OwnData>;
   competitors: Panel<CompetitorsData>;
   topic: Panel<TopicData>;
   themes: Panel<ThemesData>;
   /** The topic in the URL (?topic=), as typed. */
   topicQuery: string | null;
+  conversation?: string | null;
   /** The server's clock, so "fetched 3 min ago" reads the same on the server and in the browser. */
   nowMs: number;
 }
@@ -74,63 +80,69 @@ export function ResearchBoard(props: ResearchBoardProps) {
   const { t, locale } = useI18n();
   const r = t.research;
   const router = useRouter();
-  const [, startTransition] = useTransition();
+  const [checking, startTransition] = useTransition();
   // A pending competitor is only being checked while a request is open; one that nobody asked about yet (after the 30-day reset,
   // say) is not polled for.
   const refreshing = [props.own, props.competitors, props.topic].some((p) => p.status === "refreshing")
     || (asked(props.competitors) && (props.competitors.data?.competitors ?? []).some((c) => c.status === "pending"));
 
-  const [gaveUp, setGaveUp] = useState(false);
+  const gaveUp = useRouteRefreshPolling(refreshing, 8_000, 40);
 
-  // While the worker is fetching, look again every few seconds, and stop after a few minutes (a request the worker never picks up
-  // is still shown as "refreshing" by the database; the page does not poll forever for it, and says so when it stops).
-  useEffect(() => {
-    if (!refreshing) return;
-    let n = 0;
-    const id = setInterval(() => {
-      n += 1;
-      if (n > 40) {
-        clearInterval(id);
-        setGaveUp(true);
-        return;
-      }
-      if (document.visibilityState === "visible") startTransition(() => router.refresh());
-    }, 8000);
-    return () => clearInterval(id);
-  }, [refreshing, router]);
-
-  const ctx: Ctx = { r, locale, nowMs: props.nowMs, channel: props.channel, slug: props.slug, canEdit: props.canEdit };
+  const ctx: Ctx = { r, locale, nowMs: props.nowMs, channel: props.channel, slug: props.slug, canEdit: props.canEdit, canPlanWithAI: !!props.canPlanWithAI };
   const panels = [props.own, props.competitors, props.topic, props.themes];
   // 0202 not applied here: one note for the page, not four identical panels.
   if (panels.every((p) => p.status === "not_enabled")) {
     return (
-      <div className="flex flex-col gap-6" data-testid="research-board">
+      <div id="research-board" role="region" aria-label={r.title} tabIndex={-1} className="flex flex-col gap-6" data-testid="research-board">
         <p className="g3-note" role="status">{r.notEnabled}</p>
         <Attribution r={r} />
       </div>
     );
   }
   const anyError = panels.some((p) => p.status === "error");
+  const waiting = refreshing && gaveUp;
   return (
-    <div className="flex flex-col gap-6" data-testid="research-board">
-      {/* One alert for the page; each panel then says quietly what it could not read. */}
-      {anyError && (
-        <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-[var(--color-fail)]">
-          <span>{r.pageError}</span>
-          <button type="button" className="btn-sky pill min-h-[44px] px-4 py-2 text-sm" onClick={() => startTransition(() => router.refresh())}>
-            {r.tryAgain}
+    <div id="research-board" role="region" aria-label={r.title} tabIndex={-1} className="flex flex-col gap-6" data-testid="research-board">
+      {(anyError || waiting) && (
+        <div className="g3-note m-0 flex flex-wrap items-center gap-3 text-sm">
+          <div className="min-w-0 flex-1 basis-48">
+            {anyError && <p role="alert" className="m-0 text-[var(--color-fail)]">{r.pageError}</p>}
+            {(waiting || checking) && <p role="status" className="m-0">{checking ? r.checkingStatus : r.stillWaiting}</p>}
+          </div>
+          <button
+            ref={restoreResearchFocus}
+            type="button"
+            className="btn-sky pill min-h-[44px] px-4 py-2 text-sm aria-disabled:cursor-wait aria-disabled:opacity-60"
+            aria-busy={checking}
+            aria-disabled={checking}
+            onClick={() => {
+              if (!checking) startTransition(() => router.refresh());
+            }}
+          >
+            {waiting ? r.checkStatus : r.tryAgain}
           </button>
         </div>
       )}
-      {refreshing && gaveUp && <p role="status" className="g3-note">{r.stillWaiting}</p>}
       {!props.canEdit && <p className="g3-note">{r.viewerOnly}</p>}
       <OwnPanel ctx={ctx} panel={props.own} />
       <CompetitorsPanel ctx={ctx} panel={props.competitors} />
-      <TopicPanel ctx={ctx} panel={props.topic} topicQuery={props.topicQuery} />
+      <TopicPanel ctx={ctx} panel={props.topic} topicQuery={props.topicQuery} conversation={props.conversation} />
       <ThemesPanel ctx={ctx} panel={props.themes} />
       <Attribution r={r} />
     </div>
   );
+}
+
+/** The status button disappears once the reads recover. Keep keyboard focus in Research. */
+function restoreResearchFocus(button: HTMLButtonElement | null) {
+  if (!button) return;
+  return () => {
+    if (document.activeElement !== button) return;
+    const board = button.closest<HTMLElement>("#research-board");
+    window.requestAnimationFrame(() => {
+      if (document.activeElement === document.body) board?.focus();
+    });
+  };
 }
 
 /** Is a request open for this panel (asked, not yet answered)? */
@@ -146,6 +158,7 @@ interface Ctx {
   channel: string;
   slug: string;
   canEdit: boolean;
+  canPlanWithAI: boolean;
 }
 
 function ago(ctx: Ctx, iso: string | null): string {
@@ -159,9 +172,9 @@ function Count({ ctx, value, hidden = false }: { ctx: Ctx; value: number | null;
   return <span className="tabular-nums">{formatNumber(value, ctx.locale, 0)}</span>;
 }
 
-function Card({ title, actions, children, source, testid }: { title: string; actions?: ReactNode; children: ReactNode; source: ReactNode; testid: string }) {
+function Card({ title, actions, children, source, testid, anchor }: { title: string; actions?: ReactNode; children: ReactNode; source: ReactNode; testid: string; anchor?: boolean }) {
   return (
-    <section className="section-card flex min-w-0 flex-col gap-3" aria-label={title} data-testid={testid}>
+    <section id={anchor ? testid : undefined} tabIndex={anchor ? -1 : undefined} className="section-card flex min-w-0 scroll-mt-[calc(var(--ns-header-h,4rem)+8rem)] flex-col gap-3" aria-label={title} data-testid={testid}>
       <header className="flex flex-wrap items-start justify-between gap-2">
         <h2 className="t-panel m-0">{title}</h2>
         {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
@@ -200,7 +213,7 @@ function StatusNote({ ctx, panel, empty }: { ctx: Ctx; panel: Panel<unknown>; em
   }
   return (
     <div className="flex flex-col gap-1 text-sm">
-      <p className="m-0">{empty ?? r.status.no_data}</p>
+      <p className="m-0">{empty ?? (ctx.canEdit ? r.status.no_data : r.status.no_data_viewer)}</p>
       {remedy && <p className="m-0 text-[var(--color-muted)]">{remedy}</p>}
     </div>
   );
@@ -222,37 +235,57 @@ function Fetched({ ctx, at }: { ctx: Ctx; at: string | null }) {
   return <span className="text-xs text-[var(--color-muted)]">{fmt(ctx.r.fetched, { ago: ago(ctx, at) })}</span>;
 }
 
-function RefreshButton({ ctx, kind, panelTitle, disabled }: { ctx: Ctx; kind: ResearchKind; panelTitle: string; disabled?: boolean }) {
+function RefreshButton({ ctx, kind, panelTitle, refreshing, unavailable }: {
+  ctx: Ctx;
+  kind: ResearchKind;
+  panelTitle: string;
+  refreshing: boolean;
+  unavailable: boolean;
+}) {
   const router = useRouter();
-  const [, startTransition] = useTransition();
-  const [busy, setBusy] = useState(false);
+  const [reading, startTransition] = useTransition();
+  const inFlight = useRef(false);
+  const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState<{ tone: "ok" | "fail"; text: string } | null>(null);
+  const busy = submitting || reading;
+  const disabled = unavailable || !ctx.canEdit;
+  const blocked = disabled || refreshing || busy;
+
   const press = async () => {
-    setBusy(true);
+    if (blocked || inFlight.current) return;
+    inFlight.current = true;
+    setSubmitting(true);
     setMessage(null);
-    const a = await call("/api/research/refresh", "POST", { channel: ctx.channel, kind });
-    setBusy(false);
-    if (!a.ok) return setMessage({ tone: "fail", text: errorText(ctx.r, a) });
-    if (a.body.status === "recent") {
-      setMessage({ tone: "ok", text: fmt(ctx.r.recent, { ago: ago(ctx, typeof a.body.fetched_at === "string" ? a.body.fetched_at : null) }) });
-    } else {
-      setMessage({ tone: "ok", text: ctx.r.queued });
+    try {
+      const a = await call("/api/research/refresh", "POST", { channel: ctx.channel, kind });
+      if (!a.ok) {
+        setMessage({ tone: "fail", text: errorText(ctx.r, a) });
+        return;
+      }
+      if (a.body.status === "recent") {
+        setMessage({ tone: "ok", text: fmt(ctx.r.recent, { ago: ago(ctx, typeof a.body.fetched_at === "string" ? a.body.fetched_at : null) }) });
+      } else {
+        setMessage({ tone: "ok", text: ctx.r.queued });
+      }
+      startTransition(() => router.refresh());
+    } finally {
+      inFlight.current = false;
+      setSubmitting(false);
     }
-    startTransition(() => router.refresh());
   };
-  const off = disabled || !ctx.canEdit || busy;
   return (
     <div className="flex flex-col items-end gap-1">
       <button
         type="button"
-        className={`btn-sky pill min-h-[44px] px-4 py-2 text-sm ${DISABLED}`}
-        disabled={off}
+        className={`btn-sky pill min-h-[44px] px-4 py-2 text-sm ${DISABLED} ${ARIA_DISABLED}`}
+        disabled={disabled}
+        aria-disabled={blocked || undefined}
         aria-busy={busy || undefined}
         aria-label={fmt(ctx.r.refreshAria, { panel: panelTitle })}
         title={!ctx.canEdit ? ctx.r.viewerOnly : undefined}
         onClick={() => void press()}
       >
-        {busy ? ctx.r.refreshPending : ctx.r.refresh}
+        {submitting ? ctx.r.refreshPending : ctx.r.refresh}
       </button>
       {message && (
         <p role="status" className={`m-0 max-w-[18rem] text-right text-xs ${message.tone === "ok" ? "text-[var(--color-muted)]" : "text-[var(--color-fail)]"}`}>
@@ -265,14 +298,15 @@ function RefreshButton({ ctx, kind, panelTitle, disabled }: { ctx: Ctx; kind: Re
 
 /** A disabled control must look disabled, not merely refuse the press. */
 const DISABLED = "disabled:cursor-not-allowed disabled:opacity-50";
+const ARIA_DISABLED = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 
 function StatGrid({ items }: { items: { label: string; value: ReactNode }[] }) {
   return (
-    <dl className="m-0 grid grid-cols-2 gap-3 sm:grid-cols-4">
+    <dl className="m-0 grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-3">
       {items.map((it) => (
         <div key={it.label} className="min-w-0">
-          <dt className="text-xs text-[var(--color-muted)]">{it.label}</dt>
-          <dd className="m-0 text-lg font-semibold">{it.value}</dd>
+          <dt className="text-xs text-[var(--color-muted)] [overflow-wrap:anywhere]">{it.label}</dt>
+          <dd className="m-0 text-base font-semibold [overflow-wrap:anywhere]">{it.value}</dd>
         </div>
       ))}
     </dl>
@@ -308,17 +342,31 @@ function VideoList({ ctx, videos, own = false }: { ctx: Ctx; videos: VideoStats[
             >
               {v.title ?? v.videoId}
             </a>
-            <dl className="m-0 mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--color-muted)]">
+            <dl className="m-0 mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--color-muted)] [&>div]:max-w-full [&>div]:flex-wrap [&>div>dd]:[overflow-wrap:anywhere]">
               <div className="flex gap-1"><dt>{r.video.published}</dt><dd className="m-0">{day ? formatDay(day, ctx.locale, "UTC") : r.notReported}</dd></div>
               <div className="flex gap-1"><dt>{r.video.views}</dt><dd className="m-0"><Count ctx={ctx} value={v.viewCount} /></dd></div>
               <div className="flex gap-1"><dt>{r.video.likes}</dt><dd className="m-0"><Count ctx={ctx} value={v.likeCount} /></dd></div>
               <div className="flex gap-1"><dt>{r.video.comments}</dt><dd className="m-0"><Count ctx={ctx} value={v.commentCount} /></dd></div>
-              {own && <div><dd className="m-0" data-testid="research-privacy">{r.own.privacy[v.privacyStatus ?? "unknown"]}</dd></div>}
+              {own && (
+                <div>
+                  <dt className="sr-only">{r.own.visibility}</dt>
+                  <dd className="m-0" data-testid="research-privacy">{r.own.privacy[v.privacyStatus ?? "unknown"]}</dd>
+                </div>
+              )}
             </dl>
           </li>
         );
       })}
     </ul>
+  );
+}
+
+function ResearchPlanLink({ ctx, starter, title }: { ctx: Ctx; starter: ResearchStarter; title: string }) {
+  return (
+    <Link href={channelPath(ctx.slug, researchStudioPath(starter))} prefetch={false}
+      className="btn-quiet min-h-11 text-sm no-underline">
+      {ctx.r.aiPlan.action}<span className="sr-only"> · {title}</span>
+    </Link>
   );
 }
 
@@ -328,13 +376,15 @@ function OwnPanel({ ctx, panel }: { ctx: Ctx; panel: Panel<OwnData> }) {
   const enabled = panel.status !== "not_enabled" && panel.status !== "error";
   return (
     <Card
-      testid="research-own"
+      anchor testid={RESEARCH_CARD_IDS.channel}
       title={r.own.title}
       source={r.sourceYoutube}
       actions={
         <>
           <Fetched ctx={ctx} at={panel.fetchedAt} />
-          {enabled && <RefreshButton ctx={ctx} kind="own_channel" panelTitle={r.own.title} disabled={panel.status === "not_connected" || panel.status === "refreshing"} />}
+          {enabled && <RefreshButton ctx={ctx} kind="own_channel" panelTitle={r.own.title} refreshing={panel.status === "refreshing"} unavailable={panel.status === "not_connected"} />}
+          {ctx.canPlanWithAI && (panel.status === "ok" || panel.status === "refreshing") && d && (d.analytics || d.channel || d.recentVideos.length > 0) &&
+            <ResearchPlanLink ctx={ctx} starter="channel-analytics" title={r.own.title} />}
         </>
       }
     >
@@ -367,21 +417,37 @@ function OwnPanel({ ctx, panel }: { ctx: Ctx; panel: Panel<OwnData> }) {
 
 function AddCompetitorForm({ ctx, full, max }: { ctx: Ctx; full: boolean; max: number }) {
   const router = useRouter();
-  const [, startTransition] = useTransition();
+  const [reading, startTransition] = useTransition();
   const [ref, setRef] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ tone: "ok" | "fail"; text: string } | null>(null);
-  const submit = async (e: FormEvent) => {
+  const [submitting, setSubmitting] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  const inFlight = useRef(false);
+  const [message, setMessage] = useState<{ tone: "ok"; text: string } | { tone: "fail"; text: string; submitted: string } | null>(null);
+  const feedback = message?.tone === "fail" && message.submitted !== ref ? null : message;
+  const disabled = !ctx.canEdit || full;
+  const busy = submitting || reading;
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!ref.trim() || busy) return;
-    setBusy(true);
+    const submitted = ref;
+    if (disabled || !submitted.trim() || busy || inFlight.current) return;
+    const submitter = (e.nativeEvent as SubmitEvent).submitter;
+    inFlight.current = true;
+    setSubmitting(true);
     setMessage(null);
-    const a = await call("/api/research/competitors", "POST", { channel: ctx.channel, ref: ref.trim() });
-    setBusy(false);
-    if (!a.ok) return setMessage({ tone: "fail", text: errorText(ctx.r, a, max) });
-    setMessage({ tone: "ok", text: a.body.already ? ctx.r.competitors.already : ctx.r.competitors.added });
-    setRef("");
-    startTransition(() => router.refresh());
+    try {
+      const a = await call("/api/research/competitors", "POST", { channel: ctx.channel, ref: submitted.trim() });
+      if (!a.ok) {
+        setMessage({ tone: "fail", text: errorText(ctx.r, a, max), submitted });
+        return;
+      }
+      setMessage({ tone: "ok", text: a.body.already ? ctx.r.competitors.already : ctx.r.competitors.added });
+      if (document.activeElement === submitter) field.current?.focus();
+      setRef((current) => current === submitted ? "" : current);
+      startTransition(() => router.refresh());
+    } finally {
+      inFlight.current = false;
+      setSubmitting(false);
+    }
   };
   const id = "research-competitor-ref";
   return (
@@ -390,24 +456,26 @@ function AddCompetitorForm({ ctx, full, max }: { ctx: Ctx; full: boolean; max: n
       <div className="flex flex-wrap gap-2">
         <input
           id={id}
+          ref={field}
           className="ns-field min-h-[44px] min-w-0 flex-1 basis-56"
           value={ref}
           maxLength={300}
           autoComplete="off"
           spellCheck={false}
           placeholder={ctx.r.competitors.placeholder}
-          disabled={!ctx.canEdit || full}
-          aria-invalid={message?.tone === "fail" || undefined}
-          aria-describedby={message ? `${id}-msg` : undefined}
+          disabled={disabled}
+          aria-invalid={feedback?.tone === "fail" || undefined}
+          aria-describedby={feedback ? `${id}-msg` : undefined}
           onChange={(e) => setRef(e.target.value)}
         />
-        <button type="submit" className={`btn-sky is-solid pill min-h-[44px] px-5 py-2 text-sm ${DISABLED}`} aria-busy={busy || undefined} disabled={!ctx.canEdit || full || busy || !ref.trim()}>
-          {busy ? ctx.r.competitors.adding : ctx.r.competitors.add}
+        <button type="submit" className={`btn-sky is-solid pill min-h-[44px] px-5 py-2 text-sm ${DISABLED} ${ARIA_DISABLED}`}
+          aria-busy={busy || undefined} aria-disabled={busy || undefined} disabled={disabled || !ref.trim()}>
+          {submitting ? ctx.r.competitors.adding : ctx.r.competitors.add}
         </button>
       </div>
       {full && <p className="m-0 text-xs text-[var(--color-muted)]">{fmt(ctx.r.errors.limit_reached, { max })}</p>}
-      {message && (
-        <p id={`${id}-msg`} role={message.tone === "ok" ? "status" : "alert"} className={`m-0 text-sm ${message.tone === "ok" ? "text-[var(--color-muted)]" : "text-[var(--color-fail)]"}`}>{message.text}</p>
+      {feedback && (
+        <p id={`${id}-msg`} role={feedback.tone === "ok" ? "status" : "alert"} className={`m-0 text-sm ${feedback.tone === "ok" ? "text-[var(--color-muted)]" : "text-[var(--color-fail)]"}`}>{feedback.text}</p>
       )}
     </form>
   );
@@ -415,23 +483,36 @@ function AddCompetitorForm({ ctx, full, max }: { ctx: Ctx; full: boolean; max: n
 
 function RemoveButton({ ctx, id, name }: { ctx: Ctx; id: string; name: string }) {
   const router = useRouter();
-  const [, startTransition] = useTransition();
-  const [busy, setBusy] = useState(false);
+  const [reading, startTransition] = useTransition();
+  const [submitting, setSubmitting] = useState(false);
+  const inFlight = useRef(false);
   const [failed, setFailed] = useState<string | null>(null);
+  const busy = submitting || reading;
   const press = async () => {
-    setBusy(true);
+    if (!ctx.canEdit || busy || inFlight.current) return;
+    inFlight.current = true;
+    setSubmitting(true);
     setFailed(null);
-    const a = await call(`/api/research/competitors/${encodeURIComponent(id)}?channel=${encodeURIComponent(ctx.channel)}`, "DELETE");
-    setBusy(false);
-    if (!a.ok) return setFailed(errorText(ctx.r, a));
-    startTransition(() => router.refresh());
+    try {
+      const a = await call(`/api/research/competitors/${encodeURIComponent(id)}?channel=${encodeURIComponent(ctx.channel)}`, "DELETE");
+      if (!a.ok) {
+        setFailed(errorText(ctx.r, a));
+        return;
+      }
+      startTransition(() => router.refresh());
+    } finally {
+      inFlight.current = false;
+      setSubmitting(false);
+    }
   };
   return (
     <span className="flex flex-col items-end gap-1">
       <button
         type="button"
-        className={`btn-sky ghost pill min-h-[44px] px-4 py-2 text-sm ${DISABLED}`}
-        disabled={!ctx.canEdit || busy}
+        ref={restoreCompetitorFocus}
+        className={`btn-sky ghost pill min-h-[44px] px-4 py-2 text-sm ${DISABLED} ${ARIA_DISABLED}`}
+        disabled={!ctx.canEdit}
+        aria-disabled={busy || undefined}
         aria-busy={busy || undefined}
         aria-label={fmt(ctx.r.competitors.removeAria, { name })}
         onClick={() => void press()}
@@ -443,6 +524,19 @@ function RemoveButton({ ctx, id, name }: { ctx: Ctx; id: string; name: string })
   );
 }
 
+/** The focused remove button leaves with its row. Return to the add field or card. */
+function restoreCompetitorFocus(button: HTMLButtonElement | null) {
+  if (!button) return;
+  return () => {
+    if (document.activeElement !== button) return;
+    const card = button.closest<HTMLElement>(`#${RESEARCH_CARD_IDS.competitors}`);
+    window.requestAnimationFrame(() => {
+      if (document.activeElement !== document.body) return;
+      (card?.querySelector<HTMLInputElement>("#research-competitor-ref:not(:disabled)") ?? card)?.focus();
+    });
+  };
+}
+
 function CompetitorsPanel({ ctx, panel }: { ctx: Ctx; panel: Panel<CompetitorsData> }) {
   const { r } = ctx;
   const list = panel.data?.competitors ?? [];
@@ -450,13 +544,16 @@ function CompetitorsPanel({ ctx, panel }: { ctx: Ctx; panel: Panel<CompetitorsDa
   const enabled = panel.status !== "not_enabled" && panel.status !== "error";
   return (
     <Card
-      testid="research-competitors"
+      anchor testid={RESEARCH_CARD_IDS.competitors}
       title={r.competitors.title}
       source={r.sourceYoutube}
       actions={
         <>
           <Fetched ctx={ctx} at={panel.fetchedAt} />
-          {enabled && list.length > 0 && <RefreshButton ctx={ctx} kind="competitors" panelTitle={r.competitors.title} disabled={panel.status === "refreshing" || panel.status === "not_connected"} />}
+          {enabled && list.length > 0 && <RefreshButton ctx={ctx} kind="competitors" panelTitle={r.competitors.title} refreshing={panel.status === "refreshing"} unavailable={panel.status === "not_connected"} />}
+          {ctx.canPlanWithAI && (panel.status === "ok" || panel.status === "refreshing")
+            && list.some((item) => item.status === "resolved" && (item.channel || item.videos.length > 0)) &&
+            <ResearchPlanLink ctx={ctx} starter="competitor-research" title={r.competitors.title} />}
         </>
       }
     >
@@ -503,43 +600,70 @@ function CompetitorsPanel({ ctx, panel }: { ctx: Ctx; panel: Panel<CompetitorsDa
           })}
         </ul>
       ) : (
-        <StatusNote ctx={ctx} panel={panel} empty={r.competitors.empty} />
+        <StatusNote ctx={ctx} panel={panel} empty={ctx.canEdit ? r.competitors.empty : r.competitors.emptyViewer} />
       )}
     </Card>
   );
 }
 
-function TopicPanel({ ctx, panel, topicQuery }: { ctx: Ctx; panel: Panel<TopicData>; topicQuery: string | null }) {
+function researchTopicPath(slug: string, topic: string, conversation?: string | null) {
+  const params = new URLSearchParams({ topic });
+  if (conversation) params.set(RESEARCH_CONVERSATION_PARAM, conversation);
+  return `${channelPath(slug, "/research")}?${params.toString()}`;
+}
+
+function TopicPanel({ ctx, panel, topicQuery, conversation }: { ctx: Ctx; panel: Panel<TopicData>; topicQuery: string | null; conversation?: string | null }) {
   const { r } = ctx;
   const router = useRouter();
-  const [, startTransition] = useTransition();
+  const [reading, startTransition] = useTransition();
   const [value, setValue] = useState(topicQuery ?? "");
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ tone: "ok" | "fail"; text: string } | null>(null);
+  const [previousTopic, setPreviousTopic] = useState(topicQuery);
+  const [submitting, setSubmitting] = useState(false);
+  const inFlight = useRef<{ superseded: boolean } | null>(null);
+  const [message, setMessage] = useState<{ tone: "ok" | "fail"; text: string; topic: string } | null>(null);
   const enabled = panel.status !== "not_enabled" && panel.status !== "error";
+  const busy = submitting || reading;
   const d = panel.data;
+  const emptyTopic = ctx.canEdit ? r.topic.empty : r.topic.emptyViewer;
+  const missingTopic = ctx.canEdit ? r.topic.noDataYet : r.status.no_data_viewer;
+
+  if (topicQuery !== previousTopic) {
+    setPreviousTopic(topicQuery);
+    setValue(topicQuery ?? "");
+  }
+  useEffect(() => () => {
+    if (inFlight.current) inFlight.current.superseded = true;
+  }, [ctx.channel, topicQuery, conversation]);
+
+  const feedback = message?.topic === value.trim() ? message : null;
   const go = (topic: string) => {
-    const q = new URLSearchParams({ topic });
-    startTransition(() => router.push(`${channelPath(ctx.slug, "/research")}?${q.toString()}`, { scroll: false }));
+    startTransition(() => router.push(researchTopicPath(ctx.slug, topic, conversation), { scroll: false }));
   };
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const topic = value.trim();
-    if (topic.length < 2 || busy) return;
-    setBusy(true);
+    if (!ctx.canEdit || !enabled || panel.status === "not_connected" || topic.length < 2 || busy || inFlight.current) return;
+    const request = { superseded: false };
+    inFlight.current = request;
+    setSubmitting(true);
     setMessage(null);
-    const a = await call("/api/research/refresh", "POST", { channel: ctx.channel, kind: "topic", topic });
-    setBusy(false);
-    if (!a.ok) {
-      setMessage({ tone: "fail", text: errorText(ctx.r, a) });
-      // Results that already exist for this topic are still worth showing.
-      if (a.status !== 400) go(topic);
-      return;
+    try {
+      const a = await call("/api/research/refresh", "POST", { channel: ctx.channel, kind: "topic", topic });
+      if (request.superseded) return;
+      if (!a.ok) {
+        setMessage({ tone: "fail", text: errorText(ctx.r, a), topic });
+        // The stored results for this topic are still available after a refresh failure.
+        if (a.status !== 400) go(topic);
+        return;
+      }
+      setMessage({ tone: "ok", topic, text: a.body.status === "recent"
+        ? fmt(r.recent, { ago: ago(ctx, typeof a.body.fetched_at === "string" ? a.body.fetched_at : null) })
+        : r.queued });
+      go(topic);
+    } finally {
+      inFlight.current = null;
+      setSubmitting(false);
     }
-    setMessage({ tone: "ok", text: a.body.status === "recent"
-      ? fmt(r.recent, { ago: ago(ctx, typeof a.body.fetched_at === "string" ? a.body.fetched_at : null) })
-      : r.queued });
-    go(topic);
   };
   const id = "research-topic";
   return (
@@ -556,14 +680,19 @@ function TopicPanel({ ctx, panel, topicQuery }: { ctx: Ctx; panel: Panel<TopicDa
               maxLength={80}
               placeholder={r.topic.placeholder}
               disabled={!ctx.canEdit}
-              onChange={(e) => setValue(e.target.value)}
+              aria-describedby={feedback ? `${id}-feedback` : undefined}
+              onChange={(e) => {
+                if (inFlight.current) inFlight.current.superseded = true;
+                setValue(e.target.value);
+              }}
             />
-            <button type="submit" className={`btn-sky is-solid pill min-h-[44px] px-5 py-2 text-sm ${DISABLED}`} aria-busy={busy || undefined} disabled={!ctx.canEdit || busy || value.trim().length < 2}>
-              {busy ? r.topic.searching : r.topic.search}
+            <button type="submit" className={`btn-sky is-solid pill min-h-[44px] px-5 py-2 text-sm ${DISABLED} ${ARIA_DISABLED}`}
+              aria-busy={busy || undefined} aria-disabled={busy || undefined} disabled={!ctx.canEdit || value.trim().length < 2}>
+              {submitting ? r.topic.searching : r.topic.search}
             </button>
           </div>
-          {message && (
-            <p role={message.tone === "ok" ? "status" : "alert"} className={`m-0 text-sm ${message.tone === "ok" ? "text-[var(--color-muted)]" : "text-[var(--color-fail)]"}`}>{message.text}</p>
+          {feedback && (
+            <p id={`${id}-feedback`} role={feedback.tone === "ok" ? "status" : "alert"} className={`m-0 text-sm ${feedback.tone === "ok" ? "text-[var(--color-muted)]" : "text-[var(--color-fail)]"}`}>{feedback.text}</p>
           )}
         </form>
       )}
@@ -571,7 +700,13 @@ function TopicPanel({ ctx, panel, topicQuery }: { ctx: Ctx; panel: Panel<TopicDa
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-[var(--color-muted)]">{r.topic.recentLabel}</span>
           {d.recentTopics.map((x) => (
-            <Link key={x.topic} href={`${channelPath(ctx.slug, "/research")}?${new URLSearchParams({ topic: x.topic }).toString()}`} className="btn-sky ghost pill inline-flex min-h-[44px] items-center px-3 py-1 text-sm" dir="auto" scroll={false}>
+            <Link key={x.topic} href={researchTopicPath(ctx.slug, x.topic, conversation)}
+              className="btn-sky ghost pill inline-flex min-h-[44px] items-center px-3 py-1 text-sm" dir="auto" scroll={false}
+              onNavigate={() => {
+                if (inFlight.current) inFlight.current.superseded = true;
+                if (x.topic === topicQuery) setValue(x.topic);
+                setMessage(null);
+              }}>
               {x.topic}
             </Link>
           ))}
@@ -603,9 +738,9 @@ function TopicPanel({ ctx, panel, topicQuery }: { ctx: Ctx; panel: Panel<TopicDa
           )}
         </div>
       ) : topicQuery || panel.status !== "ok" ? (
-        <StatusNote ctx={ctx} panel={panel} empty={topicQuery ? r.topic.noDataYet : r.topic.empty} />
+        <StatusNote ctx={ctx} panel={panel} empty={topicQuery ? missingTopic : emptyTopic} />
       ) : (
-        <p className="m-0 text-sm text-[var(--color-muted)]">{r.topic.empty}</p>
+        <p className="m-0 text-sm text-[var(--color-muted)]">{emptyTopic}</p>
       )}
     </Card>
   );
@@ -637,10 +772,16 @@ function ThemesPanel({ ctx, panel }: { ctx: Ctx; panel: Panel<ThemesData> }) {
   const days = d?.periodDays ?? 28;
   return (
     <Card
-      testid="research-themes"
+      anchor testid={RESEARCH_CARD_IDS.comments}
       title={r.themes.title}
       source={r.sourceNightshift}
-      actions={<Fetched ctx={ctx} at={panel.fetchedAt} />}
+      actions={
+        <>
+          <Fetched ctx={ctx} at={panel.fetchedAt} />
+          {ctx.canPlanWithAI && panel.status === "ok" && d && (d.totalComments ?? 0) > 0 &&
+            <ResearchPlanLink ctx={ctx} starter="audience-themes" title={r.themes.title} />}
+        </>
+      }
     >
       <p className="m-0 text-sm text-[var(--color-muted)]">{fmt(r.themes.hint, { n: days })}</p>
       {d && panel.status === "ok" ? (
@@ -671,7 +812,7 @@ function ThemesPanel({ ctx, panel }: { ctx: Ctx; panel: Panel<ThemesData> }) {
       ) : (
         <StatusNote ctx={ctx} panel={panel} empty={fmt(r.themes.empty, { n: days })} />
       )}
-      <Link href={channelPath(ctx.slug, "/inbox")} className="self-start text-sm underline">{r.themes.inbox}</Link>
+      <Link href={channelPath(ctx.slug, "/inbox")} className="btn-quiet min-h-11 self-start text-start text-sm no-underline">{r.themes.inbox}</Link>
     </Card>
   );
 }
