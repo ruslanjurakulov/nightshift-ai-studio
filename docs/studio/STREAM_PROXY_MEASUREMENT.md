@@ -232,7 +232,7 @@ above all of them, so a plan within its budget is never cut by the proxy. When t
 (`stream.ts`: "the socket does not own the work"), so the work still finishes its reserved calls with their real outcome,
 ends its lease and saves the draft, and the panel picks the plan up from the database (`plan_running`, `waitForPlan`). A call
 is left `pending` only when the work itself dies (the server killed or restarted mid-call); that is the orphan case M1's rule
-is for (migration 0275 on `claude/nsai-s1-brain-m1`, PR #1279: a call still pending 600 s after it was created is forgiven),
+is for (migration 0275 on `claude/nsai-s1-brain-m1`, PR #1279, not yet on main: a call still pending 600 s after it was created is forgiven),
 and 600 s is above every bound here, so a call can never be forgiven while a request through this proxy could still finish it.
 Until 0275 is applied, such an orphan is finished by 0211's or 0232's sweep when the lease expires, as today; the proxy
 changes nothing about it.
@@ -342,13 +342,18 @@ with `sudo` if your user is not in the `docker` group. Items 1 to 6 and 8 read o
    read -rs NS_COOKIE            # paste the cookie value, press Enter; nothing is shown and nothing enters the history
    SID='<the session value>'
    RID="probe$(date +%s)"
-   curl -N -sS -D /dev/stderr -H 'Accept-Encoding: gzip, deflate, br, zstd' \
-     -H 'Origin: https://nightshift-ai.studio' -H 'Content-Type: application/json' -H "Cookie: $NS_COOKIE" \
+   curl -N -sS -D >(grep -iv '^set-cookie' >&2) -H 'Accept-Encoding: gzip, deflate, br, zstd' \
+     -H 'Origin: https://nightshift-ai.studio' -H 'Content-Type: application/json' -H @<(printf 'Cookie: %s\n' "$NS_COOKIE") \
      --data "{\"action\":\"turn\",\"session\":\"$SID\",\"text\":\"Hello\",\"request_id\":\"$RID\",\"stream\":true}" \
      https://nightshift-ai.studio/api/brain/turn \
      | while IFS= read -r l; do printf '%s %s\n' "$(date +%T.%3N)" "${l:0:90}"; done
    unset NS_COOKIE
    ```
+
+   The header dump drops every `Set-Cookie` line: if the session is close to expiry the route refreshes it before the stream,
+   and that answer carries new login tokens, which must never be printed. The cookie reaches curl through a file descriptor,
+   so it never appears in the process list. A refresh here spends the browser's refresh token: if the browser is signed out
+   afterwards, sign in again. That is expected, not a finding.
 
    Expected, headers (on stderr, first): `HTTP/2 200`, `content-type: application/x-ndjson`,
    `cache-control: no-store, no-transform`, `x-accel-buffering: no`, and **no `content-encoding` line**. Then the body lines,
@@ -400,4 +405,4 @@ container was started from (item 2 reads it).
 - Caddy source, v2.10.2 and v2.11.9 from the Go module proxy: `modules/caddyhttp/reverseproxy/streaming.go` (`flushInterval`)
   and `modules/caddyhttp/encode/encode.go` (`Write`, `FlushError`, `init`).
 - Docker Hub, the `caddy` image's tags: https://hub.docker.com/_/caddy/tags (the digest pinned in deploy/docker-compose.yml is
-  listed under `2.11.4`).
+  listed under `2.11.9`).
