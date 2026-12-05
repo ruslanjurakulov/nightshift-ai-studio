@@ -5,7 +5,7 @@ the diagnosis; each change below is its own draft PR from a `claude/nsai-s3-<top
 
 ## The goal (from the program)
 
-The moment a film run starts, the Studio's live view is the reference ("agentcut") editor: canvas cards lit from real status; a
+The moment a film run starts, the Studio's live view is the reference editor: canvas cards lit from real status; a
 timeline lane under the canvas that fills piece by piece as takes finish (each accepted clip take → a video segment in scene
 order, the narration → the audio track); a labelled tag flies to where each piece lands; an activity log with timestamp, a
 coloured worker tag and what happened, only from rows the database recorded; a transport row (monospace timecode, ruler,

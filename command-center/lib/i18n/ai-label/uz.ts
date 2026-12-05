@@ -5,6 +5,11 @@ export const aiLabelUz: AiLabelDictionary = {
   intro:
     "Har bir video YouTube, Instagram va TikTokʼga “oʻzgartirilgan yoki sunʼiy kontent” belgisi bilan yuboriladimi. Avtomatik rejimda har bir video uchun qaror uning mazmuniga qarab chiqariladi.",
   modeLabel: "Yuklashdagi belgi",
+  modeOptionLabels: {
+    auto: "Avtomatik",
+    always: "Doim",
+    never: "Hech qachon",
+  },
   modeOptions: {
     auto: "Avtomatik (tavsiya etiladi)",
     always: "Doim belgilansin",
@@ -12,6 +17,11 @@ export const aiLabelUz: AiLabelDictionary = {
   },
   modeHint: "Avtomatik rejimda sunʼiy intellekt yaratgan real koʻrinishdagi video, rasm yoki boshlovchi bor videolar hamda kelib chiqishi nomaʼlum videolar belgilanadi.",
   voiceLabel: "Diktor ovozi",
+  voiceOptionLabels: {
+    generic: "Matndan nutq",
+    own_clone: "Oʻz klonim",
+    real_person: "Boshqa ovoz",
+  },
   voiceOptions: {
     generic: "Oddiy matndan nutq ovozi",
     own_clone: "Oʻzimning klonlangan ovozim",

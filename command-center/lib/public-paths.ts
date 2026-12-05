@@ -142,6 +142,9 @@ export const PUBLIC_API_PREFIX = "/api/v1";
  */
 export const PAGE_VIEW_PATH = "/api/pv";
 
+/** The local container probe returns an empty readiness response. */
+const WEB_HEALTH_PATH = "/api/health";
+
 /** The MCP endpoint (Streamable HTTP): the same bearer keys, exactly this path. */
 export const MCP_PATH = "/api/mcp";
 
@@ -163,6 +166,7 @@ export function isOAuthPublicPath(pathname: string): boolean {
 export function isPublicApiPath(pathname: string): boolean {
   return (
     pathname === PAGE_VIEW_PATH ||
+    pathname === WEB_HEALTH_PATH ||
     pathname === PUBLIC_API_PREFIX ||
     pathname.startsWith(PUBLIC_API_PREFIX + "/") ||
     pathname === MCP_PATH ||

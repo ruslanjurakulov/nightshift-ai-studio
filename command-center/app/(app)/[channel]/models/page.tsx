@@ -25,6 +25,8 @@ import { providerLabels } from "@/lib/server/provider-names";
 import { getChannelPath } from "@/lib/channels-path-server";
 import { ownerToolAt } from "@/lib/owner-console/tool-routes";
 import { getOrgContext } from "@/lib/orgs-server";
+import { ownerAccess } from "@/lib/server/owner-analytics";
+import { HubLink } from "@/components/models-hub/HubLink";
 import styles from "@/components/models/ModelDiscovery.module.css";
 import "../../app-pages-g2.css";
 
@@ -82,6 +84,9 @@ export default async function ModelsPage({
   // The owner's switches (0124): the view exists only for the platform owner and only while the server variable is on (dark otherwise).
   const switchOn = modelSwitchOn();
   const isOwner = switchOn && platformOwner;
+  // The Owner Console's Models hub answers the 404 to anyone but the platform owner (owner_analytics_is_owner), so only the
+  // owner is shown the way there; an admin who is not the owner, or a customer, never sees the line. Asked of an operator only.
+  const hubOwner = operator && (await ownerAccess()) === "owner";
 
   const header = (
     <PageHeader
@@ -91,7 +96,7 @@ export default async function ModelsPage({
     />
   );
   // The operator's two views: the catalog, and the availability switches.
-  const views = asOperator || manage || switchView || budgetView ? (
+  const viewsNav = asOperator || manage || switchView || budgetView ? (
     <nav aria-label={c.viewsLabel} className={styles.views}>
       <Link href={modelsHref} aria-current={manage || switchView || budgetView ? undefined : "page"}>
         {c.viewBrowse}
@@ -111,6 +116,12 @@ export default async function ModelsPage({
       )}
     </nav>
   ) : null;
+  const views = viewsNav && hubOwner ? (
+    <>
+      {viewsNav}
+      <HubLink label={t.modelsHub.links.hub} model={typeof q.model === "string" ? q.model : null} />
+    </>
+  ) : viewsNav;
   const note = (text: string) => (
     <div className="rhythm ns-open">
       {header}
@@ -228,6 +239,7 @@ export default async function ModelsPage({
           prices={priceList}
           terms={termsState}
           platformOwner={platformOwner}
+          hubLinks={hubOwner}
         />
       </div>
     );

@@ -17,6 +17,7 @@ const refresh = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push: vi.fn() }) }));
 
 import { dictionaries, fmt } from "@/lib/i18n";
+import { I18nProvider } from "@/lib/i18n/context";
 import { RepurposePanel } from "@/components/videos/RepurposePanel";
 import { proposeClips, type Proposals, type RequestRow } from "@/lib/repurpose";
 
@@ -71,6 +72,7 @@ afterEach(() => {
 function mount(props: Partial<React.ComponentProps<typeof RepurposePanel>> = {}) {
   return render(
     <RepurposePanel videoId={VID} proposals={NOT_MEASURED} queue requests={[]} hrefs={{}} labels={t} {...props} />,
+    { wrapper: ({ children }) => <I18nProvider locale="en">{children}</I18nProvider> },
   );
 }
 const tick = (rank: number) => fireEvent.click(screen.getByLabelText(fmt(t.rank, { rank: String(rank) })));
@@ -92,6 +94,48 @@ describe("RepurposePanel", () => {
     expect(screen.getByText(t.retentionMeasured)).toBeTruthy();
     expect(screen.queryByText(t.retentionNotMeasured)).toBeNull();
     expect(screen.queryAllByText(t.scoreNotMeasured).length).toBeLessThan(5);
+  });
+
+  it("explains when scene-based suggestions are shown because retention could not be read", () => {
+    mount({ retentionReadFailed: true });
+    expect(screen.getByText(t.retentionReadFailed)).toBeTruthy();
+    expect(screen.queryByText(t.retentionNotMeasured)).toBeNull();
+    expect(screen.queryByText(t.scoreNotMeasured)).toBeNull();
+    expect(screen.getAllByRole("checkbox")).toHaveLength(NOT_MEASURED.clips.length);
+  });
+
+  it("keeps the selected scene range and its quote when retention changes the ranks", async () => {
+    const { rerender } = mount();
+    tick(1);
+    await screen.findByRole("button", { name: fmt(t.priceButton, { credits: "5" }) });
+    const reordered = {
+      retention: "measured" as const,
+      clips: [{ ...P2, rank: 1 }, { ...P1, rank: 2 }, ...NOT_MEASURED.clips.slice(2)],
+    };
+    rerender(<RepurposePanel videoId={VID} proposals={reordered} queue requests={[]} hrefs={{}} labels={t} />);
+
+    expect((screen.getByLabelText(fmt(t.rank, { rank: "1" })) as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByLabelText(fmt(t.rank, { rank: "2" })) as HTMLInputElement).checked).toBe(true);
+    expect(screen.queryByText(t.selectionChanged)).toBeNull();
+    expect(calls).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: fmt(t.priceButton, { credits: "5" }) }));
+    await waitFor(() => expect(calls.find((call) => call.method === "POST")?.body?.clips).toEqual([{ first: P1.first, last: P1.last }]));
+  });
+
+  it("requires a new choice when a refreshed suggestion replaces the selected scene range", async () => {
+    const { rerender } = mount();
+    tick(1);
+    await screen.findByRole("button", { name: fmt(t.priceButton, { credits: "5" }) });
+    const replacement = { retention: "measured" as const, clips: [{ ...P2, rank: 1 }] };
+    rerender(<RepurposePanel videoId={VID} proposals={replacement} queue requests={[]} hrefs={{}} labels={t} />);
+
+    expect(await screen.findByText(t.selectionChanged)).toBeTruthy();
+    expect((screen.getByRole("checkbox") as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByRole("button", { name: t.includedButton }) as HTMLButtonElement).disabled).toBe(true);
+    expect(calls).toHaveLength(1);
+    rerender(<RepurposePanel videoId={VID} proposals={NOT_MEASURED} queue requests={[]} hrefs={{}} labels={t} />);
+    expect((screen.getByLabelText(fmt(t.rank, { rank: "1" })) as HTMLInputElement).checked).toBe(false);
+    expect(calls).toHaveLength(1);
   });
 
   it("opening and ticking spend nothing; the price is on the button before the press", async () => {
@@ -253,7 +297,8 @@ describe("RepurposePanel", () => {
   it("while a request is running nothing can be picked or pressed", () => {
     const running: RequestRow = { id: "r1", status: "running", clipCount: 2, quotedCredits: 8, chargedCredits: null, errorCode: null, createdAt: "2026-10-02T10:00:00Z", finishedAt: null, clips: [] };
     mount({ requests: [running] });
-    expect(screen.getByRole("status").textContent).toBe(fmt(t.status.running, { done: "0", n: "2" }));
+    expect(screen.getAllByText(t.status.runningUncounted)).toHaveLength(2);
+    expect(screen.getByRole("alert").textContent).toContain(t.clipDetailsReadFailed);
     expect((screen.getAllByRole("checkbox") as HTMLInputElement[]).every((b) => b.disabled)).toBe(true);
     expect(screen.queryByRole("button", { name: /credits|included/i })).toBeNull();
     expect(calls).toEqual([]);
@@ -275,6 +320,22 @@ describe("RepurposePanel", () => {
     expect(link.getAttribute("href")).toBe("/news/videos/run-aaaaaaaaaaaaaaaaaaaa");
     expect(screen.getAllByRole("link")).toHaveLength(1);
     expect(screen.getByText(t.captionsReady)).toBeTruthy();
+  });
+
+  it("shows a retry while keeping a known clip link and charge accessible", () => {
+    const done: RequestRow = {
+      id: "r1", status: "partial", clipCount: 2, quotedCredits: 8, chargedCredits: 5, errorCode: "cut_failed",
+      createdAt: "2026-10-02T10:00:00Z", finishedAt: "2026-10-02T10:05:00Z",
+      clips: [{
+        requestId: "r1", ordinal: 1, first: "s000", last: "s000", startS: 0, endS: 20, durationS: 20,
+        status: "rendered", clipVideoId: "run-aaaaaaaaaaaaaaaaaaaa", errorCode: null, captions: null,
+      }],
+    };
+    mount({ requests: [done], hrefs: { "run-aaaaaaaaaaaaaaaaaaaa": "/news/videos/run-aaaaaaaaaaaaaaaaaaaa" } });
+    expect(screen.getByRole("alert").textContent).toContain(t.clipDetailsReadFailed);
+    expect(screen.getByRole("heading", { name: t.requestsTitle }).getAttribute("tabindex")).toBe("-1");
+    expect(screen.getAllByText(fmt(t.status.partialUncountedCharged, { credits: "5" }))).toHaveLength(2);
+    expect(screen.getByRole("link", { name: t.openClip }).getAttribute("href")).toBe("/news/videos/run-aaaaaaaaaaaaaaaaaaaa");
   });
 
   it("a video with no whole-scene window says there is nothing to cut", () => {

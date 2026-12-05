@@ -1,8 +1,11 @@
 import Link from "next/link";
+import { OwnerTableScroll } from "./OwnerTableScroll";
 import type { OwnerConsoleDictionary } from "@/lib/i18n/owner-console/en";
 import type { Fact } from "@/lib/owner-console/facts-types";
 import type { When } from "@/lib/owner-console/facts-view";
+import { ownerTrendHref, type TrendRange } from "@/lib/owner-console/trend";
 import { fill, tashkentDateTime } from "@/lib/owner-analytics/format";
+import { mfaVerifyUrl } from "@/lib/security/admin-mfa";
 
 /**
  * The pieces every Owner Console page draws its figures with. Server-safe and data-free: a page reads the owner's facts on
@@ -129,17 +132,18 @@ export function AsOf({ iso, f }: { iso: string; f: F }) {
 }
 
 /** The facts could not be built for this session: say which, and the way out. Nothing else is drawn. */
-export function FactsUnavailable({ kind, f, verifyHref, retryHref }: { kind: "second_factor" | "failed"; f: F; verifyHref: string; retryHref: string }) {
+export function FactsUnavailable({ kind, f, route, range }: { kind: "second_factor" | "failed"; f: F; route: string; range: TrendRange }) {
+  const returnTo = ownerTrendHref(route, range);
   return (
     <section className="oc-card" role="alert">
       <p className="oc-note">{kind === "second_factor" ? f.needsSecondFactor : f.loadFailed}</p>
       <div className="oc-actions">
         {kind === "second_factor" ? (
-          <Link className="btn-quiet" href={verifyHref}>
+          <Link className="btn-quiet" href={mfaVerifyUrl(returnTo)}>
             {f.verify}
           </Link>
         ) : (
-          <a className="btn-quiet" href={retryHref}>
+          <a className="btn-quiet" href={returnTo}>
             {f.retry}
           </a>
         )}
@@ -149,9 +153,16 @@ export function FactsUnavailable({ kind, f, verifyHref, retryHref }: { kind: "se
 }
 
 /** A table that scrolls inside its card at phone width instead of pushing the page sideways. */
-export function Table({ caption, head, children }: { caption: string; head: string[]; children: React.ReactNode }) {
+export function Table({
+  caption, head, children, scrollRef,
+}: {
+  caption: string;
+  head: string[];
+  children: React.ReactNode;
+  scrollRef?: React.Ref<HTMLDivElement>;
+}) {
   return (
-    <div className="oc-table-wrap" role="region" aria-label={caption} tabIndex={0}>
+    <OwnerTableScroll caption={caption} scrollRef={scrollRef}>
       <table className="oc-table">
         <caption className="sr-only">{caption}</caption>
         <thead>
@@ -165,7 +176,7 @@ export function Table({ caption, head, children }: { caption: string; head: stri
         </thead>
         <tbody>{children}</tbody>
       </table>
-    </div>
+    </OwnerTableScroll>
   );
 }
 

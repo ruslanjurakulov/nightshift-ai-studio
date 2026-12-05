@@ -24,24 +24,23 @@ function isMissing(error: { code?: string; message?: string }): boolean {
   );
 }
 
-export interface ChannelsView {
-  /** False before migration 0102 is applied: the panel is simply not shown. */
-  supported: boolean;
-  channels: ChannelRow[];
-  preferences: PreferenceRow[];
-}
+export type ChannelsView =
+  | { status: "unavailable" }
+  | { status: "failed" }
+  | { status: "ready"; channels: ChannelRow[]; preferences: PreferenceRow[] };
 
 /** The signed-in person's own channels and preference grid (RLS + definer functions). */
 export async function readChannels(): Promise<ChannelsView> {
-  const none: ChannelsView = { supported: false, channels: [], preferences: parsePreferences([]) };
-  const supabase = await createClient();
-  if (!supabase) return none;
   try {
+    const supabase = await createClient();
+    if (!supabase) return { status: "unavailable" };
     const { data, error } = await supabase.from("notification_channels").select(COLUMNS).order("created_at", { ascending: true });
-    if (error) return isMissing(error) ? none : { supported: true, channels: [], preferences: parsePreferences([]) };
+    if (error) return { status: isMissing(error) ? "unavailable" : "failed" };
     const prefs = await supabase.rpc("notification_pref_effective");
-    return { supported: true, channels: parseChannels(data), preferences: parsePreferences(prefs.error ? [] : prefs.data) };
+    if (prefs.error) return { status: isMissing(prefs.error) ? "unavailable" : "failed" };
+    if (!Array.isArray(data) || !Array.isArray(prefs.data)) return { status: "failed" };
+    return { status: "ready", channels: parseChannels(data), preferences: parsePreferences(prefs.data) };
   } catch {
-    return none;
+    return { status: "failed" };
   }
 }

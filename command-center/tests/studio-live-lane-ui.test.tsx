@@ -296,6 +296,28 @@ describe("the master", () => {
     expect(screen.getByTestId("lane-seg-m:master").getAttribute("aria-label")).not.toMatch(/^\d/);
   });
 
+  it("offers the film's subtitles (S4 G3) only when the reading's master is this file and names its own captions file", () => {
+    const withMaster = (master: unknown): LiveLoad => {
+      const film = coerceFilmLive({ ...body(READY), master })!;
+      return { state: "ready", graph: filmGraph(film), film, key: KEY };
+    };
+    const subtitles = () => screen.getByTestId("live-lane-download").querySelector("[data-download=captions]");
+    render(lane(withMaster({ asset_id: MP4, mix_format: 2, sound: null, has_captions: true })));
+    expect(subtitles()?.textContent).toContain("Subtitles (SRT)");
+    cleanup();
+    // No captions file named: no key that could only ever answer "none".
+    render(lane(withMaster({ asset_id: MP4, mix_format: 2, sound: null })));
+    expect(subtitles()).toBeNull();
+    cleanup();
+    // An older master's flag never lands on this file.
+    render(lane(withMaster({ asset_id: "a0000000-0000-4000-8000-000000000000", mix_format: 2, sound: null, has_captions: true })));
+    expect(subtitles()).toBeNull();
+    cleanup();
+    // The master could not be read: unknown, so no key is claimed.
+    render(lane(withMaster(null)));
+    expect(subtitles()).toBeNull();
+  });
+
   it("opens the finished editable cut on the current channel and reuses the same request after a lost response and reload", async () => {
     const scope = { orgId: ORG, userId: "me", channel: "alpha", channelId: "channel-alpha" };
     const PROJECT = "31000000-0000-4000-8000-0000000000a1";
@@ -357,6 +379,16 @@ describe("the master", () => {
     expect(screen.queryByTestId("live-lane-download")).toBeNull();
     fireEvent.click(screen.getByTestId("lane-seg-m:master"));
     expect(onOpen).toHaveBeenCalledWith("assembly");
+  });
+
+  it("a failed assembly's remedy points at the recovery panel only for the reader it is offered to, else at an owner or admin", () => {
+    const failed = loadOf({ ...MORE, status: "paused", segment: { status: "settled", assembly_status: "failed", assembly_charged_credits: 0 } });
+    const { rerender } = render(lane(failed, { recovery: "offered" }));
+    expect(screen.getByTestId("live-lane-remedy").textContent).toBe(c.lane.assembly.remedyPanel);
+    rerender(lane(failed, { recovery: "admin_only" }));
+    expect(screen.getByTestId("live-lane-remedy").textContent).toBe(c.lane.assembly.remedyAskAdmin);
+    rerender(lane(failed, { recovery: null }));
+    expect(screen.getByTestId("live-lane-remedy").textContent).not.toMatch(/recover/i);
   });
 });
 

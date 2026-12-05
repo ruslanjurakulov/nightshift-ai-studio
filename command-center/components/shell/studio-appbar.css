@@ -1,3 +1,20 @@
+/* Paint the Studio's ground as soon as its header renders, including streamed views and shelves. */
+:root[data-theme="dark"] .app-shell.atmos:has([data-studio-bar]) {
+  background: #000;
+  --studio-bar-ground: #000;
+}
+
+:root[data-theme="dark"] .app-shell:has([data-studio-bar]) :is(#customer-sidebar, .ns-tabbar) {
+  background: var(--studio-bar-ground, #000);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .app-shell.atmos:has([data-studio-bar]) {
+    background: #000;
+    --studio-bar-ground: #000;
+  }
+}
+
 /* The app shell renders this bar before the Studio route and its theme have loaded. */
 .cv-appbar {
   position: sticky;
@@ -10,15 +27,71 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 60px;
-  padding: 0 14px;
+  height: auto;
+  min-height: 60px;
+  padding-inline: 14px;
   border-bottom: 1px solid var(--rule, var(--color-border));
   color: var(--text, var(--color-fg));
-  background: color-mix(in srgb, var(--console, var(--color-panel)) 78%, transparent);
+  background: var(--studio-bar-ground, color-mix(in srgb, var(--console, var(--color-panel)) 78%, transparent));
   backdrop-filter: blur(14px);
 }
 .cv-appbar-slot { display: flex; flex: 1; min-width: 0; align-items: center; }
-.cv-appbar-tools { display: flex; flex: none; align-items: center; gap: 6px; }
+.cv-appbar-tools {
+  display: flex;
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-block: 6px;
+}
+
+/* The canvas portals its own controls into the other side of the header. */
+:root[data-theme="dark"] .cv-appbar-tools :is(.btn-sky.is-quiet, .shell-pill, a.btn-quiet):not(:where([role="dialog"], [role="listbox"]) *) {
+  border-color: rgb(255 255 255 / 38%);
+  background: transparent;
+  color: var(--color-fg);
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+:root[data-theme="dark"] .cv-appbar-tools .btn-sky.is-quiet:not(:where([role="dialog"], [role="listbox"]) *)::before {
+  content: none;
+}
+:root[data-theme="dark"] .cv-appbar-tools :is(.btn-sky.is-quiet, .shell-pill, a.btn-quiet):not(:where([role="dialog"], [role="listbox"]) *):is(:hover, [aria-expanded="true"]):not(:disabled, [aria-disabled="true"]) {
+  border-color: rgb(255 255 255 / 54%);
+  background: rgb(255 255 255 / 13%);
+}
+
+:root[data-theme="dark"] .app-shell:has([data-studio-bar]) .studio-workspace-nav .studio-workspace-link:is([aria-current="page"], [data-current], [data-state="open"]) {
+  border-color: rgb(255 255 255 / 46%);
+  background: rgb(255 255 255 / 16%);
+}
+:root[data-theme="dark"] .app-shell:has([data-studio-bar]) .studio-workspace-nav .studio-workspace-link:is([aria-current="page"], [data-current]) > svg:first-child {
+  color: currentColor;
+}
+
+/* At enlarged text sizes, even landscape may need the short destinations menu. */
+@container studio-navigation (max-width: 24rem) {
+  .app-shell:has([data-studio-bar]) .studio-workspace-bar[data-single-mode] { display: flex; gap: 8px; }
+  .app-shell:has([data-studio-bar]) .studio-workspace-bar[data-single-mode] .studio-workspace-places { display: none; }
+  .app-shell:has([data-studio-bar]) .studio-workspace-bar[data-single-mode] .studio-workspace-more { display: block; }
+  .app-shell:has([data-studio-bar]) .studio-workspace-bar[data-single-mode] .studio-workspace-link {
+    width: auto;
+    flex-direction: row;
+    padding-inline: 8px;
+  }
+}
+:root:has([data-studio-bar]) .studio-workspace-menu {
+  min-width: min(13rem, calc(100vw - 16px));
+  max-height: var(--radix-popover-content-available-height);
+  overflow-y: auto;
+}
+:root:has([data-studio-bar]) .studio-workspace-menu .studio-workspace-link > span {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
 
 .cv-appbar-slot:empty::before {
   content: attr(data-label);
@@ -29,9 +102,68 @@
 }
 
 @media (max-width: 760px) {
-  .cv-appbar { gap: 6px; height: 56px; padding: 0 8px; }
+  .cv-appbar { min-height: 56px; gap: 6px; padding-inline: 8px; }
+}
+
+@media (max-width: 639.98px) {
+  .cv-appbar-tools > :has(> [data-context-switcher]) { min-inline-size: min(100%, 9rem); }
+}
+
+@media (max-width: 1023.98px) {
+  /* This keeps fixed menus anchored below the whole bar when the controls wrap. */
+  .cv-appbar { contain: layout; flex-wrap: wrap; }
+  .cv-appbar-tools { max-inline-size: 100%; margin-inline-start: auto; }
+  .cv-appbar-tools button:is(.size-10, [data-view-toggle]):not(:where([role="dialog"], [role="listbox"]) *) {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .cv-appbar-tools :is([data-context-switcher], .shell-pill, button[aria-haspopup="listbox"]) {
+    height: auto;
+    min-height: 44px;
+    padding-block: 6px;
+  }
+  .cv-appbar-tools :is([data-topbar-popup], [role="listbox"], .g5-notif) {
+    position: fixed;
+    inset-inline: 12px;
+    top: calc(100% + 8px);
+    width: auto;
+    max-width: 440px;
+    max-height: calc(100dvh - 100% - 16px - env(safe-area-inset-bottom));
+    margin: 0 0 0 auto;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+@media (max-width: 1023.98px) and (max-height: 420px) {
+  /* Leave room to reach the workspace when both bars would fill a short screen. */
+  .cv-appbar { position: relative; }
+}
+
+@media (max-width: 1279.98px) {
+  .app-shell:has(.studio-shelf-view) [data-studio-bar] {
+    height: auto;
+    min-height: 56px;
+    padding-block: 6px;
+  }
+
+  .app-shell:has(.studio-shelf-view) .cv-appbar-tools {
+    flex: 0 1 auto;
+    min-width: 0;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
 }
 
 @media (prefers-reduced-transparency: reduce) {
   .cv-appbar { backdrop-filter: none; }
+  :root[data-theme="dark"] .cv-appbar-tools :is(.btn-sky.is-quiet, .shell-pill, a.btn-quiet):not(:where([role="dialog"], [role="listbox"]) *) {
+    background: #151515;
+  }
+  :root[data-theme="dark"] .cv-appbar-tools :is(.btn-sky.is-quiet, .shell-pill, a.btn-quiet):not(:where([role="dialog"], [role="listbox"]) *):is(:hover, [aria-expanded="true"]):not(:disabled, [aria-disabled="true"]),
+  :root[data-theme="dark"] .app-shell:has([data-studio-bar]) .studio-workspace-nav .studio-workspace-link:is([aria-current="page"], [data-current], [data-state="open"]) {
+    background: #292929;
+  }
 }

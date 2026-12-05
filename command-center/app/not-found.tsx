@@ -3,6 +3,8 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { PublicShell } from "@/components/legal/PublicShell";
 import { SessionSwap } from "@/components/legal/SessionSwap";
+import { PageHeader } from "@/components/PageHeader";
+import { AppSkin } from "@/components/shell/AppSkin";
 import { APP_HOME } from "@/lib/session-hint";
 import { getDictionary } from "@/lib/i18n/server";
 import { formatTimecode } from "@/components/ui/Timecode";
@@ -19,16 +21,15 @@ const NOT_FOUND_TC = formatTimecode(4 + 4 / 25, "frames", { fps: 25 });
 /**
  * Any URL that matches no route: the monitor has lost its signal. The test
  * card and the frame counter (00:00:04:04 — the status code, set as timecode)
- * are the picture; the words say what to do next. "/" is the way back for
- * everyone: it sends a signed-in visitor to the dashboard they last used, and
- * shows a signed-out one the landing page.
+ * are the picture for guests. The session hint offers the app's recovery
+ * action, with the same outcome for any unavailable address.
  */
 export default async function NotFound() {
   const { t, locale } = await getDictionary();
   const n = t.site.notFound;
   // A /ru/… URL that is not a page answers this 404 in Russian (lib/locale-routing.ts); its ways out stay in Russian too.
   const href = (path: string) => localeHref(locale, path);
-  return (
+  const publicView = (
     <PublicShell t={t}>
       <section aria-labelledby="nf-title" className="st-wrap st-slate">
         <div>
@@ -86,5 +87,21 @@ export default async function NotFound() {
         </div>
       </section>
     </PublicShell>
+  );
+  return (
+    <SessionSwap
+      signedOut={publicView}
+      signedIn={
+        <main id="main" tabIndex={-1} className="grid min-h-dvh place-items-center p-4 sm:p-8">
+          <AppSkin restoreTheme />
+          <section className="panel w-full max-w-xl min-w-0 p-4 [overflow-wrap:anywhere] sm:p-8">
+            <PageHeader icon="errors" title={n.privateTitle} subtitle={n.body} />
+            <a href={APP_HOME} className="btn-primary mt-6 min-h-11 w-fit max-w-full px-[clamp(12px,4vw,20px)]! text-balance no-underline">
+              {t.ux.errorHome}
+            </a>
+          </section>
+        </main>
+      }
+    />
   );
 }

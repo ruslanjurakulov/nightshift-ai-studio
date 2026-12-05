@@ -8,6 +8,8 @@ import { getDictionary } from "@/lib/i18n/server";
 import { PageHeader } from "@/components/PageHeader";
 import { getChannelContext } from "@/lib/channels-server";
 import { channelPath, isScoped, scopeQuery } from "@/lib/channels";
+import { resolveCurrentOrgRole } from "@/lib/auth/org-roles";
+import { atLeast } from "@/lib/auth/roles-shared";
 import { getOrgContext } from "@/lib/orgs-server";
 import { loadStyleContext } from "@/lib/server/style-kits";
 import { StyleSections } from "@/components/studio/StyleSections";
@@ -36,7 +38,8 @@ export default async function BrandLookPage() {
   if (!isSupabaseConfigured) return <NotConfigured />;
   const { t } = await getDictionary();
   const { selection, channels, scope, slug } = await getChannelContext();
-  const org = await getOrgContext();
+  const [org, role] = await Promise.all([getOrgContext(), resolveCurrentOrgRole()]);
+  const canEdit = atLeast(role, "editor");
 
   const supabase = await createClient();
   let events: SystemEventRow[] = [];
@@ -82,6 +85,8 @@ export default async function BrandLookPage() {
 
       {/* Style presets: the desk. Applied to the scoped channel */}
       <PresetGallery
+        key={scopedChannel?.channel_id ?? "all"}
+        canEdit={canEdit}
         channelId={scopedChannel?.channel_id ?? null}
         currentStyle={currentStyle}
         agentConfig={agentConfig}
@@ -110,6 +115,8 @@ export default async function BrandLookPage() {
         <Note>{styleNote}</Note>
       ) : (
         <StyleSections
+          key={`${org.current.id}:${scopedChannel?.channel_id ?? ""}:${canEdit}`}
+          canEdit={canEdit}
           orgId={org.current.id}
           initialKits={style.kits}
           initialCharacters={style.characters}

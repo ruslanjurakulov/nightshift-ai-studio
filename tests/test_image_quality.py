@@ -114,14 +114,16 @@ class WhatIsSent(Tmp):
                                                            {"candidates": [{"content": {"parts": [
                                                                {"inlineData": {"mimeType": "image/png",
                                                                                "data": IMG["data"][0]["b64_json"]}}]}}]}))
-        ra.submit(self.request("t2i", {"prompt": "x"}))
+        # The size is part of the job: gemini-3.1-flash-image is priced by it (0208), so a job without one is refused.
+        ra.submit(self.request("t2i", {"prompt": "x", "image_size": "1K"}))
         self.assertNotIn("quality", str(sess.sent[0]["json"]))
 
     def test_a_tier_on_a_model_that_lists_none_is_refused_before_any_call(self):
         ra, sess = self.adapter("gemini-3.1-flash-image", ("POST", ":generateContent", 200, {}))
         with self.assertRaises(ca.CreativeAdapterError) as cm:
-            ra.submit(self.request("t2i", {"prompt": "x", "quality": "high"}))
+            ra.submit(self.request("t2i", {"prompt": "x", "quality": "high", "image_size": "1K"}))
         self.assertEqual(cm.exception.code, "bad_request")
+        self.assertIn("quality", str(cm.exception))     # refused for the tier, not for a missing size
         self.assertEqual(sess.sent, [])
 
     def test_a_tier_the_model_does_not_list_is_refused_before_any_call(self):

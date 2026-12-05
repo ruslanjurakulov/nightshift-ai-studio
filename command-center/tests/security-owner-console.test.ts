@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import { en } from "@/lib/i18n/en";
 
 /**
  * Breach, commit 8f55920a (account switcher + Owner Console at /owner). The question: can a customer, an admin who is not
@@ -182,19 +183,20 @@ const loadLayout = async () => (await import("../app/owner/layout")).default as 
 describe("OC-1: an Owner Console page refuses a non-owner by itself, not only through its layout", () => {
   const pages = ownerPages();
 
-  it("finds the eight console pages and the Owner tool page", () => {
-    expect(pages.filter((file) => file !== TOOL_PAGE)).toHaveLength(8);
+  it("finds the nine console pages and the Owner tool page", () => {
+    expect(pages.filter((file) => file !== TOOL_PAGE)).toHaveLength(9);
     expect(pages).toContain(TOOL_PAGE);
   });
 
   // Next renders a segment's page without running the layout above it (a soft navigation whose router state tree already
   // holds /owner, or a forged Next-Router-State-Tree header), and even when the layout throws notFound() the page's own
   // RSC output is in the flight data. So the layout's 404 is not a lock on the page.
+  // The first test per page imports its module (a large tree); under a parallel full run that can pass the default 5 s.
   it.each(pages)("%s answers the 404 to a signed-in customer", async (file) => {
     asCustomer();
     s.cookie = "on";
     expect(await outcome(() => runOwnerPage(file))).toBe("404");
-  });
+  }, 60_000);
 
   it.each(pages)("%s answers the 404 to an admin who is not the platform owner", async (file) => {
     asAdmin();
@@ -296,6 +298,16 @@ describe("the /owner layout: only the platform owner gets the console", () => {
     const Layout = await loadLayout();
     const el = (await Layout({ children: "SECRET-CHILD" })) as { props: { children: { type: string } } };
     expect(JSON.stringify(el)).not.toContain("SECRET-CHILD");
+  });
+
+  it("the 'could not check' notice offers a way back to the Command Center beside Retry, not a dead end", async () => {
+    asAdmin();
+    s.owner = "error";
+    const Layout = await loadLayout();
+    const json = JSON.stringify(await Layout({ children: null }));
+    expect(json).toContain('"href":"/command-center"');
+    expect(json).toContain(en.ownerConsole.backToCommandCenter);
+    expect(json).toContain(en.ownerConsole.retry);
   });
 
   it("a password-only session of the owner (factor enrolled) is sent to the code first", async () => {

@@ -11,6 +11,7 @@ import { Skeleton } from "@/components/feedback/Skeleton";
 import { StateBlock } from "@/components/states/StateBlock";
 import { useConfirm } from "@/components/feedback/ConfirmDialog";
 import { needsStepUp, normalizeAal, type AalLevel } from "@/lib/security/aal";
+import { classifyChallengeError, type ChallengeFailure } from "@/lib/security/challenge";
 
 /**
  * Two-factor authentication (TOTP).
@@ -56,6 +57,10 @@ export function SecurityBoard() {
   const { confirm, dialog } = useConfirm();
   const toast = useToast();
   const busyLock = useRef(false);
+  const startButton = useRef<HTMLButtonElement>(null);
+  const setupInstructions = useRef<HTMLParagraphElement>(null);
+  const codeField = useRef<HTMLInputElement>(null);
+  const wasEnrolling = useRef(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [configured, setConfigured] = useState(true);
   const [factors, setFactors] = useState<Factor[] | null>(null);
@@ -65,9 +70,19 @@ export function SecurityBoard() {
   const [enrollment, setEnrollment] = useState<Enrollment | null>(null);
   const [code, setCode] = useState("");
 
-  const [busy, setBusy] = useState(false);
+  const [pendingAction, setPendingAction] = useState<"enroll" | "verify" | "cancel" | null>(null);
+  const busy = pendingAction !== null;
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [verifyFailure, setVerifyFailure] = useState<ChallengeFailure | null>(null);
+  const enrolling = enrollment !== null;
+
+  // The focused submit or cancel button is replaced when the setup step changes.
+  useEffect(() => {
+    if (enrolling) setupInstructions.current?.focus();
+    else if (wasEnrolling.current) startButton.current?.focus();
+    wasEnrolling.current = enrolling;
+  }, [enrolling]);
 
   async function load() {
     const supabase = createClient();
@@ -105,20 +120,21 @@ export function SecurityBoard() {
     const supabase = createClient();
     if (!supabase || busyLock.current) return;
     busyLock.current = true;
-    setBusy(true);
+    setPendingAction("enroll");
     setError(null);
     const { data, error: e } = await supabase.auth.mfa.enroll({
       factorType: "totp",
       friendlyName: friendlyName.trim() || undefined,
     });
     busyLock.current = false;
-    setBusy(false);
+    setPendingAction(null);
     if (e || !data) {
       setError(t.security.enrollFailed);
       return;
     }
     setEnrollment({ factorId: data.id, qrCode: data.totp.qr_code, secret: data.totp.secret, uri: data.totp.uri });
     setCode("");
+    setVerifyFailure(null);
   }
 
   async function verify() {
@@ -127,24 +143,30 @@ export function SecurityBoard() {
     const trimmed = code.trim();
     if (trimmed.length < 6) return;
     busyLock.current = true;
-    setBusy(true);
-    setError(null);
-    const challenge = await supabase.auth.mfa.challenge({ factorId: enrollment.factorId });
-    if (challenge.error || !challenge.data) {
+    setPendingAction("verify");
+    setVerifyFailure(null);
+    let failure: ChallengeFailure | null = null;
+    try {
+      const challenge = await supabase.auth.mfa.challenge({ factorId: enrollment.factorId });
+      if (challenge.error || !challenge.data) {
+        failure = classifyChallengeError(challenge.error);
+      } else {
+        const { error } = await supabase.auth.mfa.verify({
+          factorId: enrollment.factorId,
+          challengeId: challenge.data.id,
+          code: trimmed,
+        });
+        if (error) failure = classifyChallengeError(error);
+      }
+    } catch {
+      failure = "failed";
+    } finally {
       busyLock.current = false;
-      setBusy(false);
-      setError(t.security.verifyFailed);
-      return;
+      setPendingAction(null);
     }
-    const { error: e } = await supabase.auth.mfa.verify({
-      factorId: enrollment.factorId,
-      challengeId: challenge.data.id,
-      code: trimmed,
-    });
-    busyLock.current = false;
-    setBusy(false);
-    if (e) {
-      setError(t.security.verifyFailed);
+    if (failure) {
+      setVerifyFailure(failure);
+      codeField.current?.focus();
       return;
     }
     setEnrollment(null);
@@ -158,11 +180,11 @@ export function SecurityBoard() {
     const supabase = createClient();
     if (!supabase || !enrollment || busyLock.current) return;
     busyLock.current = true;
-    setBusy(true);
+    setPendingAction("cancel");
     setError(null);
     const { error: e } = await supabase.auth.mfa.unenroll({ factorId: enrollment.factorId });
     busyLock.current = false;
-    setBusy(false);
+    setPendingAction(null);
     setEnrollment(null);
     setCode("");
     if (e) setError(t.ownerSafety.cancelFailed);
@@ -187,6 +209,7 @@ export function SecurityBoard() {
           : t.ownerSafety.factorUnverifiedBody,
       confirmLabel: t.security.remove,
       typeToConfirm: last ? t.ownerSafety.factorLastWord : undefined,
+      focusTitleWhenCancelClipped: true,
       successMessage: t.ownerSafety.factorRemoved,
       run: async () => {
         const { error: e } = await supabase.auth.mfa.unenroll({ factorId: factor.id });
@@ -216,6 +239,13 @@ export function SecurityBoard() {
 
   const hasVerified = (factors ?? []).some((f) => f.status === "verified");
   const stepUp = needsStepUp(aal, hasVerified);
+  const verificationMessages: Record<ChallengeFailure, string> = {
+    wrong_code: t.security.verifyFailed,
+    expired: t.mfa.expired,
+    rate_limited: t.mfa.rateLimited,
+    no_factor: t.mfa.noFactor,
+    failed: t.mfa.failed,
+  };
 
   return (
     <div className="rhythm">
@@ -235,14 +265,8 @@ export function SecurityBoard() {
         {stepUp && <p className="g5-note">{t.security.stepUpNote}</p>}
       </section>
 
-      {error && (
-        <p role="alert" className="g5-note g5-fail-text">
-          {error}
-        </p>
-      )}
-
       {/* The job: add an authenticator. One lit desk. */}
-      <section className="panel ns-desk" aria-labelledby="sec-enroll">
+      <section className="panel ns-desk g5-security" aria-labelledby="sec-enroll">
         <div className="flex flex-col gap-5">
           <h2 id="sec-enroll" className="g5-h">
             {t.security.enrollTitle}
@@ -267,13 +291,18 @@ export function SecurityBoard() {
                   className="ns-field min-w-0"
                 />
               </label>
-              <button type="submit" disabled={busy} aria-busy={busy} className="btn-primary disabled:opacity-55">
+              <button ref={startButton} type="submit" disabled={busy} aria-busy={busy} className="btn-primary disabled:opacity-55">
                 {t.security.startEnroll}
               </button>
+              {error && (
+                <p role="alert" className="g5-note g5-fail-text basis-full">
+                  {error}
+                </p>
+              )}
             </form>
           ) : (
             <div className="flex flex-col gap-5">
-              <p className="g5-sub" style={{ marginTop: 0 }}>
+              <p ref={setupInstructions} tabIndex={-1} className="g5-sub scroll-mt-28" style={{ marginTop: 0 }}>
                 {t.security.scanHint}
               </p>
               <div className="flex flex-wrap items-start gap-6">
@@ -304,12 +333,19 @@ export function SecurityBoard() {
                 <label className="g5-field" data-fixed>
                   <span className="g5-k">{t.security.codeLabel}</span>
                   <input
+                    ref={codeField}
                     type="text"
                     inputMode="numeric"
                     autoComplete="one-time-code"
                     enterKeyHint="go"
                     value={code}
-                    onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                    readOnly={busy}
+                    onChange={(e) => {
+                      setCode(e.target.value.replace(/\D/g, "").slice(0, 6));
+                      setVerifyFailure(null);
+                    }}
+                    aria-invalid={verifyFailure === "wrong_code" || undefined}
+                    aria-describedby={verifyFailure ? "sec-enroll-error" : undefined}
                     placeholder={t.security.codePh}
                     className="ns-field tnum"
                   />
@@ -317,14 +353,25 @@ export function SecurityBoard() {
                 <button
                   type="submit"
                   disabled={busy || code.trim().length < 6}
-                  aria-busy={busy}
+                  aria-busy={pendingAction === "verify"}
                   className="btn-primary disabled:opacity-55"
                 >
-                  {busy ? t.security.verifying : t.security.verify}
+                  {pendingAction === "verify" ? t.security.verifying : t.security.verify}
                 </button>
-                <button type="button" onClick={cancelEnroll} disabled={busy} className="btn-quiet disabled:opacity-55">
+                <button
+                  type="button"
+                  onClick={cancelEnroll}
+                  disabled={busy}
+                  aria-busy={pendingAction === "cancel"}
+                  className="btn-quiet disabled:opacity-55"
+                >
                   {t.ownerSafety.cancelEnroll}
                 </button>
+                {verifyFailure && (
+                  <p id="sec-enroll-error" role="alert" className="g5-note g5-fail-text basis-full max-sm:-order-1">
+                    {verificationMessages[verifyFailure]}
+                  </p>
+                )}
               </form>
             </div>
           )}
@@ -361,8 +408,8 @@ export function SecurityBoard() {
         ) : (
           <ul className="g5-rows">
             {factors.map((f) => (
-              <li key={f.id} className="g5-row" style={{ gridTemplateColumns: "minmax(0, 1fr) auto auto" }}>
-                <div className="min-w-0">
+              <li key={f.id} className="g5-row grid-cols-[minmax(0,1fr)_auto_auto] max-sm:grid-cols-[minmax(0,1fr)_auto]">
+                <div className="min-w-0 max-sm:col-span-full">
                   <p className="g5-row-title">{f.friendlyName || t.security.factorsTitle}</p>
                   <p className="g5-row-meta">TOTP</p>
                 </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { Menu, MoreHorizontal, PanelLeftClose, PanelLeftOpen, SquarePen, X } from "lucide-react";
 // The frame's dark tokens (the ones a nested .btn-quiet reads) are declared with the shell's, in one block.
 import "./chat-shell.css";
@@ -108,7 +108,8 @@ function writeCollapsed(key: string, v: boolean) {
 }
 
 const focusables = (root: HTMLElement) =>
-  Array.from(root.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'));
+  Array.from(root.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), [href], [tabindex]'))
+    .filter((element) => element.tabIndex >= 0);
 
 export function ChatHistoryFrame({
   labels: l,
@@ -158,9 +159,14 @@ export function ChatHistoryFrame({
   const [open, setOpen] = useState(false);
   const aside = useRef<HTMLElement>(null);
   const lead = useRef<HTMLButtonElement>(null);
+  const newChat = useRef<HTMLButtonElement>(null);
+  const actionTriggers = useRef(new Map<string, HTMLButtonElement>());
+  const focusLastItem = useRef(false);
+  const returnToRow = useRef<string | null>(null);
   const seq = useRef(0);
 
   const drawerOnly = variant === "drawer";
+  const hasMenu = Boolean(source.rename || source.remove);
   // A drawer has nothing to collapse: a remembered "collapsed" from a wider page must not hide it.
   useEffect(() => setCollapsed(!drawerOnly && readCollapsed(storageKey)), [storageKey, drawerOnly]);
 
@@ -198,6 +204,7 @@ export function ChatHistoryFrame({
   }
 
   const closeDrawer = useCallback(() => {
+    setMenu(null);
     setOpen(false);
     lead.current?.focus();
   }, []);
@@ -208,6 +215,8 @@ export function ChatHistoryFrame({
     const root = aside.current;
     if (root) focusables(root)[0]?.focus();
     const onKey = (e: KeyboardEvent) => {
+      // A row action can consume Escape before the drawer's document listener runs.
+      if (hasMenu && e.defaultPrevented) return;
       if (e.key === "Escape") {
         e.preventDefault();
         closeDrawer();
@@ -228,23 +237,55 @@ export function ChatHistoryFrame({
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [open, closeDrawer]);
+  }, [open, closeDrawer, hasMenu]);
 
   useEffect(() => {
     if (!menu) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMenu(null);
-    };
-    const onDown = (e: MouseEvent) => {
+    const actions = aside.current?.querySelectorAll<HTMLButtonElement>("[data-history-menu] [role=menuitem]");
+    if (actions?.length) actions[focusLastItem.current ? actions.length - 1 : 0]?.focus();
+    const onDown = (e: PointerEvent) => {
       if (!(e.target as HTMLElement | null)?.closest?.("[data-history-menu]")) setMenu(null);
     };
-    document.addEventListener("keydown", onKey);
-    document.addEventListener("mousedown", onDown);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("mousedown", onDown);
-    };
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
   }, [menu]);
+
+  useLayoutEffect(() => {
+    const id = returnToRow.current;
+    if (id === null) return;
+    returnToRow.current = null;
+    (actionTriggers.current.get(id) ?? newChat.current)?.focus();
+  }, [editing, items]);
+
+  function onActionsKey(event: ReactKeyboardEvent<HTMLDivElement>, id: string) {
+    const { key } = event;
+    if (menu !== id) {
+      if (key === "ArrowDown" || key === "ArrowUp") {
+        event.preventDefault();
+        focusLastItem.current = key === "ArrowUp";
+        setConfirm(null);
+        setMenu(id);
+      }
+      return;
+    }
+    if (key === "Escape" || key === "Tab") {
+      if (key === "Escape") event.stopPropagation();
+      if (key === "Escape" || event.shiftKey) event.preventDefault();
+      actionTriggers.current.get(id)?.focus({ preventScroll: true });
+      setMenu(null);
+      return;
+    }
+    const actions = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("[role=menuitem]"));
+    const index = actions.indexOf(document.activeElement as HTMLButtonElement);
+    if (key === "Home" || key === "End") {
+      event.preventDefault();
+      actions[key === "Home" ? 0 : actions.length - 1]?.focus();
+    } else if (key === "ArrowDown" || key === "ArrowUp") {
+      event.preventDefault();
+      const next = key === "ArrowDown" ? (index + 1) % actions.length : (index <= 0 ? actions.length - 1 : index - 1);
+      actions[next]?.focus();
+    }
+  }
 
   function toggleCollapsed() {
     setCollapsed((c) => {
@@ -271,7 +312,7 @@ export function ChatHistoryFrame({
     if (!editing) return;
     const title = editing.value.replace(/\s+/g, " ").trim().slice(0, TITLE_MAX);
     const before = items.find((i) => i.id === editing.id);
-    setEditing(null);
+    finishRename(editing.id);
     if (!source.rename || !before || !title || title === before.title) return;
     setNotice(null);
     setItems((prev) => prev.map((i) => (i.id === before.id ? { ...i, title } : i)));
@@ -288,6 +329,16 @@ export function ChatHistoryFrame({
     setNotice(r.message);
   }
 
+  function finishRename(id: string) {
+    returnToRow.current = id;
+    setEditing(null);
+  }
+
+  function cancelDelete(id: string) {
+    setConfirm(null);
+    actionTriggers.current.get(id)?.focus();
+  }
+
   async function confirmDelete() {
     const id = confirm;
     setConfirm(null);
@@ -296,6 +347,7 @@ export function ChatHistoryFrame({
     const row = items[index];
     if (!row || !source.remove) return;
     setNotice(null);
+    returnToRow.current = items[index + 1]?.id ?? items[index - 1]?.id ?? id;
     setItems((prev) => prev.filter((i) => i.id !== id));
     const r = await source.remove(id);
     if (r.ok || r.gone) {
@@ -325,8 +377,6 @@ export function ChatHistoryFrame({
     </button>
   );
 
-  const confirming = confirm ? items.find((i) => i.id === confirm) : null;
-  const hasMenu = Boolean(source.rename || source.remove);
   const el: ChatHistoryEditLabels = { ...NO_EDIT, ...l };
 
   return (
@@ -341,6 +391,7 @@ export function ChatHistoryFrame({
       >
         <div className="chat-history-top">
           <button
+            ref={newChat}
             type="button"
             className="chat-history-new"
             disabled={busy}
@@ -387,7 +438,7 @@ export function ChatHistoryFrame({
             {items.map((i) => {
               const title = i.title || l.untitled;
               return (
-                <li key={i.id} className="chat-history-row" data-active={i.id === activeId || undefined}>
+                <li key={i.id} className="chat-history-row" data-active={i.id === activeId || undefined} data-actions={hasMenu || undefined}>
                   {editing?.id === i.id ? (
                     <form
                       className="chat-history-edit"
@@ -406,14 +457,14 @@ export function ChatHistoryFrame({
                           if (e.key === "Escape") {
                             e.preventDefault();
                             e.stopPropagation();
-                            setEditing(null);
+                            finishRename(i.id);
                           }
                         }}
                       />
                       <button type="submit" className="btn-quiet">
                         {el.save}
                       </button>
-                      <button type="button" className="btn-quiet" onClick={() => setEditing(null)}>
+                      <button type="button" className="btn-quiet" onClick={() => finishRename(i.id)}>
                         {el.cancel}
                       </button>
                     </form>
@@ -437,49 +488,87 @@ export function ChatHistoryFrame({
                         </time>
                       </button>
                       {hasMenu && (
-                      <div className="chat-history-menu" data-history-menu>
-                        <button
-                          type="button"
-                          className="chat-act"
-                          aria-label={el.options.replace("{title}", title)}
-                          aria-haspopup="menu"
-                          aria-expanded={menu === i.id}
-                          onClick={() => setMenu((m) => (m === i.id ? null : i.id))}
+                        <div
+                          className="chat-history-menu"
+                          data-history-menu
+                          onKeyDown={(event) => onActionsKey(event, i.id)}
+                          onBlur={(event) => {
+                            if (menu === i.id && event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setMenu(null);
+                          }}
                         >
-                          <MoreHorizontal aria-hidden size={16} />
-                        </button>
-                        {menu === i.id && (
-                          <div role="menu" className="chat-history-pop">
-                            {source.rename && (
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={() => {
-                                  setMenu(null);
-                                  setEditing({ id: i.id, value: i.title });
-                                }}
-                              >
-                                {el.rename}
-                              </button>
-                            )}
-                            {source.remove && (
-                              <button
-                                type="button"
-                                role="menuitem"
-                                data-tone="danger"
-                                onClick={() => {
-                                  setMenu(null);
-                                  setConfirm(i.id);
-                                }}
-                              >
-                                {el.delete}
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </div>
+                          <button
+                            ref={(node) => {
+                              if (node) actionTriggers.current.set(i.id, node);
+                              else actionTriggers.current.delete(i.id);
+                            }}
+                            type="button"
+                            className="chat-act"
+                            aria-label={el.options.replace("{title}", title)}
+                            aria-haspopup="menu"
+                            aria-expanded={menu === i.id}
+                            onClick={() => {
+                              focusLastItem.current = false;
+                              setConfirm(null);
+                              setMenu((m) => (m === i.id ? null : i.id));
+                            }}
+                          >
+                            <MoreHorizontal aria-hidden size={16} />
+                          </button>
+                          {menu === i.id && (
+                            <div role="menu" aria-label={el.options.replace("{title}", title)} className="chat-history-pop">
+                              {source.rename && (
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  tabIndex={-1}
+                                  onClick={() => {
+                                    setMenu(null);
+                                    setEditing({ id: i.id, value: i.title });
+                                  }}
+                                >
+                                  {el.rename}
+                                </button>
+                              )}
+                              {source.remove && (
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  tabIndex={-1}
+                                  data-tone="danger"
+                                  onClick={() => {
+                                    setMenu(null);
+                                    setConfirm(i.id);
+                                  }}
+                                >
+                                  {el.delete}
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
                       )}
                     </>
+                  )}
+                  {confirm === i.id && (
+                    <div
+                      className="chat-history-confirm"
+                      role="group"
+                      aria-labelledby="chat-history-confirm-t"
+                      aria-describedby="chat-history-confirm-b"
+                      onKeyDown={(event) => {
+                        if (event.key !== "Escape") return;
+                        event.preventDefault();
+                        event.stopPropagation();
+                        cancelDelete(i.id);
+                      }}
+                    >
+                      <p id="chat-history-confirm-t" className="chat-history-confirm-title">{el.confirmDelete}</p>
+                      <p id="chat-history-confirm-b">{el.confirmDeleteBody.replace("{title}", title)}</p>
+                      <div className="chat-history-confirm-acts">
+                        <button type="button" className="btn-quiet" autoFocus onClick={() => cancelDelete(i.id)}>{el.cancel}</button>
+                        <button type="button" className="btn-quiet" data-tone="danger" onClick={() => void confirmDelete()}>{el.delete}</button>
+                      </div>
+                    </div>
                   )}
                 </li>
               );
@@ -490,22 +579,6 @@ export function ChatHistoryFrame({
           <button type="button" className="btn-quiet chat-history-more" disabled={more} onClick={() => void loadMore()}>
             {more ? l.loading : l.more}
           </button>
-        )}
-        {confirming && (
-          <div className="chat-history-confirm" role="alertdialog" aria-labelledby="chat-history-confirm-t" aria-describedby="chat-history-confirm-b">
-            <p id="chat-history-confirm-t" className="chat-history-confirm-title">
-              {el.confirmDelete}
-            </p>
-            <p id="chat-history-confirm-b">{el.confirmDeleteBody.replace("{title}", confirming.title || l.untitled)}</p>
-            <div className="chat-history-confirm-acts">
-              <button type="button" className="btn-quiet" autoFocus onClick={() => setConfirm(null)}>
-                {el.cancel}
-              </button>
-              <button type="button" className="btn-quiet" data-tone="danger" onClick={() => void confirmDelete()}>
-                {el.delete}
-              </button>
-            </div>
-          </div>
         )}
       </aside>
       <div className="chat-frame-main">

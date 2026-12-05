@@ -37,6 +37,7 @@ import { SideNav } from "@/components/SideNav";
 import { Header } from "@/components/Header";
 import { SectionShell } from "@/components/SectionShell";
 import { SectionTabs } from "@/components/navigation/SectionTabs";
+import { CreditBalanceChip } from "@/components/credits/CreditBalanceChip";
 import { CreditMenu } from "@/components/shell/CreditMenu";
 import { ShellProvider } from "@/components/shell/ShellContext";
 import {
@@ -179,7 +180,7 @@ describe("prefillFromQuery from a sidebar link", () => {
     expect(prefillFromQuery("edit", undefined)).toMatchObject({ capability: "edit", sourceId: null });
     expect(prefillFromQuery("i2v", "../etc")).toBeNull();
     expect(prefillFromQuery("i2v", [PIC])).toBeNull();
-    expect(prefillFromQuery("sfx", undefined)).toBeNull();
+    expect(prefillFromQuery("captions", undefined)).toBeNull();
     expect(prefillFromQuery("<script>", undefined)).toBeNull();
   });
 });
@@ -356,14 +357,37 @@ describe("credit pill and menu", () => {
     expect(creditPillAmount({ balance: 0, reserved: 0, available: 0 })).toBe(0);
   });
 
+  it.each([
+    ["en", "500 after holds · 0 on hold"],
+    ["ru", "500 за вычетом резерва · 0 в резерве"],
+    ["uz", "Band kreditlar ayirilganda 500 qoladi · 0 band"],
+  ] as const)("describes the payable workspace ledger in both operator chip labels in %s", (locale, title) => {
+    // All 500 credits can be unreserved packs with spending turned off.
+    render(withI18n(<CreditBalanceChip account={{ balance: 500, reserved: 0, available: 500 }} />, locale));
+    const label = `${dictionaries[locale].credits.headerLabel}: ${title}`;
+    const chip = screen.getByRole("link", { name: label });
+    expect(chip.title).toBe(title);
+    expect(chip.textContent).toBe("500");
+    expect(chip.getAttribute("href")).toBe("/chronos/credits");
+  });
+
   it("is hidden in the customer top bar when the layout has no balance", () => {
     render(withI18n(<Header operator={false} credits={null} email="me@example.com" />));
     expect(screen.queryByRole("button", { name: /credits menu/i })).toBeNull();
   });
 
+  it("names Usage in the top bar while it belongs to the Credits section", () => {
+    pathname = "/chronos/usage";
+    const { container } = render(withI18n(<Header operator={false} />));
+    const current = [...container.querySelectorAll("[data-customer-topbar] [aria-current=page]")];
+    expect(current.length).toBeGreaterThan(0);
+    expect(current.every(label => label.textContent === en.nav.usage)).toBe(true);
+    expect(sidebarCurrent("/usage")).toBe("credits");
+  });
+
   it("shows the formatted balance and opens a labelled popover with the balance and plan", () => {
     render(withI18n(<CreditMenu account={ACCOUNT} plan={PLAN} />));
-    const pill = screen.getByRole("button", { name: /1,240 credits available/ });
+    const pill = screen.getByRole("button", { name: /Balance after holds is 1,240 credits/ });
     expect(pill.textContent).toContain("1,240");
     expect(pill.getAttribute("aria-haspopup")).toBe("dialog");
     fireEvent.click(pill);
@@ -375,14 +399,27 @@ describe("credit pill and menu", () => {
     expect(dialog.textContent).toContain("60");
   });
 
+  it.each(["en", "ru", "uz"] as const)("labels unreserved pack credits and links to the usable amount in %s", (locale) => {
+    // With 500 in top-up packs, holdings zero and packs switched off, the account has 500 and a new run can use zero.
+    const t = dictionaries[locale].shell;
+    render(withI18n(<CreditMenu account={{ balance: 500, reserved: 0, available: 500 }} />, locale));
+    const unit = creditUnit(500, locale, t.creditUnit);
+    const open = t.creditsOpen.replace("{n}", "500").replace("{unit}", unit);
+    fireEvent.click(screen.getByRole("button", { name: open }));
+    const menu = within(screen.getByRole("dialog"));
+    expect(menu.getByText(`${unit} ${t.afterHolds}`)).toBeTruthy();
+    expect(menu.getByRole("meter").getAttribute("aria-valuetext")).toBe(`500 ${unit} ${t.afterHolds}`);
+    expect(menu.getByRole("link", { name: t.viewSpendableCredits }).getAttribute("href")?.split("#")[0]).toBe("/chronos/credits");
+  });
+
   it("offers only links to the Credits page — no payment form, no card, no checkout", () => {
     render(withI18n(<CreditMenu account={ACCOUNT} plan={PLAN} />));
     fireEvent.click(screen.getByRole("button", { name: /credits menu/i }));
     const dialog = screen.getByRole("dialog");
     expect(dialog.querySelectorAll("button, form, input, iframe, select, textarea")).toHaveLength(0);
     const hrefs = Array.from(dialog.querySelectorAll("a")).map((a) => a.getAttribute("href"));
-    expect(hrefs).toEqual(["/chronos/credits", "/chronos/usage"]);
-    expect(within(dialog).getByRole("link", { name: en.shell.addCredits })).toBeTruthy();
+    expect(hrefs).toEqual(["/chronos/credits#credits-page-title", "/chronos/usage#usage-page-title"]);
+    expect(within(dialog).getByRole("link", { name: en.shell.viewSpendableCredits })).toBeTruthy();
     expect(within(dialog).getByRole("link", { name: en.shell.usage })).toBeTruthy();
     // Nothing that could open a checkout is even imported.
     const src = readFileSync(path.join(process.cwd(), "components/shell/CreditMenu.tsx"), "utf8");
@@ -400,6 +437,32 @@ describe("credit pill and menu", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(pill);
+  });
+
+  it("releases keyboard handling when a refresh removes the balance", () => {
+    const { rerender } = render(withI18n(<CreditMenu account={ACCOUNT} plan={PLAN} />));
+    const pill = screen.getByRole("button", { name: /credits menu/i });
+    pill.focus();
+    fireEvent.click(pill);
+    expect(screen.getByRole("dialog").contains(document.activeElement)).toBe(true);
+
+    rerender(withI18n(<CreditMenu account={null} plan={PLAN} />));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(fireEvent.keyDown(document, { key: "Tab" })).toBe(true);
+    expect(fireEvent.keyDown(document, { key: "Escape" })).toBe(true);
+
+    rerender(withI18n(<CreditMenu account={ACCOUNT} plan={PLAN} />));
+    expect(screen.getByRole("button", { name: /credits menu/i }).getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("shows the stale balance explanation inside the open menu", () => {
+    render(withI18n(<CreditMenu account={ACCOUNT} plan={PLAN} stale />));
+    fireEvent.click(screen.getByRole("button", { name: /credits menu/i }));
+    const dialog = screen.getByRole("dialog", { name: en.shell.creditsMenu });
+    const notice = within(dialog).getByText(en.shell.creditsStale);
+    expect(dialog.getAttribute("aria-describedby")).toBe(notice.id);
+    expect(within(dialog).getByRole("meter").getAttribute("aria-valuetext")).toContain("1,240");
   });
 
   it("names the unit in the reader's language, plural forms included", () => {
@@ -439,7 +502,7 @@ describe("customer page frame", () => {
     expect(push).not.toHaveBeenCalled();
   });
 
-  it("keeps the operator's panel and its ✕", () => {
+  it("keeps the existing Studio tool panel and its close control", () => {
     pathname = "/chronos/videos";
     render(
       withI18n(
@@ -451,9 +514,10 @@ describe("customer page frame", () => {
       ),
     );
     expect(screen.getByRole("button", { name: en.ops.shortcutsClose })).toBeTruthy();
+    expect(document.querySelector(".operator-workspace")).toBeNull();
   });
 
-  it("an operator's Escape in the Studio closes the Studio's own things, never the page (Pixel H5); elsewhere it still ejects", () => {
+  it("keeps Escape scoped to existing Studio behavior", () => {
     for (const where of ["/chronos/studio"]) {
       pathname = where;
       push.mockClear();
@@ -500,7 +564,7 @@ describe("shell copy", () => {
       for (const s of strings) expect(s.trim().length, loc).toBeGreaterThan(0);
       expect(strings.join(" ")).not.toMatch(/paddle|stripe|openai|google|eleven|runway|kling|fal\b|replicate/i);
     }
-    expect(dictionaries.ru.shell.addCredits).not.toBe(en.shell.addCredits);
+    expect(dictionaries.ru.shell.viewSpendableCredits).not.toBe(en.shell.viewSpendableCredits);
     expect(dictionaries.uz.shell.gWork).not.toBe(en.shell.gWork);
   });
 });

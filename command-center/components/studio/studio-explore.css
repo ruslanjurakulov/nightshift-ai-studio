@@ -65,8 +65,11 @@
   border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.5); background: rgba(8, 8, 8, 0.8); color: #fff; font-size: 14px; font-weight: 600;
   white-space: nowrap; cursor: pointer;
 }
-.sx .nx-clip-pause[aria-pressed="true"] { border-color: #ffa940; color: #ffa940; }
-.sx .nx-clip-pause:focus-visible { outline: 3px solid #ffa940; outline-offset: 2px; }
+/* Paused is a person's choice: the selection's dark value (mono white), literally: the plate is black in both themes, where the
+   light theme's --ds-select (#000) would vanish. A full white edge where the resting one is white at 50%, and the words stay white. */
+.sx .nx-clip-pause[aria-pressed="true"] { border-color: #ffffff; color: #ffffff; background: rgba(255, 255, 255, 0.12); }
+/* The app's focus ring, like every other key's: the amber one here was 1.78:1 on the light page around the plate. */
+.sx .nx-clip-pause:focus-visible { outline: 3px solid var(--ds-focus); outline-offset: 2px; }
 .sx .nx-clip-pause:not(:focus-visible) {
   position: absolute; width: 1px; height: 1px; min-width: 0; min-height: 0; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); border: 0;
 }
