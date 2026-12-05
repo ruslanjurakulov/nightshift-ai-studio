@@ -43,7 +43,7 @@ Status: **ok** = already true, now pinned; **done** = built in this change;
 | 11 | Meta title and description | Per page, per language: unique title (70 characters or fewer), description of 40 to 160 characters | launch test, every public page x every language | ok |
 | 12 | sitemap.xml | Lists every public indexable page exactly once, on the site's own origin; nothing private. A public page that is deliberately not indexed (today `/r/<token>`, the private review link, and `/unsubscribe`, the page an e-mail's unsubscribe link opens) is not listed here but on `NOINDEX_PUBLIC` in the launch test | launch test (also reads the `app/` tree: a new public page that is neither listed nor on `NOINDEX_PUBLIC` fails) | ok. `lastmod` is omitted (no build date reaches the server; we do not invent one) |
 | 13 | robots.txt | Allow `/`, disallow `/api/` and every `NOINDEX_PUBLIC` page (today `/r/` and `/unsubscribe`), name the sitemap. For each such page the test also requires noindex in its metadata and an `X-Robots-Tag` header, and its absence from the sitemap and llms.txt; a new public-but-unindexed page must be added to that list consciously | launch test (exact), `crawler.test.ts` | ok |
-| 14 | Canonical URLs | Every public page's canonical is itself. **hreflang is deliberately off** | launch test | ok (see "hreflang") |
+| 14 | Canonical URLs | Every public page's canonical is its own language's URL, with en/ru/uz/x-default hreflang | launch test | ok (see "hreflang") |
 | 15 | Image alt text | No `<img>` without `alt` in a public page | launch test, on the rendered HTML of every page and language, and on the source | ok (live: 0 of 13 home images without alt) |
 | 16 | FAQ | The home page answers questions and says so to search engines (FAQPage JSON-LD, same text) | launch test | ok |
 | 17 | Custom 404 | The site's own page in the public frame, `noindex`, a way home | launch test, `public-404.test.ts` | ok |
@@ -155,15 +155,13 @@ always public.
 
 ## hreflang (item 14)
 
-**Off, and correctly so.** The language is the visitor's `chronos_locale` cookie,
-else the browser's `Accept-Language`, on the *same URL* (`lib/i18n/server.ts`
-`getLocale`); no URL carries a language. hreflang would be three links to one
-address. A launch test fails if a page declares `alternates.languages`. The day
-the site serves a language per URL (`/ru/…`), the change is: give `shareMetadata`
-(`lib/landing.ts`) the per-language URLs from the `LOCALES` list, emit
-`alternates.languages` plus `x-default` from it, make the sitemap list the
-variants from the same list, and flip the launch test. Search engines that read
-`Accept-Language` will only ever index the version they were served.
+**On since S7** (`docs/studio/S7_LOCALE_URLS.md`). Every indexed public page has a
+URL per language: English unprefixed, Russian and Uzbek under `/ru` and `/uz`
+(`lib/i18n/locale-path.ts`, served by a middleware rewrite, `lib/locale-routing.ts`).
+`shareMetadata` (`lib/landing.ts`) names the page's own language URL as canonical
+and `og:url`, and declares `alternates.languages` for en, ru, uz and `x-default`
+(the English URL); the sitemap lists every variant with the same set. The sign-in
+flow keeps one cookie-driven URL and declares no hreflang. The launch test pins both.
 
 ## llms.txt (item 20)
 
