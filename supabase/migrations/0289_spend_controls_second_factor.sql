@@ -58,6 +58,33 @@ begin
       raise exception '0289: % is not owned by postgres as SECURITY DEFINER with search_path public, pg_temp', pair[1];
     end if;
   end loop;
+  -- BR-1289-09 (a): PostgREST picks an overload by its parameter names, so a second function with one of these six names
+  -- would be a door without the gate. Only the six exact signatures may exist.
+  select string_agg(p.oid::regprocedure::text, ', ' order by p.oid) into h
+    from pg_proc p
+   where p.pronamespace = 'public'::regnamespace
+     and p.proname in ('ai_chat_set_limits', 'ai_chat_set_model', 'ai_chat_set_pilot', 'ai_chat_set_plan_cap',
+                       'set_inbox_quota_ceiling', 'set_inbox_org_share')
+     and replace(p.oid::regprocedure::text, ' ', '') <> all (array['ai_chat_set_limits(integer,integer,integer,integer)', 'ai_chat_set_model(text)', 'ai_chat_set_pilot(uuid,boolean)', 'ai_chat_set_plan_cap(text,integer)', 'set_inbox_quota_ceiling(integer)', 'set_inbox_org_share(integer)']);
+  if h is not null then
+    raise exception '0289: another overload of a gated name exists, outside the gate: %', h;
+  end if;
+  -- BR-1289-09 (b): the gate and the first refusals the six trust. Whoever owns them could replace them with select true
+  -- after this file; they must be postgres's SECURITY DEFINER bodies, with the setting and body md5 the live project has.
+  foreach pair slice 1 in array array[
+    ['public.admin_aal_ok()', '34899de88b814e1a8310f61f40bb1b66', 'search_path=public, pg_temp'],
+    ['public.is_platform_admin()', 'c9909d30bf2e069ed8c56a03aa1a537d', 'search_path=public'],
+    ['public.owner_analytics_is_owner()', 'f15d88e6a0c0c54cd2f34bffa23966af', 'search_path=public, pg_temp']
+  ] loop
+    if not exists (select 1 from pg_proc p
+                    where p.oid = to_regprocedure(pair[1])
+                      and md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) = pair[2]
+                      and pg_get_userbyid(p.proowner) = 'postgres'
+                      and p.prosecdef
+                      and p.proconfig = array[pair[3]]) then
+      raise exception '0289: % is not postgres''s SECURITY DEFINER body (md5 %, %): read the live function first', pair[1], pair[2], pair[3];
+    end if;
+  end loop;
 end $$;
 
 -- 1. ai_chat_set_limits: 0199's body, with the second-factor check right after the existing refusal.
@@ -241,6 +268,33 @@ begin
        or has_function_privilege('service_role', fn, 'EXECUTE')
        or exists (select 1 from pg_proc p, aclexplode(p.proacl) a where p.oid = fn and a.grantee = 0) then
       raise exception '0289 end state: % has the wrong grants (authenticated only)', pair[1];
+    end if;
+  end loop;
+  -- BR-1289-09 (a): PostgREST picks an overload by its parameter names, so a second function with one of these six names
+  -- would be a door without the gate. Only the six exact signatures may exist.
+  select string_agg(p.oid::regprocedure::text, ', ' order by p.oid) into got
+    from pg_proc p
+   where p.pronamespace = 'public'::regnamespace
+     and p.proname in ('ai_chat_set_limits', 'ai_chat_set_model', 'ai_chat_set_pilot', 'ai_chat_set_plan_cap',
+                       'set_inbox_quota_ceiling', 'set_inbox_org_share')
+     and replace(p.oid::regprocedure::text, ' ', '') <> all (array['ai_chat_set_limits(integer,integer,integer,integer)', 'ai_chat_set_model(text)', 'ai_chat_set_pilot(uuid,boolean)', 'ai_chat_set_plan_cap(text,integer)', 'set_inbox_quota_ceiling(integer)', 'set_inbox_org_share(integer)']);
+  if got is not null then
+    raise exception '0289 end state: another overload of a gated name exists, outside the gate: %', got;
+  end if;
+  -- BR-1289-09 (b): the gate and the first refusals the six trust. Whoever owns them could replace them with select true
+  -- after this file; they must be postgres's SECURITY DEFINER bodies, with the setting and body md5 the live project has.
+  foreach pair slice 1 in array array[
+    ['public.admin_aal_ok()', '34899de88b814e1a8310f61f40bb1b66', 'search_path=public, pg_temp'],
+    ['public.is_platform_admin()', 'c9909d30bf2e069ed8c56a03aa1a537d', 'search_path=public'],
+    ['public.owner_analytics_is_owner()', 'f15d88e6a0c0c54cd2f34bffa23966af', 'search_path=public, pg_temp']
+  ] loop
+    if not exists (select 1 from pg_proc p
+                    where p.oid = to_regprocedure(pair[1])
+                      and md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) = pair[2]
+                      and pg_get_userbyid(p.proowner) = 'postgres'
+                      and p.prosecdef
+                      and p.proconfig = array[pair[3]]) then
+      raise exception '0289 end state: % is not postgres''s SECURITY DEFINER body (md5 %, %): read the live function first', pair[1], pair[2], pair[3];
     end if;
   end loop;
 end $$;

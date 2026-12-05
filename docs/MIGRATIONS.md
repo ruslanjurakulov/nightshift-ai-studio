@@ -3980,6 +3980,9 @@ quota ceiling and one workspace's share of it (0081's `set_inbox_quota_ceiling`,
   before anything changes; the lab runs the file that way with a drifted body, an invoker function, a changed search_path and
   a changed owner, and finds nothing changed. What follows is `create or replace`, `revoke` / `grant` as the source files set
   them, and the end-state check, none of which can fail once the guard passed. No BEGIN/COMMIT, no backslash. Idempotent.
+- **Names and helpers (BR-1289-09).** Block 0, the end state and the rollback's guard also refuse any other overload of
+  the six names (PostgREST picks an overload by parameter names), and pin `admin_aal_ok()`, `is_platform_admin()` and
+  `owner_analytics_is_owner()`: owner `postgres`, SECURITY DEFINER, proconfig and body md5 as read live on 2026-12-05.
 - **The app.** Nothing in the Command Center, the worker or the MCP server calls these six today, so no screen changes.
 - **Undo.** [`docs/sql/rollback_0289_spend_controls_second_factor.sql`](sql/rollback_0289_spend_controls_second_factor.sql)
   (owner-applied, one DO block): checks every body first, takes 0289's marked lines back out of each body read with

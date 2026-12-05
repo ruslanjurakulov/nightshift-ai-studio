@@ -14,9 +14,9 @@ A row is never deleted. It moves to `fixed` or `wontfix` with a reason.
 |---|---|---|---|
 | critical | 0 | 0 | 0 |
 | high | 7 | 16 | 0 |
-| medium | 15 | 35 | 1 |
+| medium | 15 | 36 | 1 |
 | low | 36 | 100 | 3 |
-| info | 46 | 24 | 18 |
+| info | 47 | 24 | 18 |
 
 ## Findings
 
@@ -323,6 +323,8 @@ A row is never deleted. It moves to `fixed` or `wontfix` with a reason.
 | BR-1289-08 | high | Channel credentials (0115) | `store_operator_channel_token` writes the operator channel's sealed YouTube token at aal1: it checks only `auth.uid()` and `is_platform_admin()`, no second factor | open | Sentinel on #1285 / Lens on #1289: a password-only owner session replaces the operator's upload credential. | 0115 predates 0107's gate. | 0292 (PR to come) | lands with 0292 |
 | BR-1289-03 | high | YouTube OAuth routes | The OAuth callback and the add-channel pick flow write the operator's GitHub token secret with only `requireRole("admin")`, no recent second factor | open | Breach on #1289 (static). | The routes never call `requireRecentMfa`. | 0292 (PR to come) | as above |
 | BR-1289-06 | medium | YouTube OAuth routes | `/api/oauth/youtube/start` checks the second factor only after Google consent (CLAUDE.md rule 6) | open | Lens on #1289. | No early `admin_aal_ok()` check on an operator channel. | 0292 (PR to come) | lands with 0292 |
+| BR-1289-09 | medium | Spend controls (0289 guard) | 0289's block 0 pinned only the six exact signatures: (a) a second overload with one of the six names and no gate survived a statement-by-statement apply, and PostgREST reaches it by its parameter names; (b) `admin_aal_ok()` (and the first-refusal helpers `is_platform_admin()`, `owner_analytics_is_owner()`) were checked only for existence, so a role that owned one could replace it with `select true` after the apply | fixed | Breach (0289 round 2): `ai_chat_set_model(model text, note text default null)` planted before the apply, then an aal1 owner changes the model through it; `alter function admin_aal_ok() owner to <role>`, apply, the role replaces the body. | The guard looked at signatures, not names, and trusted the helpers by existence. | #1289 (0289): block 0, the end state and the rollback's guard refuse any other overload of the six names by name, and pin `admin_aal_ok()`, `is_platform_admin()` and `owner_analytics_is_owner()` (owner postgres, SECURITY DEFINER, proconfig, body md5 as read live 2026-12-05) | `tests/security/test_sec_breach_spend_controls_guard_0289.py::test_br_1289_09a_a_planted_ungated_overload_is_refused_or_gone_after_0289`, `::test_br_1289_09b_a_foreign_owned_admin_aal_ok_is_refused_by_the_guard` |
+| BR-1289-10 | info | Migration guards (repo-wide md5 convention) | The body md5 used by every guard folds white space, so it cannot tell a `--` comment line from code joined onto it (`-- x` + newline + `code` folds like `-- x code`): two bodies that differ in what runs can share a guard md5 | open | Breach (0289 round 2), by construction. | The fold is the repo-wide convention (0230's) for comparing live bodies to files. | — (no change here; a convention change is a separate decision) | — |
 
 ## Static review: checked and clean (2026-10-01)
 
