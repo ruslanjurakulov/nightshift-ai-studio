@@ -42,10 +42,10 @@ export default async function LogsPage() {
 
   return (
     <div className="rhythm ns-open g4 stagger-enter">
-      <PageHeader icon="logs" title={t.logs.title} subtitle={fmt(t.logs.subtitle, { n: LIMIT })} />
+      <PageHeader icon="logs" title={t.logs.title} titleFocusId="logs-heading" subtitle={fmt(t.logs.subtitle, { n: LIMIT })} />
       {failed ? (
         <Panel title={t.logs.eventLog}>
-          <ErrorState />
+          <ErrorState retryFocusId="logs-heading" />
         </Panel>
       ) : rows.length === 0 ? (
         <Panel title={t.logs.eventLog}>

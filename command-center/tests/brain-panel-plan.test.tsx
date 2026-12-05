@@ -321,6 +321,32 @@ describe("Nightshift AI panel: the plan's lease (0211), followed across tabs and
     expect(replace).toHaveBeenCalledWith("/chronos/studio?ai=new", { scroll: false });
     window.history.replaceState(null, "", "/");
   });
+
+  it.each(["bootstrap", "history"])("starts a new chat after the old conversation's %s read fails", async (failedRead) => {
+    const reset = vi.fn();
+    window.history.replaceState(null, "", `/chronos/studio?brain=${S1}`);
+    window.addEventListener("nightshift:brain-reset", reset);
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const history = url.startsWith("/api/brain/history");
+      if ((history ? "history" : "bootstrap") === failedRead) {
+        return Response.json({ error: "unavailable" }, { status: 503 });
+      }
+      return Response.json({ plan: { used: 0, limit: 30 }, model: "available", canEdit: true, canRun: true });
+    }));
+    try {
+      render(<I18nProvider locale="en"><NightshiftAiPanel channelId="c1" channelSlug="chronos" initialSession={S1} /></I18nProvider>);
+      await screen.findByRole("button", { name: en.retry });
+      const newChat = screen.getAllByRole<HTMLButtonElement>("button", { name: en.shell.newChat })
+        .find((button) => button.closest(".chat-head"));
+      expect(newChat?.disabled).toBe(false);
+      fireEvent.click(newChat!);
+      expect(reset).toHaveBeenCalledTimes(1);
+      expect(replace).toHaveBeenCalledWith("/chronos/studio?ai=new", { scroll: false });
+    } finally {
+      window.removeEventListener("nightshift:brain-reset", reset);
+      window.history.replaceState(null, "", "/");
+    }
+  });
 });
 
 describe("Nightshift AI panel: fix round 2 (Lens and Pixel)", () => {

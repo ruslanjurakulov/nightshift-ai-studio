@@ -118,6 +118,35 @@ describe("Allow and Deny keep their places and their size", () => {
 });
 
 describe("a refused Allow names its remedy", () => {
+  it("uses the monthly limit label as the field name and the hint as its description", () => {
+    setup();
+    const field = screen.getByRole("textbox", { name: "Monthly limit" });
+    expect(field.getAttribute("aria-describedby")).toBe("oauth-limit-hint oauth-limit-echo");
+  });
+
+  it("keeps the decision focused during a refusal and ignores activation while waiting", async () => {
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => { finish = resolve; });
+    const fetchMock = vi.fn(() => pending);
+    vi.stubGlobal("fetch", fetchMock);
+    render(<ConsentForm secret="nso_rq_x" app="Some App" locale="en" defaultLimit={500} maxLimit={20000} text={text} />);
+    const allow = screen.getByRole("button", { name: "Allow" });
+    const deny = screen.getByRole("button", { name: "Deny" });
+    allow.focus();
+    fireEvent.click(allow);
+    expect(document.activeElement).toBe(allow);
+    expect(allow.getAttribute("aria-disabled")).toBe("true");
+    expect(deny.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(allow);
+    fireEvent.click(deny);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    finish(new Response(JSON.stringify({ error: "expired" }), { status: 409, headers: { "content-type": "application/json" } }));
+    expect(await screen.findByRole("alert")).toHaveProperty("textContent", "Expired");
+    expect(document.activeElement).toBe(allow);
+    expect(allow.getAttribute("aria-disabled")).toBe("false");
+  });
+
   it.each([
     ["too_many_connections", "Too many live"],
     ["too_many_connections_today", "Too many today"],

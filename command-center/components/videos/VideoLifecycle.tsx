@@ -5,13 +5,14 @@ import { useI18n } from "@/lib/i18n/context";
 import type { Dictionary } from "@/lib/i18n";
 import type { SystemEventRow } from "@/lib/types";
 
-type State = "COMPLETED" | "RUNNING" | "FAILED" | "WAITING";
+type State = "COMPLETED" | "RUNNING" | "FAILED" | "WAITING" | "UNKNOWN";
 
 const COLOR: Record<State, string> = {
   COMPLETED: "var(--color-ok)",
   RUNNING: "var(--color-primary)",
   FAILED: "var(--color-fail)",
   WAITING: "var(--color-idle)",
+  UNKNOWN: "var(--color-muted)",
 };
 
 /** The real per-video lifecycle: each stage's state is read off this video's
@@ -22,17 +23,18 @@ export function VideoLifecycle({
   hasMetrics,
   hasLearning,
 }: {
-  events: SystemEventRow[];
-  hasMetrics: boolean;
-  hasLearning: boolean;
+  events: SystemEventRow[] | null;
+  hasMetrics: boolean | null;
+  hasLearning: boolean | null;
 }) {
   const { t } = useI18n();
 
-  const has = (ev: string) => events.find((e) => e.event === ev) ?? null;
-  const anyStart = (base: string) => events.find((e) => e.event === `${base}.started`) ?? null;
-  const anyFail = (base: string) => events.find((e) => e.event === `${base}.failed`) ?? null;
+  const has = (ev: string) => events?.find((e) => e.event === ev) ?? null;
+  const anyStart = (base: string) => events?.find((e) => e.event === `${base}.started`) ?? null;
+  const anyFail = (base: string) => events?.find((e) => e.event === `${base}.failed`) ?? null;
 
   function pipelineStage(bases: string[], completedEvents: string[]): { state: State; ts: string | null } {
+    if (events === null) return { state: "UNKNOWN", ts: null };
     for (const ce of completedEvents) {
       const hit = has(ce);
       if (hit) return { state: "COMPLETED", ts: hit.ts };
@@ -48,7 +50,10 @@ export function VideoLifecycle({
     return { state: "WAITING", ts: null };
   }
 
-  const boolStage = (ok: boolean): { state: State; ts: string | null } => ({ state: ok ? "COMPLETED" : "WAITING", ts: null });
+  const boolStage = (ok: boolean | null): { state: State; ts: string | null } => ({
+    state: ok === null ? "UNKNOWN" : ok ? "COMPLETED" : "WAITING",
+    ts: null,
+  });
 
   const stages: { labelKey: keyof Dictionary["pipeline"] | null; opsKey?: keyof Dictionary["ops"]; detailKey?: keyof Dictionary["videoDetail"]; s: { state: State; ts: string | null } }[] = [
     { labelKey: "sTopic", s: pipelineStage(["topic"], ["topic.selected", "topic.completed"]) },
@@ -66,7 +71,8 @@ export function VideoLifecycle({
     <ol className="flex flex-col p-4">
       {stages.map((st, i) => {
         const color = COLOR[st.s.state];
-        const filled = st.s.state !== "WAITING";
+        const unknown = st.s.state === "UNKNOWN";
+        const filled = st.s.state !== "WAITING" && !unknown;
         const label = st.labelKey ? t.pipeline[st.labelKey] : st.detailKey ? t.videoDetail[st.detailKey] : st.opsKey ? t.ops[st.opsKey] : "";
         const last = i === stages.length - 1;
         return (
@@ -83,7 +89,7 @@ export function VideoLifecycle({
                 {String(label)}
               </span>
               <span className="text-xs" style={{ color }}>
-                {st.s.ts ? timeOfDay(st.s.ts) : ""}
+                {unknown ? t.common.unknown : st.s.ts ? timeOfDay(st.s.ts) : ""}
               </span>
             </div>
           </li>
