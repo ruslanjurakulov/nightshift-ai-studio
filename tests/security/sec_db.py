@@ -419,7 +419,7 @@ ON_0156 = (*ON_0156, "0265_preview_price_by_image_size.sql")
 #: body: after 0239 and everything main put back after it, last.
 ON_0156 = (*ON_0156, "0264_film_scene_dialogue.sql")
 #: 0272 (parameter parity, S9) inserts one marked hunk into 0265's creative_price (main's chain; 0228's alone is its other base) and
-#: two into 0264's film_price, and refuses any other body: a sequence that leaves 0265 or 0264 out leaves 0272 out too, and puts it back last.
+#: three into 0264's film_price, and refuses any other body: a sequence that leaves 0265 or 0264 out leaves 0272 out too, and puts it back last.
 MIGRATION_0272 = MIGRATIONS / "0272_param_parity.sql"
 ROLLBACK_0272 = REPO / "docs" / "sql" / "rollback_0272_param_parity.sql"
 ON_0156 = (*ON_0156, MIGRATION_0272.name)
@@ -999,7 +999,7 @@ def has_0228(conn_or_session) -> bool:
     return _md5_of(conn, "public.creative_price(uuid, text, text, jsonb)") in (CREATIVE_PRICE_0228, CREATIVE_PRICE_0272)
 
 
-#: md5 of 0272's creative_price on 0265's (main's chain) and on 0228's alone (_A), and of its film_price on 0239's, white space folded
+#: md5 of 0272's creative_price on 0265's (main's chain) and on 0228's alone (_A), and of its film_price on 0264's, white space folded
 #: (the lab's reading). 0272's own guard reads 0248's fold, which strips comments first (docs/MIGRATIONS.md, 0272).
 CREATIVE_PRICE_0272 = "3557bf00a17b7a52d5bd31da611ef9e9"
 CREATIVE_PRICE_0272_A = "f0b420f7590cae02033b032b044fc26a"
