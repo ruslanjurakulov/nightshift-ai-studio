@@ -213,14 +213,15 @@ describe("every paid call ends, on every error path", () => {
     expect(accepted().map((f) => f.p_outcome)).toEqual(["vendor_error"]);
   });
 
-  it("'ok' throws: ended vendor_error with unknown tokens (rule 5), never left pending, charged", async () => {
+  // 0275 (L-M4): a catch path keeps the tokens the vendor reported, so the ended call is charged by what was measured, not unknown.
+  it("'ok' throws: ended vendor_error with the vendor's reported tokens (0275), never left pending, charged", async () => {
     size.throwOn = ["ok"];
     const res = await turn();
     expect(res.status).toBe(503);
     expect((await res.json()).quota.used).toBe(3);
     const ends = accepted();
     expect(ends).toHaveLength(1);
-    expect(ends[0]).toMatchObject({ p_outcome: "vendor_error", p_tokens_in: null, p_tokens_out: null });
+    expect(ends[0]).toMatchObject({ p_outcome: "vendor_error", p_tokens_in: 10, p_tokens_out: 20 });
   });
 
   it("the stored sheets' re-read throws before 'ok': the paid call is still ended vendor_error, 'ok' never sent", async () => {
