@@ -4,8 +4,8 @@
 -- BEFORE YOU RUN IT. A paddle-webhook deployed with PADDLE_WEBHOOK_ENV=sandbox records every event through
 --   record_payment_event_env, which this drops: its deliveries then fail (500) and Paddle retries them until 0291 is back. In production
 --   the webhook falls back to record_payment_event by itself. Sandbox payments already recorded count as money again once this runs.
--- WHAT COMES BACK, byte for byte (md5 of prosrc with white space folded): referral_payment_paid (0165), owner_analytics_sales_all and
---   owner_analytics_money (0182), operator_margin_report (0063), operator_customer_totals and operator_customer_accounts (0138), each
+-- WHAT COMES BACK, byte for byte (md5 of prosrc with white space folded): referral_payment_paid (0165), owner_analytics_sales_all
+--   (0182), owner_analytics_money (0286's body, second-factor gate kept), operator_margin_report (0063), operator_customer_totals and operator_customer_accounts (0138), each
 --   with the owner and grants it has (create or replace keeps them).
 -- WHAT IT DOES: 0. REFUSES (changes nothing) if a body is neither 0291's nor the one 0291 replaced. 1. Puts those bodies back.
 --   2. Drops record_payment_event_env. 3. Asserts it. payment_events.environment and its check STAY: dropping them would throw away
@@ -22,7 +22,7 @@ begin
   for r in select * from (values
       ('public.referral_payment_paid(text)', '0165', '0a53c4290c5046ccc3a6accdd46d9e9c', 'b5e0d6815396908b1809f04edd9571b1'),
       ('public.owner_analytics_sales_all()', '0182', '498de95c82c0eb5f5a2ab67f2ea4e1e4', 'ed3a1b219615aa26cc2308df0d8f2a16'),
-      ('public.owner_analytics_money(timestamptz, timestamptz)', '0182', 'bdfaa4744c8ac591314a48f4f343b52f', 'b960dffbc69d9e4f93951304f7934d91'),
+      ('public.owner_analytics_money(timestamptz, timestamptz)', '0286', 'fb746360b009cb268d1c21c6f1cafd81', 'a2b89a61073f9b1d3aa59993148c50b8'),
       ('public.operator_margin_report(date, date)', '0063', 'db5d0b3ad08cda48610230ce3ef74880', '5eaa26b672a04a41da88ffa8359fbb8a'),
       ('public.operator_customer_totals()', '0138', '938bff459e8a932a7ffc9d078f0d6137', '5e47b220305ffc65f3b1f600d8cca3ff'),
       ('public.operator_customer_accounts(text, text, integer, integer)', '0138', 'ed07a54a29c3110fcf03531c79c47984', '3b4d958b2ad74160b9cd8ed476ff7ab7')
@@ -121,7 +121,7 @@ AS $function$
     ) nonce on true
 $function$;
 
--- public.owner_analytics_money(timestamptz, timestamptz): 0182's body.
+-- public.owner_analytics_money(timestamptz, timestamptz): 0286's body.
 CREATE OR REPLACE FUNCTION public.owner_analytics_money(p_from timestamp with time zone, p_to timestamp with time zone)
  RETURNS TABLE(event text, at timestamp with time zone, provider text, payment_ref text, org_ref uuid, kind text, item text, charge text, currency text, amount_minor bigint, fee_minor bigint, period_start timestamp with time zone, period_end timestamp with time zone, subscription_ref bigint, internal boolean)
  LANGUAGE plpgsql
@@ -133,6 +133,12 @@ begin
   -- First, before any read or any look at the arguments.
   if not public.owner_analytics_is_owner() then
     raise exception 'not available' using errcode = '42501';
+  end if;
+  -- 0286: the platform's own second-factor gate (0107), as 0182's export record and internal flag already ask it. With
+  -- admin_aal2_required on, a password-only (aal1) or stale owner session reads no payment and no person. NS401, so the app
+  -- says "enter your code", not "forbidden". With the gate off admin_aal_ok() is true for everyone and nothing changes.
+  if not public.admin_aal_ok() then
+    raise exception 'mfa_required' using errcode = 'NS401';
   end if;
   if p_from is null or p_to is null or p_to <= p_from then
     raise exception 'a window needs a start before its end' using errcode = '22023';
@@ -548,7 +554,7 @@ begin
   for r in select * from (values
       ('public.referral_payment_paid(text)', '0a53c4290c5046ccc3a6accdd46d9e9c'),
       ('public.owner_analytics_sales_all()', '498de95c82c0eb5f5a2ab67f2ea4e1e4'),
-      ('public.owner_analytics_money(timestamptz, timestamptz)', 'bdfaa4744c8ac591314a48f4f343b52f'),
+      ('public.owner_analytics_money(timestamptz, timestamptz)', 'fb746360b009cb268d1c21c6f1cafd81'),
       ('public.operator_margin_report(date, date)', 'db5d0b3ad08cda48610230ce3ef74880'),
       ('public.operator_customer_totals()', '938bff459e8a932a7ffc9d078f0d6137'),
       ('public.operator_customer_accounts(text, text, integer, integer)', 'ed07a54a29c3110fcf03531c79c47984')

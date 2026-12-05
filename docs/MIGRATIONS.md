@@ -3884,7 +3884,8 @@ owner analytics, 0063's margin report and 0138's customer totals.
   only) records an event by `record_payment_event`'s rules, then sets the environment once. The webhook uses it whenever
   `PADDLE_WEBHOOK_ENV` is set. In production it falls back to `record_payment_event` while 0291 is not applied. In sandbox it does
   not fall back: the delivery fails and Paddle retries. Six readers skip `environment = 'sandbox'`, each on its live body with only
-  that predicate added: `referral_payment_paid` (0165), `owner_analytics_sales_all` and `owner_analytics_money` (0182),
+  that predicate added: `referral_payment_paid` (0165), `owner_analytics_sales_all` (0182), `owner_analytics_money` (on 0286's body, so its
+  second-factor gate stays; 0291 refuses to apply before 0286),
   `operator_margin_report` (0063), `operator_customer_totals` and `operator_customer_accounts` (0138). `referral_settle_locked`,
   `referral_settle_all` and `owner_analytics_people` read payments only through those, so they are not replaced.
 - **What does not.** No existing row, figure or referral changes on apply (every existing row reads NULL). `record_payment_event`,
@@ -3894,5 +3895,5 @@ owner analytics, 0063's margin report and 0138's customer totals.
   its owner out of friend invites (`docs/PADDLE_SETUP.md`).
 - **Undo.** `docs/sql/rollback_0291_payment_events_sandbox.sql` puts the six earlier bodies back byte for byte and drops
   `record_payment_event_env`. The column stays. The lab's `take_off_0291` / `put_back_0291` (`tests/security/sec_db.py`) take 0291
-  off around a replay or rollback of 0165 or 0138.
+  off around a replay or rollback of 0165, 0138 or 0286.
 - Lab: `tests/security/test_sec_breach_787_sandbox.py` (the referral attack, its production control, and the revenue readers).

@@ -1181,8 +1181,8 @@ def has_0291(conn_or_session) -> bool:
 
 
 def take_off_0291(conn_or_session) -> None:
-    """0291 (Paddle sandbox payments are not money) replaces referral_payment_paid (0165), owner_analytics_sales_all and
-    owner_analytics_money (0182), operator_margin_report (0063) and operator_customer_totals / _accounts (0138), and each of
+    """0291 (Paddle sandbox payments are not money) replaces referral_payment_paid (0165), owner_analytics_sales_all (0182),
+    owner_analytics_money (0286's body), operator_margin_report (0063) and operator_customer_totals / _accounts (0138), and each of
     those files' replay and rollback pins its own body. A test that replays or rolls back one of them takes 0291 off first
     with its own rollback (payment_events.environment stays) and puts it back with put_back_0291. take_off_0167 /
     put_back_0167, which every 0165 replay already calls, do it too."""

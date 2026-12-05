@@ -28,7 +28,7 @@ BS = chr(92)
 BODIES = {
     "referral_payment_paid": ("0a53c4290c5046ccc3a6accdd46d9e9c", "b5e0d6815396908b1809f04edd9571b1"),
     "owner_analytics_sales_all": ("498de95c82c0eb5f5a2ab67f2ea4e1e4", "ed3a1b219615aa26cc2308df0d8f2a16"),
-    "owner_analytics_money": ("bdfaa4744c8ac591314a48f4f343b52f", "b960dffbc69d9e4f93951304f7934d91"),
+    "owner_analytics_money": ("fb746360b009cb268d1c21c6f1cafd81", "a2b89a61073f9b1d3aa59993148c50b8"),  # base: 0286's body
     "operator_margin_report": ("db5d0b3ad08cda48610230ce3ef74880", "5eaa26b672a04a41da88ffa8359fbb8a"),
     "operator_customer_totals": ("938bff459e8a932a7ffc9d078f0d6137", "5e47b220305ffc65f3b1f600d8cca3ff"),
     "operator_customer_accounts": ("ed07a54a29c3110fcf03531c79c47984", "3b4d958b2ad74160b9cd8ed476ff7ab7"),

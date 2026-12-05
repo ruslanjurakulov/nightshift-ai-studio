@@ -25,14 +25,16 @@
 --      record_payment_event's own rules, then sets the environment once. The webhook calls it whenever PADDLE_WEBHOOK_ENV is set; in
 --      production it falls back to record_payment_event while this file is not applied, so a live payment never waits for it.
 --   3. Six readers skip environment = 'sandbox', each on its live body with only that predicate added: referral_payment_paid (0165),
---      owner_analytics_sales_all and owner_analytics_money (0182), operator_margin_report (0063), operator_customer_totals and
+--      owner_analytics_sales_all (0182), owner_analytics_money (0286's body: 0182's with the second-factor gate), operator_margin_report
+--      (0063), operator_customer_totals and
 --      operator_customer_accounts (0138). referral_settle_locked, referral_settle_all and owner_analytics_people need no change: they
 --      read payments only through referral_payment_paid and owner_analytics_sales_all. friend_invite_pay_locked (the sign-up
 --      milestone) reads no payment. dodo_purchase_history is a customer's own Dodo receipts, not money counted by the platform.
 --   Not changed: record_payment_event itself, any grant, any credit already booked (a sandbox grant to a listed test workspace stays;
 --   that workspace was listed to be credited).
--- NUMBER. 0291, assigned. Needs 0021, 0063, 0138, 0165 and 0182, and refuses to apply on a replaced body that is neither the one it was
---   written against nor its own.
+-- NUMBER. 0291, assigned. Needs 0021, 0063, 0138, 0165, 0182 and 0286 (owner_analytics_money must already carry 0286's second-factor
+--   gate: on 0182's body this file refuses, so it can never put half of 0286 in place), and refuses to apply on a replaced body that
+--   is neither the one it was written against nor its own.
 -- APPLY AS ONE TRANSACTION (SQL editor, apply_migration, or psql --single-transaction -v ON_ERROR_STOP=1); the file has no BEGIN or
 --   COMMIT of its own. Idempotent: a replay finds this file's bodies and writes them again. Rollback:
 --   docs/sql/rollback_0291_payment_events_sandbox.sql.
@@ -55,7 +57,7 @@ begin
   for r in select * from (values
       ('public.referral_payment_paid(text)', '0165', '0a53c4290c5046ccc3a6accdd46d9e9c', 'b5e0d6815396908b1809f04edd9571b1'),
       ('public.owner_analytics_sales_all()', '0182', '498de95c82c0eb5f5a2ab67f2ea4e1e4', 'ed3a1b219615aa26cc2308df0d8f2a16'),
-      ('public.owner_analytics_money(timestamptz, timestamptz)', '0182', 'bdfaa4744c8ac591314a48f4f343b52f', 'b960dffbc69d9e4f93951304f7934d91'),
+      ('public.owner_analytics_money(timestamptz, timestamptz)', '0286', 'fb746360b009cb268d1c21c6f1cafd81', 'a2b89a61073f9b1d3aa59993148c50b8'),
       ('public.operator_margin_report(date, date)', '0063', 'db5d0b3ad08cda48610230ce3ef74880', '5eaa26b672a04a41da88ffa8359fbb8a'),
       ('public.operator_customer_totals()', '0138', '938bff459e8a932a7ffc9d078f0d6137', '5e47b220305ffc65f3b1f600d8cca3ff'),
       ('public.operator_customer_accounts(text, text, integer, integer)', '0138', 'ed07a54a29c3110fcf03531c79c47984', '3b4d958b2ad74160b9cd8ed476ff7ab7')
@@ -66,7 +68,7 @@ begin
     end if;
     select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) into h from pg_proc p where p.oid = to_regprocedure(r.sig);
     if h <> all (array[r.base, r.mine]) then
-      raise exception '0291 found a % that is neither %''s body nor 0291''s (md5 %): read the live body first', r.sig, r.src, h;
+      raise exception '0291 found a % that is neither %''s body nor 0291''s (md5 %): read the live body first (an earlier body means % is not applied yet)', r.sig, r.src, h, r.src;
     end if;
   end loop;
 end $$;
@@ -211,7 +213,7 @@ AS $function$
     ) nonce on true
 $function$;
 
--- public.owner_analytics_money(timestamptz, timestamptz): 0182's body (md5 bdfaa4744c8ac591314a48f4f343b52f) + the sandbox predicate.
+-- public.owner_analytics_money(timestamptz, timestamptz): 0286's body (md5 fb746360b009cb268d1c21c6f1cafd81) + the sandbox predicate.
 CREATE OR REPLACE FUNCTION public.owner_analytics_money(p_from timestamp with time zone, p_to timestamp with time zone)
  RETURNS TABLE(event text, at timestamp with time zone, provider text, payment_ref text, org_ref uuid, kind text, item text, charge text, currency text, amount_minor bigint, fee_minor bigint, period_start timestamp with time zone, period_end timestamp with time zone, subscription_ref bigint, internal boolean)
  LANGUAGE plpgsql
@@ -223,6 +225,12 @@ begin
   -- First, before any read or any look at the arguments.
   if not public.owner_analytics_is_owner() then
     raise exception 'not available' using errcode = '42501';
+  end if;
+  -- 0286: the platform's own second-factor gate (0107), as 0182's export record and internal flag already ask it. With
+  -- admin_aal2_required on, a password-only (aal1) or stale owner session reads no payment and no person. NS401, so the app
+  -- says "enter your code", not "forbidden". With the gate off admin_aal_ok() is true for everyone and nothing changes.
+  if not public.admin_aal_ok() then
+    raise exception 'mfa_required' using errcode = 'NS401';
   end if;
   if p_from is null or p_to is null or p_to <= p_from then
     raise exception 'a window needs a start before its end' using errcode = '22023';
@@ -646,7 +654,7 @@ begin
   for r in select * from (values
       ('public.referral_payment_paid(text)', 'b5e0d6815396908b1809f04edd9571b1'),
       ('public.owner_analytics_sales_all()', 'ed3a1b219615aa26cc2308df0d8f2a16'),
-      ('public.owner_analytics_money(timestamptz, timestamptz)', 'b960dffbc69d9e4f93951304f7934d91'),
+      ('public.owner_analytics_money(timestamptz, timestamptz)', 'a2b89a61073f9b1d3aa59993148c50b8'),
       ('public.operator_margin_report(date, date)', '5eaa26b672a04a41da88ffa8359fbb8a'),
       ('public.operator_customer_totals()', '5e47b220305ffc65f3b1f600d8cca3ff'),
       ('public.operator_customer_accounts(text, text, integer, integer)', '3b4d958b2ad74160b9cd8ed476ff7ab7')
