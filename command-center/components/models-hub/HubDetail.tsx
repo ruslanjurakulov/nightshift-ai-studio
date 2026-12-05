@@ -262,7 +262,7 @@ function SwitchPanel({ sw }: { sw: Extract<HubModel["switch"], { state: "ok" }> 
 // ── b. customer price ───────────────────────────────────────────────────────
 
 function readNote(read: SectionRead, unread: string, missing: string): ReactNode | null {
-  if (read === "failed") return <Unread message={unread} />;
+  if (read === "failed" || read === "second_factor") return <Unread message={unread} />;
   if (read === "missing") return <Missing message={missing} />;
   return null;
 }
@@ -479,7 +479,7 @@ function AccountSection({ m, doc, h }: { m: HubModel; doc: HubDoc; h: H }) {
           </>
         ) : null}
       </dl>
-      {doc.reads.runway === "failed" && <Unread message={ac.runwayUnread} />}
+      {(doc.reads.runway === "failed" || doc.reads.runway === "second_factor") && <Unread message={ac.runwayUnread} />}
       {a.autoRecharge && <p className="mh-muted">{ac.autoRecharge}</p>}
       {a.quotaAt && <p data-tone="fail">{fmt(ac.quotaAt, { when: relativeTime(a.quotaAt, locale) })}</p>}
 

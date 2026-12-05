@@ -15,8 +15,8 @@ const DAY = 86_400_000;
 export async function OwnerAiKpis({ c, locale, verifyHref, nowMs = Date.now() }: { c: OwnerConsoleDictionary; locale: string; verifyHref: string; nowMs?: number }) {
   const load = await loadOwnerFacts();
   if (!load.ok) return <AiKpiUnavailable kind={load.kind} a={c.assistant} f={c.facts} verifyHref={verifyHref} />;
-  // Only after the facts loaded: that build asked the database for the second factor (admin_aal_ok) first, and 0182's money read
-  // has no second-factor check of its own — read before it, a password-only session would see today's revenue.
+  // Only after the facts loaded: that build asked the database for the second factor (admin_aal_ok) first. Since 0286 the money
+  // read asks it too (NS401), so a session the window closed on in between gets "second factor", never a revenue figure.
   const money: MoneyRead = await readMoney(tashkentDayStart(nowMs), new Date(nowMs + DAY).toISOString());
   return <AiKpiCards kpis={aiKpis(load.facts, money, nowMs)} asOf={load.facts.as_of} a={c.assistant} f={c.facts} locale={locale} />;
 }
