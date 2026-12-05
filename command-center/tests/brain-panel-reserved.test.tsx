@@ -7,7 +7,7 @@ import { filmStudioStrings } from "@/lib/i18n/film-studio";
 import { refusalText } from "@/lib/brain/film-plan-view";
 import { NightshiftAiPanel } from "@/components/brain/NightshiftAiPanel";
 
-vi.mock("@/lib/legal", () => ({ LEGAL: { contactEmail: "help@example.test" } }));
+vi.mock("@/lib/legal", () => ({ LEGAL: { contactEmail: "help@example.test" }, CONTACT_HREF: "/terms#contact-details", supportHref: () => "mailto:help@example.test" }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }), usePathname: () => "/chronos/studio" }));
 
 /**
