@@ -355,8 +355,9 @@ def test_the_lab_takes_0265_off_with_the_chain_and_puts_it_back_last(conn, sc):
     session = SimpleNamespace(conn=conn)
     with conn.transaction(force_rollback=True):
         _become(conn, None)
-        # The lab ends at 0284 (voice to video), on 0265's creative_price; take_off_0218 takes it off first too.
-        assert sec_db.has_0284(conn) and sec_db.has_0218(conn) and sec_db.has_0208(conn) and sec_db.has_0159(conn)
+        # The lab ends at 0284 (voice to video, on 0265's creative_price), or at 0265 where an earlier test peeled the segment hunks
+        # 0284 sits on and put the chain back without them; take_off_0218 takes either off first.
+        assert (sec_db.has_0284(conn) or sec_db.has_0265(conn)) and sec_db.has_0218(conn) and sec_db.has_0208(conn) and sec_db.has_0159(conn)
         sec_db.take_off_0218(conn)                                      # 0265, 0228, 0224, then 0218 come off
         assert not sec_db.has_0265(conn) and _md5_conn(conn) == sec_db.CREATIVE_PRICE_0208
         sec_db.put_back_0218(conn)
