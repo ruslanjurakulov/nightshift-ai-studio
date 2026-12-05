@@ -21,9 +21,13 @@ import { publicDictionary } from "@/lib/i18n/public";
 import { PublicI18nProvider } from "@/lib/i18n/public-context";
 import { PublicShell } from "@/components/legal/PublicShell";
 import { navHrefs, publicNav } from "@/lib/public-nav";
+import { localeHref } from "@/lib/i18n/locale-path";
+import type { Locale } from "@/lib/i18n/core";
 
 /** The bar's items in order: a plain link by its href, a panel trigger by its group. */
-const barKeys = (t: (typeof dictionaries)["en"]) => publicNav(t, { devPages: false }).map((e) => (e.kind === "link" ? e.href : e.id));
+// The hrefs at the page's language URL (menuHref → localeHref): a Russian page's header never leads to the English one.
+const barKeys = (t: (typeof dictionaries)["en"], locale: Locale) =>
+  publicNav(t, { devPages: false }).map((e) => (e.kind === "link" ? localeHref(locale, e.href) : e.id));
 
 afterEach(cleanup);
 
@@ -66,12 +70,12 @@ describe("the public header", () => {
       const header = document.querySelector("header.st-header") as HTMLElement;
 
       const nav = within(header).getByRole("navigation", { name: t.landing.nav.label });
-      const keys = barKeys(t);
+      const keys = barKeys(t, locale);
       expect([...nav.querySelectorAll(":scope > a, :scope > button")].map((el) => el.getAttribute("href") ?? el.getAttribute("data-mm"))).toEqual(keys);
 
       // Tab order: wordmark, the links, language, theme, (view switch), Sign in, Start free, and the menu button last.
       const order = bar(header).map((el) => el.getAttribute("href") ?? el.getAttribute("data-mm") ?? el.getAttribute("data-view-toggle") ?? el.getAttribute("aria-label") ?? "");
-      expect(order[0]).toBe("/");
+      expect(order[0]).toBe(localeHref(locale, "/"));
       expect(order.slice(1, 1 + keys.length)).toEqual(keys);
       expect(order.slice(-3)).toEqual(["/login", "/signup", t.site.nav.menu]);
       expect(within(header).getByRole("button", { name: t.common.language })).toBeTruthy();
@@ -91,7 +95,7 @@ describe("the public header", () => {
       expect(sheet.getAttribute("aria-modal")).toBe("true");
       expect(sheet.closest(".st-menu-root")?.hasAttribute("hidden")).toBe(true);
       // The same destinations as the bar's panels, in the same order (lib/public-nav.ts is the one source).
-      expect([...sheet.querySelectorAll("nav a")].map((a) => a.getAttribute("href"))).toEqual(navHrefs(publicNav(t, { devPages: false })));
+      expect([...sheet.querySelectorAll("nav a")].map((a) => a.getAttribute("href"))).toEqual(navHrefs(publicNav(t, { devPages: false })).map((h) => localeHref(locale, h)));
       expect(sheet.querySelector('a[href="/login"]')?.textContent).toBe(t.site.nav.signIn);
       // One key in the bar (Start free), and one pinned to the sheet's foot; Sign in is not a key.
       expect(bar(header).filter((el) => el.matches("a.st-key"))).toHaveLength(1);
