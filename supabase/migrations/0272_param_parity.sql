@@ -62,8 +62,12 @@
 -- Backslash-free: this file contains no backslash. Each hunk is text put into the body pg_get_functiondef returns (0259's and 0260's
 --   technique), so the regexes already in those bodies are never retyped; the blank class is built with chr().
 -- Rollback: docs/sql/rollback_0272_param_parity.sql (owner-applied; takes the hunks out and checks each base md5).
+-- APPLY. No manual apply: the Supabase GitHub integration applies this file when it is merged, as ONE implicit transaction together
+--   with its schema_migrations row (supabase/cli#6224). So the file opens no transaction of its own (an explicit BEGIN/COMMIT would
+--   let the change commit without its version row, or the reverse). The guard DO block runs first; every hunk after it skips itself
+--   when its marker is already in the body, so a replay, or a rerun after a stop, completes. A failed end-state check raises, and the
+--   implicit transaction undoes every hunk with it.
 
-begin;
 set local lock_timeout = '5s';
 
 do $$
@@ -298,7 +302,6 @@ begin
   end if;
 end $$;
 
-commit;
 
 -- Verify (the SQL editor, after applying; every column should read true):
 --   select

@@ -106,13 +106,19 @@ class ParamParityMigration(unittest.TestCase):
         self.assertEqual(TEXT.count("regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), "
                                     "'[[:space:]]+', ' ', 'g')"), 4)
 
-    def test_one_transaction_and_postgres_owns_both_functions(self):
-        """0259 and 0260's form: begin / commit around everything, so a failed end state undoes the hunks. BR-0243-02: a body owned
-        by another role is drift, checked before (both functions), at the end state, and by the rollback."""
-        for text in (TEXT, RB):
-            lines = [ln.strip() for ln in code(text).splitlines() if ln.strip()]
-            self.assertEqual(lines[0], "begin;")
-            self.assertEqual(lines[-1], "commit;")
+    def test_no_transaction_of_its_own_and_postgres_owns_both_functions(self):
+        """The integration applies a merged migration as ONE implicit transaction with its version row (supabase/cli#6224): an
+        explicit begin / commit in the file would split them, so the migration has none, and its guard DO block runs first. The
+        rollback is applied by hand and keeps its own begin / commit. BR-0243-02: a body owned by another role is drift, checked
+        before (both functions), at the end state, and by the rollback."""
+        mig = [ln.strip() for ln in code(TEXT).splitlines() if ln.strip()]
+        self.assertNotIn("begin;", mig)
+        self.assertNotIn("commit;", mig)
+        first_do = next(i for i, ln in enumerate(mig) if ln.startswith("do $$"))
+        self.assertTrue(all(ln.startswith("set local ") for ln in mig[:first_do]), mig[:first_do])
+        rb = [ln.strip() for ln in code(RB).splitlines() if ln.strip()]
+        self.assertEqual(rb[0], "begin;")
+        self.assertEqual(rb[-1], "commit;")
         self.assertEqual(TEXT.count("pg_get_userbyid(p.proowner)"), 4)
         self.assertEqual(TEXT.count("who is distinct from 'postgres'"), 4)
         self.assertEqual(RB.count("who is distinct from 'postgres'"), 2)

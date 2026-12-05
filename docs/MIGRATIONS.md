@@ -3956,8 +3956,11 @@ with the raw token.
 0272 (`0272_param_parity.sql`, stream S9) is **live on apply**. It writes no row, grants nothing and prices nothing differently. It
 refuses more requests at the quote, before anything is held, and it picks a Film clip length the clip model really makes.
 
-- **What it does.** It changes two functions by text, at named anchors, inside one transaction (`begin` / `commit`, as 0259 and
-  0260 do: a failed end state undoes every hunk).
+- **What it does.** It changes two functions by text, at named anchors. The file opens no transaction of its own: the Supabase
+  GitHub integration applies it on merge as ONE implicit transaction with its version row (supabase/cli#6224), so a failed end
+  state undoes every hunk and no version row is written. The guard runs first, and each hunk skips itself when already present, so
+  a rerun completes. Nobody applies it by hand; the rollback (`docs/sql/rollback_0272_param_parity.sql`) is owner-applied and keeps
+  its own `begin` / `commit`.
   - `creative_price`: one marked hunk before 0155's shape check. It reads six registry fields from the model's synced `spec`:
     - `aspect_ratios_by_capability.<cap> = []` (an explicit empty list: the clip keeps the picture's own shape) refuses any shape;
     - `limits.durations_s_by_capability` and `limits.durations_s_by_resolution` refuse a length the model does not make for that

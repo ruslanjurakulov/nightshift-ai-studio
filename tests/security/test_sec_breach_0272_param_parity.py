@@ -456,16 +456,30 @@ def test_no_length_named_is_never_held_and_then_refused(blab, model, cap, params
 
 # ── the owner and transaction guards ───────────────────────────────────────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("path", [sec_db.MIGRATION_0272, REPO / "docs" / "sql" / "rollback_0272_param_parity.sql"],
-                         ids=["migration", "rollback"])
-def test_migration_and_rollback_are_one_transaction_with_owner_guards(path):
+def _code(path):
     text = path.read_text(encoding="utf-8")
-    code = re.sub(r"--[^\n]*", "", text)
-    stmts = [s for s in re.findall(r"(?m)^(begin|commit|rollback|end);\s*$", code)]
+    return text, re.sub(r"--[^\n]*", "", text)
+
+
+def test_the_migration_opens_no_transaction_and_starts_with_its_owner_guard():
+    # The Supabase integration applies a merged migration as ONE implicit transaction with its version row (supabase/cli#6224): an
+    # explicit begin / commit would let the change commit without that row, or the reverse. The guard (owner and base md5) runs first.
+    text, code = _code(sec_db.MIGRATION_0272)
+    stmts = re.findall(r"(?m)^(begin|commit|rollback);\s*$", code)
+    assert stmts == [], stmts
+    body = [ln.strip() for ln in code.splitlines() if ln.strip() and not ln.strip().startswith("set local ")]
+    assert body[0].startswith("do $$"), body[:2]
+    assert code.count("proowner") >= 2 and code.count("not postgres") >= 2
+    assert chr(92) not in text
+
+
+def test_the_rollback_is_one_transaction_with_owner_guards():
+    text, code = _code(REPO / "docs" / "sql" / "rollback_0272_param_parity.sql")
+    stmts = re.findall(r"(?m)^(begin|commit|rollback|end);\s*$", code)
     assert stmts.count("begin") == 1 and stmts.count("commit") == 1 and "rollback" not in stmts, stmts
     assert code.strip().startswith("begin;") and code.strip().endswith("commit;")
     assert code.count("proowner") >= 2 and code.count("not postgres") >= 2
-    assert "\\" not in text
+    assert chr(92) not in text
 
 
 def test_after_0272_no_member_can_call_the_patched_functions_and_they_stay_definer(blab):
