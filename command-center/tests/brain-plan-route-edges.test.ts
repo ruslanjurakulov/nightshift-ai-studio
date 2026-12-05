@@ -31,8 +31,10 @@ const outline = (seconds: number[], o: Record<string, unknown> = {}) => ({
 });
 /** The windows the route itself plans (no clip model on sale: the film's own 30 s scenes). Counted, not written down, so a change to
  *  the packing (Lens M2) moves these pins with it rather than past them. */
+/** The longest scene `exact` writes: 30 s by default, 15 s under manyWindows()'s 5 s clip model (3 shots). */
+let sceneCap = 30;
 const windowsFor = (target: number, seconds: number[]) =>
-  planWindows(readScenario(outline(seconds), readSlots(slots(target)))!, planLimits(null))!;
+  planWindows(readScenario(outline(seconds), readSlots(slots(target)))!, planLimits(sceneCap === 30 ? null : { durations: [5], maxShots: 3 }))!;
 const storedScene = (d: number, o: Record<string, unknown> = {}) => ({ title: "x", duration_s: d, visual_prompt: "v", character_ids: ["c1"], location_id: "l1", ...o });
 
 type Part = { id: string; seconds: number };
@@ -41,7 +43,7 @@ type Answer = (parts: Part[], data: Data, call: number) => Record<string, unknow
 const ok = (text: unknown) => ({ ok: true, tokensIn: 10, tokensOut: 20, text: typeof text === "string" ? text : JSON.stringify(text) });
 /** An obedient model: each part in as few 30 s-or-shorter scenes as it can, adding up exactly; the first scene speaks. */
 const exact: Answer = (parts) => ok({ chapters: parts.map((p) => {
-  const k = Math.ceil(p.seconds / 30);
+  const k = Math.ceil(p.seconds / sceneCap);
   const lens = Array.from({ length: k }, (_, i) => Math.floor(p.seconds / k) + (i < p.seconds % k ? 1 : 0));
   return { id: p.id, scenes: lens.map((d, i) => ({ title: `${p.id}-${i}`, duration_s: d, visual_prompt: `shot of ${p.id}`, character_ids: ["c1"], location_id: "l1",
     dialogue: [] /* wordless: only speech "none" can be planned today (speechAllowed) */ })) };
@@ -178,6 +180,7 @@ beforeEach(() => {
   state.answer = exact;
   state.clipModel = null;
   state.clipSpec = null;
+  sceneCap = 30;
   state.trackLast = false;
   pricing.value = { ok: false };
   reserved = 0;
@@ -185,16 +188,27 @@ beforeEach(() => {
 });
 afterEach(() => { vi.restoreAllMocks(); });
 
-describe("a 1200 s plan", () => {
-  it("ten 120 s chapters: several windows, 40–60 scenes adding up to 1200 s, every turn finished ok, nothing started", async () => {
-    setup(1200, Array(10).fill(120));
+/**
+ * A film is at most 600 s (0269), which the default 30 s scenes plan in two or three windows. A 5 s clip model (15 s scenes at three
+ * shots) needs twice the scenes, so the multi-window behaviour (more windows than run at once, a third window) is still exercised.
+ */
+function manyWindows() {
+  state.clipModel = "minimax-h3"; // first in FILM_MODEL_PREFERENCE.clip, so a new draft plans with it
+  state.clipSpec = { output: "video", unit: "second", limits: { max_prompt_chars: 2000, max_concurrent_per_org: 2 }, durations_s: [5] };
+  sceneCap = 15;
+}
+
+describe("a 600 s plan", () => {
+  it("ten 60 s chapters: several windows, 20–60 scenes adding up to 600 s, every turn finished ok, nothing started", async () => {
+    setup(600, Array(10).fill(60));
     const res = await choose();
     expect(res.status).toBe(200);
     const d = await res.json();
     const scenes = d.brief.scenes as { id: string; duration_s: number }[];
-    expect(scenes.length).toBeGreaterThanOrEqual(40);
+    // 600 s at the film's 30 s longest scene is never fewer than 20 scenes, and never more than 60.
+    expect(scenes.length).toBeGreaterThanOrEqual(20);
     expect(scenes.length).toBeLessThanOrEqual(60);
-    expect(scenes.reduce((a, s) => a + s.duration_s, 0)).toBe(1200);
+    expect(scenes.reduce((a, s) => a + s.duration_s, 0)).toBe(600);
     const r = called("ai_chat_reserve_turn");
     expect(r.length).toBeGreaterThan(1);
     expect(new Set(r.map((x) => x.p_request_id)).size).toBe(r.length);
@@ -207,25 +221,26 @@ describe("a 1200 s plan", () => {
     expect(rpc.mock.calls.map((c) => c[0])).not.toContain("start_film");
   });
 
-  it("a 1200 s outline opening with two short chapters is planned, not refused for scenes it was never allowed", async () => {
+  it("a 600 s outline opening with two short chapters is planned, not refused for scenes it was never allowed", async () => {
     // Same root cause as brain-plan-edges' window allowance: window 1 holds ch1+ch2 (20 s) and is allowed 1 scene.
-    setup(1200, [10, 10, 1180]);
+    setup(600, [10, 10, 580]);
     const res = await choose();
     const d = await res.json();
     // Today: window 1 is answered perfectly, refused as "2 scenes; at most 1", asked again, refused again: plan_length_mismatch.
     expect({ status: res.status, error: d.error ?? null }).toEqual({ status: 200, error: null });
-    expect(d.brief).toMatchObject({ target_seconds: 1200 });
+    expect(d.brief).toMatchObject({ target_seconds: 600 });
   });
 });
 
 describe("a window that does not answer", () => {
   it("the vendor timing out on window 3 fails the plan by that window: nothing priced, later windows not reserved, every turn finished", async () => {
-    setup(1200, [300, 300, 300, 300]);
+    setup(600, [150, 150, 150, 150]);
+    manyWindows();
     state.answer = (parts, data, n) => (data.window.n === 3 ? { ok: false, error: "timeout", tokensIn: null, tokensOut: null } : exact(parts, data, n));
     const res = await choose();
     expect(res.status).toBe(502);
     const d = await res.json();
-    const w = windowsFor(1200, [300, 300, 300, 300]);
+    const w = windowsFor(600, [150, 150, 150, 150]);
     expect(w.length).toBeGreaterThanOrEqual(3);
     expect(d).toMatchObject({ error: "plan_failed", reason: "timeout", step: { window: 3, windows: w.length, chapter: w[2].parts[0].chapter_n, chapters: 4 } });
     nothingPriced();
@@ -238,8 +253,9 @@ describe("a window that does not answer", () => {
 
   it("the route's own time running out mid-plan stops before a window that could not finish, said as a timeout", async () => {
     // More windows than run at once (five chapters of 240 s, one call each), so the later ones wait for a free slot as the clock runs.
-    setup(1200, Array(5).fill(240));
-    expect(windowsFor(1200, Array(5).fill(240)).length).toBeGreaterThan(3);
+    setup(600, Array(5).fill(120));
+    manyWindows();
+    expect(windowsFor(600, Array(5).fill(120)).length).toBeGreaterThan(3);
     let t = 1_800_000_000_000;
     vi.spyOn(Date, "now").mockImplementation(() => t);
     // Each call takes 100 s; once a whole call and the work after the plan no longer fit in the route's time (PLAN_BUDGET_MS), no
@@ -269,12 +285,12 @@ describe("a window that does not answer", () => {
 
 describe("a window that answers invalid JSON", () => {
   it("fails the plan as invalid_output with the window named; it is not asked again and never becomes a shorter film", async () => {
-    setup(1200, Array(10).fill(120));
+    setup(600, Array(10).fill(60));
     state.answer = (parts, data, n) => (data.window.n === 2 ? ok('{"chapters":[{"id":"ch3","scenes":[{"title":"a",') : exact(parts, data, n));
     const res = await choose();
     expect(res.status).toBe(502);
     expect(await res.json()).toMatchObject({ error: "plan_failed", reason: "invalid_output",
-                                             step: { window: 2, chapter: windowsFor(1200, Array(10).fill(120))[1].parts[0].chapter_n } });
+                                             step: { window: 2, chapter: windowsFor(600, Array(10).fill(60))[1].parts[0].chapter_n } });
     expect(llm.mock.calls.filter((_, i) => dataOf(i).window.n === 2)).toHaveLength(1);
     expect(called("ai_chat_reserve_turn").some((r) => String(r.p_request_id).endsWith("-w2r"))).toBe(false);
     expect(called("ai_chat_finish_turn").filter((f) => f.p_outcome === "invalid_output")).toHaveLength(1);
@@ -285,7 +301,7 @@ describe("a window that answers invalid JSON", () => {
 
 describe("the one re-ask", () => {
   it("window 2 of a multi-window plan off by 5 s is asked again once with the reason and its own id; the re-ask succeeds", async () => {
-    setup(1200, Array(10).fill(120));
+    setup(600, Array(10).fill(60));
     let asked = 0;
     state.answer = (parts, data, n) => {
       if (data.window.n !== 2) return exact(parts, data, n);
@@ -296,23 +312,23 @@ describe("the one re-ask", () => {
     expect(res.status).toBe(200);
     expect(asked).toBe(2);
     const again = llm.mock.calls.map((_, i) => dataOf(i)).find((x) => x.window.n === 2 && x.previous_answer_problem);
-    const second = windowsFor(1200, Array(10).fill(120))[1].parts[0].chapter_id;
-    expect(again?.previous_answer_problem).toMatch(new RegExp(`chapter ${second}: .*must add up to exactly 120 s`));
+    const second = windowsFor(600, Array(10).fill(60))[1].parts[0].chapter_id;
+    expect(again?.previous_answer_problem).toMatch(new RegExp(`chapter ${second}: .*must add up to exactly 60 s`));
     // Its own id, derived from the plan's lease attempt (never the browser's press id).
     const r = called("ai_chat_reserve_turn");
     expect(r.filter((x) => /^pl[0-9a-f]{40}-w2r$/.test(String(x.p_request_id)))).toHaveLength(1);
     expect(r.find((x) => String(x.p_request_id).endsWith("-w2r"))).toMatchObject({ p_retry: true, p_text: "" });
     everyTurnFinished();
-    expect((await res.json()).brief.scenes.reduce((a: number, s: { duration_s: number }) => a + s.duration_s, 0)).toBe(1200);
+    expect((await res.json()).brief.scenes.reduce((a: number, s: { duration_s: number }) => a + s.duration_s, 0)).toBe(600);
   });
 
   it("a re-ask still wrong is plan_length_mismatch naming the window; no third ask, nothing priced", async () => {
-    setup(1200, Array(10).fill(120));
+    setup(600, Array(10).fill(60));
     state.answer = (parts, data, n) => (data.window.n === 2 ? shortBy(5)(parts, data, n) : exact(parts, data, n));
     const res = await choose();
     expect(res.status).toBe(502);
     expect(await res.json()).toMatchObject({ error: "plan_length_mismatch",
-                                             step: { window: 2, chapter: windowsFor(1200, Array(10).fill(120))[1].parts[0].chapter_n, chapters: 10 } });
+                                             step: { window: 2, chapter: windowsFor(600, Array(10).fill(60))[1].parts[0].chapter_n, chapters: 10 } });
     expect(llm.mock.calls.filter((_, i) => dataOf(i).window.n === 2)).toHaveLength(2);
     everyTurnFinished();
     nothingPriced();
@@ -346,12 +362,12 @@ describe("the one re-ask", () => {
 });
 
 describe("plan_over_cap at the boundary", () => {
-  // Ten 120 s chapters at 1200 s. NEEDED is the worst case, every window asked again once (Atlas: a plan never stops halfway for
+  // Ten 120 s chapters at 600 s. NEEDED is the worst case, every window asked again once (Atlas: a plan never stops halfway for
   // the cap), counted from the route's own windows so a change to the packing shows here first.
-  const WINDOWS = windowsFor(1200, Array(10).fill(120)).length;
+  const WINDOWS = windowsFor(600, Array(10).fill(60)).length;
   const NEEDED = 2 * WINDOWS;
   it("left == needed begins the plan, and an answer that adds up takes one turn per window", async () => {
-    setup(1200, Array(10).fill(120));
+    setup(600, Array(10).fill(60));
     state.quota = { used: 30 - NEEDED, limit: 30 };
     const res = await choose();
     expect(res.status).toBe(200);
@@ -359,7 +375,7 @@ describe("plan_over_cap at the boundary", () => {
   });
 
   it("left == needed - 1 is refused before any turn or vendor call, with both numbers", async () => {
-    setup(1200, Array(10).fill(120));
+    setup(600, Array(10).fill(60));
     state.quota = { used: 30 - NEEDED + 1, limit: 30 };
     const res = await choose();
     expect(res.status).toBe(429);
@@ -370,7 +386,7 @@ describe("plan_over_cap at the boundary", () => {
   });
 
   it("the lifetime trial is held to the same count: trial_left == needed - 1 is refused, == needed begins", async () => {
-    setup(1200, Array(10).fill(120));
+    setup(600, Array(10).fill(60));
     state.quota = { used: 0, limit: null, trial_left: NEEDED - 1 };
     // 0232 fix round: on the trial the refusal says scope "trial" (its remedy is a plan, not tomorrow).
     expect(await (await choose()).json()).toEqual({ error: "plan_over_cap", needed: NEEDED, about: WINDOWS, left: NEEDED - 1, scope: "trial" });
@@ -379,7 +395,7 @@ describe("plan_over_cap at the boundary", () => {
   });
 
   it("nothing left is the database's own refusal (chat_daily_cap), said as today, with no vendor call", async () => {
-    setup(1200, Array(10).fill(120));
+    setup(600, Array(10).fill(60));
     state.quota = { used: 30, limit: 30 };
     state.reserveRefusal = () => ({ code: "NS429", message: "chat_daily_cap", details: "used=30 limit=30" });
     const res = await choose();

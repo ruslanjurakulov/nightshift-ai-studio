@@ -230,8 +230,9 @@ class TheLabAndTheDocs(unittest.TestCase):
         later = [m.start() for m in re.finditer(r"^ON_0124 \+?=", LAB, re.M) if m.start() > LAB.index(last)]
         self.assertEqual([LAB[i:LAB.index("\n", i)] for i in later],
                          ['ON_0124 = (*ON_0124, "0266_geo_claim_carry.sql")',
-                          'ON_0124 = (*(f for f in ON_0124 if f != "0277_film_no_bytedance.sql"), "0277_film_no_bytedance.sql")'],
-                         "only 0266 and 0277 follow 0265 in ON_0124")
+                          'ON_0124 = (*(f for f in ON_0124 if f != "0277_film_no_bytedance.sql"), "0277_film_no_bytedance.sql")',
+                          'ON_0124 = (*ON_0124, "0269_film_output_preflight.sql")'],
+                         "only 0266, 0277 and then 0269 (on 0264's film_price) follow 0265 in ON_0124")
         self.assertLess(LAB.index('ON_0124 = (*ON_0124, "0264_film_scene_dialogue.sql")'), LAB.index(last))
         self.assertIn('ON_0139 = (*(f for f in ON_0139 if f != "0265_preview_price_by_image_size.sql"), '
                       '"0265_preview_price_by_image_size.sql")', LAB)

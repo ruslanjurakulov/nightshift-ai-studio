@@ -29,7 +29,8 @@ export function FilmTimeline({
   t: FilmStudioDictionary;
   scenes: readonly SceneDraft[];
   selected: string | null;
-  /** The project's target length and the database's ceiling, in seconds: the total is always read against both. */
+  /** The project's target length and the longest film that can be made (the database's ceiling, or the assembly's 600 s when that is
+   *  lower), in seconds: the total is always read against both. */
   target: number;
   max: number;
   onSelect: (key: string) => void;
@@ -45,6 +46,12 @@ export function FilmTimeline({
         </span>
         {total > target && total <= max && <span>{t.canvas.overTarget}</span>}
       </div>
+      {total > max && (
+        // A warning, not a block: the draft still saves while it is shortened; the quote refuses it until it fits (0269).
+        <p className="fs-bad" role="status" data-testid="fs-over-render-limit">
+          {fmt(t.timeline.overRenderLimit, { planned: clock(total), max: clock(max) })}
+        </p>
+      )}
       {scenes.length === 0 ? (
         <div className="fs-tl-empty">{t.timeline.empty}</div>
       ) : (

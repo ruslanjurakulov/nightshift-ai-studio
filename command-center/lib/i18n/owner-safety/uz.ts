@@ -10,6 +10,8 @@ export const ownerSafetyUz: OwnerSafetyDictionary = {
     "Bu xizmat barcha mijozlar uchun narxsiz boʻlib qoladi. Narx qayta qoʻyilguncha unga tayanadigan ishlarni baholab yoki boshlab boʻlmasligi mumkin.",
   priceDeleteConfirm: "Narxni oʻchirish",
   priceDeleted: "Narx oʻchirildi: {name}.",
+  priceAlreadyGone: "«{name}» narxi allaqachon oʻchirilgan, oʻchiradigan narsa yoʻq. Roʻyxat yangilanmoqda.",
+  priceDeleteUnconfirmed: "«{name}» narxi oʻchirilganini tasdiqlab boʻlmadi. Qayta urinishdan oldin sahifani yangilab tekshiring.",
   priceSetTitle: "«{name}» uchun narx qoʻyilsinmi?",
   priceChangeTitle: "«{name}» narxi oʻzgartirilsinmi?",
   priceSaveBody: "Keyingi ishdan boshlab barcha mijozlardan shu narx olinadi.",

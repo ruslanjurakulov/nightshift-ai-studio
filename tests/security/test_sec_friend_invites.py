@@ -710,6 +710,9 @@ def test_applying_the_migration_twice_keeps_links_settings_and_rewards(conn):
         sec_db.take_off_0167(conn)
         sec_db.apply_files(_dsn(conn), [sec_db.MIGRATION_0165])
         sec_db.put_back_0167(conn)
+        # 0271 gates 0092's set_friend_invite_settings and its guard accepts 0092's body: it goes back on too, or every later test
+        # in this lab database would see the ungated body (test_sec_owner_safety.py's catalog test caught exactly that).
+        sec_db.apply_files(_dsn(conn), [sec_db.MIGRATIONS / "0271_legacy_finance_mfa.sql"])
         with as_superuser(conn, commit=False) as s:
             after = s.rows("select (select count(*) from public.friend_invite_links), "
                            "(select count(*) from public.friend_invite_joins), "

@@ -3965,6 +3965,86 @@ Until now, when the creative worker could not copy a finished image, video or au
 - **Verify.** The read-only query at the end of the file: `finish_creative_job` md5 `d807fb8aaf183577fa02c0b2f6c9c22d` executable by `service_role` only, `creative_end_locked` md5 `4345b3ee2c9a01e0ae5f016783b2113a` executable by no API role, both security definer with `search_path = public, pg_temp`; the trigger `media_assets_ended_job_guard` is enabled (function md5 `c5d4b62ce763282565afec8565c550e7`).
 - **Rollback.** [rollback_0268](sql/rollback_0268_creative_delivery_settlement.sql) puts 0126's `finish_creative_job` (md5 `6af709d6345f32e8eef6e9dd64d04c44`) and 0036's `creative_end_locked` (md5 `a22314d13f14437a65b70401364a1bbc`) back byte for byte and drops the trigger and its function. Rows already soft-deleted stay deleted. Run it before rolling back or replaying 0126. Afterwards an older worker that reports success without a library copy is charged again, so run it only with this commit's worker or with the creative worker stopped.
 
+## 0271 — Database MFA for the platform-admin money and price writes
+
+- **Why.** With 0107's database gate on, the owner functions refused a password-only (`aal1`) administrator, but the older
+  writers the browser still reaches through PostgREST asked only `is_platform_admin()` (BR-S-026). Breach showed the same token,
+  gate on, minting credits and API balance, repricing the platform and the public API, repointing a model at a cheaper credit
+  unit, raising a plan's monthly credits and the invite reward. The root cause was a gate checked per object.
+- **Change.** `grant_credits` (0020), `api_adjust_balance` (0031) and `set_friend_invite_settings` (0092) keep their bodies
+  with one added check after the role check: a signed-in administrator is refused `mfa_required` (SQLSTATE 42501, the remedy
+  in HINT) unless `admin_aal_ok()`. The trusted path (service key, SQL editor) never asks for the first two; the third was
+  never callable by either. Twenty RESTRICTIVE policies for `authenticated`, `<table>_<command>_mfa`, one per write command
+  the admin policy allows (never `for all`, which would gate reads): `credit_prices` insert/update/delete, `api_prices` update,
+  `model_registry` update (availability included: putting a model on sale is a sale decision), `plans`, `plan_entitlements`,
+  `entitlement_keys`, `credit_lot_policies` insert/update/delete, `provider_billing_settings` insert/update,
+  `provider_topups` insert. The permissive admin policies still decide who; these add how fresh the second factor must be.
+  The owner functions, workers and the service key bypass row-level security and are unaffected. Reads are untouched.
+- **Not gated, named.** An administrator's spend in a credits-exempt workspace, the owner AI's caps and model
+  (`ai_chat_set_*`, 0199) and the comment inbox quota (`set_inbox_org_share`, `set_inbox_quota_ceiling`), each recorded in
+  LEDGER BR-S-026 and in the catalog test's exemptions with its reason.
+- **Dormant until the gate is on.** With `admin_aal2_required` false (the default until `enable_admin_mfa()`) nothing changes.
+  0107's lockout rules are kept: an account with no verified factor is never refused, and the break-glass
+  (`update public.owner_security_settings set admin_aal2_required = false;` in the SQL editor) is not gated.
+- **The Command Center.** A refused grant, price save or delete, invite setting, provider billing setting, top-up or model
+  availability change says "enter your authenticator code" when the gate is the reason (the routes and the price editor ask
+  `admin_aal_ok()`, since row-level security says only "not allowed", and a refused update or delete says nothing at all). The
+  grant and price sheets offer "Sign in again", which comes back to the same list. A price delete that matched no row because
+  the price was already gone says so and reloads the list; one whose row count did not come back says it could not confirm it.
+- **Applied by the Supabase integration** when the file is merged, as one implicit transaction; nobody runs it by hand, and
+  it carries no `begin`/`commit` of its own. It needs 0012, 0018, 0020, 0031, 0034, 0035, 0092 and 0107. Its guard runs first
+  and refuses, changing nothing, when a function is neither its owner file's body nor 0271's (drift guard), when an object is
+  missing, or when a permissive admin write policy is missing; everything after the guard is idempotent. It checks its own end
+  state, and its read-only Verify query reads true on every column.
+- **Rollback.** [rollback_0271](sql/rollback_0271_legacy_finance_mfa.sql) puts the three bodies back and drops the twenty
+  policies, with the same drift guard and an end-state check. Run it before `rollback_0107_owner_safety.sql`: while 0271's
+  policies use `admin_aal_ok()`, 0107's rollback fails at that drop and commits nothing.
+- **Tests.** `tests/security/test_sec_owner_safety.py` (every gated write at aal1, stale and fresh aal2 and with the gate off;
+  a non-administrator's unchanged answer; the trusted paths; the HINT; reads; replay, drift and preflight refusals, the Verify
+  block, the rollback order; the catalog test `test_every_platform_admin_only_finance_write_asks_the_second_factor`),
+  `tests/security/test_sec_finance_mfa_0271_breach.py`, `command-center/tests/owner-grant-and-prices.test.tsx`,
+  `command-center/tests/database-mfa-routes.test.ts`.
+
+## Film Studio: a film the assembly cannot render is refused at the quote (0269)
+
+- **Why.** 0166 lets a film save up to 1200 s of scenes and a master resolution of 480p, 2k or 4k, but the renderer
+  (`modules/film_timeline.py`) makes only 16:9, 9:16 or 1:1 at 720p, 768p or 1080p, and at most 600 s (`MAX_FILM_S`, the
+  longest assembly measured). Such a film was quoted, held, and its takes were sent and captured before `build_cut` refused it.
+- **film_price.** One marked hunk in 0264's body (0239's assembly line, which 0264 kept), in front of the assembly line: `film_output_format` for an unsupported
+  master format; `film_too_long` for more than 600 s of scenes on a draft (600 is priced, 601 is not); and
+  `film_too_long_to_finish` on a paused film, whose scenes cannot change once takes exist, so its remedy is to archive it (the
+  takes made stay in the library). The line is unpriced, so the quote has no total and no quote ID (never 0). `quote_film`,
+  `start_film`, `film_resume_price` and the resume start all price through `film_price`, and both starts price again before
+  `reserve_credits`, so a quote stored before 0269 cannot reserve anything. Per-clip resolution is not asked: a take's own size
+  is scaled into the master frame.
+- **save_film.** One marked hunk in 0166's body: a paused film accepts a patch whose only key is `resolution` (editors and up,
+  as any save). Without it, a paused 2k film could neither resume nor be fixed. The save bumps the version, so an older resume
+  quote is refused and the next one prices the new resolution. Nothing else of a paused film changes.
+- **Worker.** For a segment queued before 0269, `FilmOrchestrator` asks the same two questions before any new take: it sends no
+  new take, still polls a take a provider already accepted, and settles the segment with the reason. Credits held for takes never
+  sent are released; a take the provider already made is captured under the usual rules (it stays usable once the film is fixed).
+- **Dashboard.** Nothing longer than 600 s is offered: the new-project and project lengths stop at 10 minutes (a saved 15 or
+  20 minute target stays selectable as itself), the timeline reads the total against 10:00 and warns past it without blocking a
+  save, and the Brain never plans more than 600 s (`lib/filmRenderLimit.ts`, pinned to the Python by
+  `tests/test_film_output_preflight_migration.py`). The project settings show the saved output resolution (an unsupported value
+  stays visible and is marked, with what to choose instead) and offer 720p, 768p and 1080p; a paused film keeps that one field
+  open. Both start keys (the Brain's Create and the timeline's Assemble) say each refusal with the same sentence in en, ru and uz,
+  with the scenes' total for `film_too_long` and a link to the project.
+- **Not covered.** A start refused here has already counted against the hourly start limit (`film_take_rate` runs before
+  `film_price` in `start_film`); moving the check into `film_precheck` would patch two more bodies. **Owner follow-up:**
+  `film_limits().max_film_seconds` and `films_format_check` still allow 1200 s and 480p/2k/4k, for the rows that already exist;
+  narrowing them is a later, separate migration once those rows are dealt with.
+- **Requires** 0264 and 0166; its drift guard accepts only 0264's `film_price` (md5 `0a290ff6…`) or its own (`85ff1a88…`), and
+  0166's `save_film` (`f1352391…`) or its own (`ca498dd7…`). Its last block asserts both bodies, SECURITY DEFINER, the pinned
+  search_path and the grants (no API role on `film_price`; `authenticated` only on `save_film`).
+- **Applied** by the Supabase integration once merged, as one implicit transaction (the file has no BEGIN/COMMIT): the drift
+  guard runs first, and everything after it is idempotent. Nothing is applied by hand.
+- **Undo** (owner-run, never automatic). `docs/sql/rollback_0269_film_output_preflight.sql` puts 0264's film_price and 0166's save_film back byte for byte and checks the same end state;
+  run it before rolling back or replaying 0264 or 0166.
+- **Tests.** `tests/test_film_output_preflight_migration.py`, `tests/test_film_orchestrator.py` (`Stops`),
+  `tests/security/test_sec_film_output_preflight_0269.py`, `tests/security/test_sec_film_output_preflight_0269_breach.py`,
+  `command-center/tests/film-output-resolution.test.tsx`, `film-create-button.test.tsx`, `studio-timeline-ui.test.tsx`.
+
 ## 0270 — A job names the exact primary video its run made (BR-LIVE-05)
 
 `0270_render_job_primary_video.sql` needs 0003, 0016 and 0189. It refuses to apply over a `render_job_video_id` body that is

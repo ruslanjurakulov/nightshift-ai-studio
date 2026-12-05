@@ -283,9 +283,10 @@ def test_the_labs_take_off_helpers_take_0218_off_first_and_put_it_back(lab):
         with psycopg.connect(base) as c:
             sec_db.take_off_0259_params(c)
         # The historical chain ends at 0265 (S10) on 0228 (S6) on 0224 (S10) on 0218: one hunk of 0228 in each of the two shared
-        # bodies, and 0265's two in creative_price; and 0239's film_price on 0236's on 0235's on 0218's, and 0264's on 0239's.
+        # bodies, and 0265's two in creative_price; and 0239's film_price on 0236's on 0235's on 0218's, and 0264's on 0239's, with 0269's
+        # assembly hunk on top.
         after = {**AFTER, "creative_price": sec_db.CREATIVE_PRICE_0265, "creative_params_problem": sec_db.CREATIVE_PARAMS_PROBLEM_0228,
-                 "film_price": sec_db.FILM_PRICE_0264}
+                 "film_price": sec_db.FILM_PRICE_0269}
         assert _md5s(d) == after
         with psycopg.connect(base, autocommit=False) as c:
             sec_db.take_off_0171(c)
@@ -330,7 +331,8 @@ def test_on_0224s_base_the_file_keeps_0224s_line_its_rollback_puts_it_back_and_t
                                                  sec_db.MIGRATION_0236.name,
                                                  sec_db.MIGRATION_0239.name, sec_db.MIGRATION_0277.name, *sec_db.SEGMENT_MIGRATIONS,
                                                  # 0266 sits on 0264's film_take_job: left out with it.
-                                                 sec_db.MIGRATION_0265.name, sec_db.MIGRATION_0264.name, sec_db.MIGRATION_0266.name)])
+                                                 sec_db.MIGRATION_0265.name, sec_db.MIGRATION_0264.name, sec_db.MIGRATION_0266.name,
+                                                 sec_db.MIGRATION_0269.name)])
         d = Db(base)
         assert _md5s(d) == BEFORE
         d.su("create function public.credits_per_unit_now(p_unit text) returns numeric language sql stable "
@@ -411,7 +413,8 @@ def test_the_file_refuses_a_registry_synced_from_a_ref_without_0218(lab):
                                                  sec_db.MIGRATION_0236.name,
                                                  sec_db.MIGRATION_0239.name, sec_db.MIGRATION_0277.name, *sec_db.SEGMENT_MIGRATIONS,
                                                  # 0266 sits on 0264's film_take_job: left out with it.
-                                                 sec_db.MIGRATION_0265.name, sec_db.MIGRATION_0264.name, sec_db.MIGRATION_0266.name)])
+                                                 sec_db.MIGRATION_0265.name, sec_db.MIGRATION_0264.name, sec_db.MIGRATION_0266.name,
+                                                 sec_db.MIGRATION_0269.name)])
         d = Db(base)
         d.su("insert into public.model_registry (id, display_name, provider, adapter, capabilities, spec, credit_unit) values "
              "('lab-old', 'old', 'lab', 'image.lab', array['t2i'], '{\"output\": \"image\"}'::jsonb, 'model_lab_old_image')")
