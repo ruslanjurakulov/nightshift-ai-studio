@@ -47,12 +47,15 @@ ROLLBACK = sec_db.REPO / "docs" / "sql" / "rollback_0147_mcp_free_tier.sql"
 # 0231 (cancel audit) asks for 0226: off before it.
 # 0239 (a film's key frame quoted the way it is made) sits on 0236's film_price and 0235's callers, and both rollbacks refuse it: off first.
 # 0236 (clip sound refused until the cut keeps it) sits on 0235's film_price, and 0235's rollback refuses it: off first.
-# Taken off in the reverse of 0264, 0265, 0266, 0277 (0265 sits further down, with 0228).
+# Taken off in the reverse of 0264, 0265, 0266, 0277, 0272 (0265 sits further down, with 0228).
 # 0277 (no ByteDance model in Film) sits on 0235's four-argument film_check_model, and 0235's rollback refuses it: off first.
 # 0269 (Film output preflight) sits on 0264's film_price and 0264's rollback refuses it: off first of all.
 # 0266 (a start's country carried) sits on 0226's start_workflow_run, 0215's film starts and 0264's film_take_job: off next.
 # 0264 (a scene's own sound and its lines) sits on 0239's film_price and film_save_scenes, and 0239's rollback refuses it: off next.
-LATER = [(sec_db.MIGRATION_0269, sec_db.ROLLBACK_0269),
+# 0272 (parameter parity) inserts hunks into 0265's creative_price and 0269's film_price, whose rollbacks refuse those bodies: off
+# first of all, on again last.
+LATER = [(sec_db.MIGRATION_0272, sec_db.ROLLBACK_0272),
+         (sec_db.MIGRATION_0269, sec_db.ROLLBACK_0269),
          (sec_db.MIGRATION_0277, sec_db.ROLLBACK_0277),
          (sec_db.MIGRATION_0266, sec_db.ROLLBACK_0266),
          (sec_db.MIGRATION_0264, sec_db.ROLLBACK_0264),

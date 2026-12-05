@@ -14,6 +14,9 @@ from test_sec_films_money import SCENES, SETTINGS, a, db, err, no_live_segment  
 
 @pytest.fixture(scope="module", autouse=True)
 def clip_resolutions(db):
+    # 0272 (parameter parity) sits on 0269's film_price, and 0269's rollback refuses its body. These labs roll 0269 back and put it
+    # on again themselves, so 0272 is off here (its own labs: test_sec_param_parity*.py, test_sec_breach_0272_param_parity.py).
+    db.su(sec_db.ROLLBACK_0272.read_text(encoding="utf-8"))
     # The lab's generic clip model can make footage at sizes the master cannot render.
     resolutions = ["480p", "720p", "768p", "1080p", "2k", "4k"]
     spec = {

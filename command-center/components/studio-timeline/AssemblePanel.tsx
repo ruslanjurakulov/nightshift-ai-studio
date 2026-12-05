@@ -12,8 +12,8 @@ import { assembleLabel, coerceQuote, coerceStart, startOnce, type FilmQuote, typ
 import { quoteLineText, startRemedy } from "@/lib/studio/useFilmStart";
 import { supportHref } from "@/lib/legal";
 
-/** Line refusals of quote_film (0218) that name their own fix; each has a sentence in lib/i18n `creative.errors`. */
-const FIXABLE_LINE_REFUSALS = ["prompt_too_long", "negative_prompt_not_supported", "seed_not_supported"] as const;
+/** Line refusals of quote_film (0218, 0272) that name their own fix; each has a sentence in lib/i18n `creative.errors`. */
+const FIXABLE_LINE_REFUSALS = ["prompt_too_long", "negative_prompt_not_supported", "seed_not_supported", "prompt_required"] as const;
 
 type Phase =
   | { at: "idle" }

@@ -82,6 +82,9 @@ export const START_REMEDIES: Readonly<Record<string, StartRemedy>> = {
   style_needs_description: "fix_and_requote",
   source_unavailable: "fix_and_requote",
   scene_too_long_for_model: "fix_and_requote",
+  // 0272 (film_price): a spoken scene that its clip model cannot make in one shot. Only the person shortens it or picks another
+  // model; it is never split or cut to fit (rule 4).
+  dialogue_too_long_for_model: "fix_and_requote",
   // 0269: the assembly renders at most 600 s, at 720p, 768p or 1080p. A draft is shortened or switched in the project.
   film_too_long: "fix_and_requote",
   film_output_format: "fix_and_requote",
@@ -90,6 +93,9 @@ export const START_REMEDIES: Readonly<Record<string, StartRemedy>> = {
   prompt_too_long: "fix_and_requote",
   negative_prompt_not_supported: "fix_and_requote",
   seed_not_supported: "fix_and_requote",
+  // 0272 (creative_price): a scene's clip model needs words for its tool and the line has none. Only the person writes them or
+  // chooses another model; nothing is filled in for them (rule 4).
+  prompt_required: "fix_and_requote",
   voice_not_set: "fix_and_requote",
   channel_voice_not_priced: "fix_and_requote",
   no_scenes: "fix_and_requote",

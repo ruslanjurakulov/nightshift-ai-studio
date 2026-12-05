@@ -105,6 +105,14 @@ class ShapeOfferedByModelMigration(unittest.TestCase):
         # refusal is the one the live jobs died of. Pinned on the registry entries that narrow, so the two cannot drift apart.
         for e in reg.load().values():
             for cap in e.capabilities:
+                if cap in e.aspect_ratios_by_capability and not e.aspect_ratios_by_capability[cap]:
+                    # 0272: an explicit empty list is "no shape". 0272's hunk runs before this CASE and refuses every shape by name
+                    # (tests/test_param_parity_migration.py), and the worker reads it the same way.
+                    self.assertEqual(e.aspects_for(cap), (), (e.id, cap))
+                    for shape in ("16:9", "4:3", "21:9"):
+                        self.assertIn(f"{e.id} keeps the picture's own shape for {cap}; remove the shape", e.problems(
+                            CapabilityRequest(capability=cap, prompt="x", aspect_ratio=shape)), (e.id, cap, shape))
+                    continue
                 by_cap = list(e.aspect_ratios_by_capability.get(cap) or ())
                 sql_reads = by_cap if by_cap else list(e.aspect_ratios)
                 self.assertEqual(tuple(sql_reads), e.aspects_for(cap), (e.id, cap))

@@ -616,6 +616,12 @@ function wordsTheStartCanAnswer(): string[] {
   words.add("voice_language_unknown");
   // 0215 (not on main yet): a platform admin who is not a member of the workspace cannot spend its credits.
   words.add("not_a_member");
+  // 0272 inserts its creative_price and film_price refusals by text into the live bodies (no `create or replace function` for this
+  // reader to find): every word its file can answer is read from the file itself (prompt_required, dialogue_too_long_for_model, ...).
+  const parity = readFileSync(join(MIGRATIONS, "0272_param_parity.sql"), "utf8");
+  for (const m of parity.matchAll(/'reason',\s*'([a-z_]+)'/g)) if (!NOT_WORDS.has(m[1])) words.add(m[1]);
+  for (const m of parity.matchAll(/creative_refuse\('([a-z_]+)'/g)) words.add(m[1]);
+  expect(words.has("dialogue_too_long_for_model")).toBe(true);
   return [...words].sort();
 }
 

@@ -162,6 +162,9 @@ class ElevenLabsTTSAdapter(_ElevenLabs):
 
     key = "audio.elevenlabs_tts"
     capabilities = (TTS,)
+    #: problems() refuses a job without a voice of the account (VOICE_ID). The registry states it (inputs.voice_required) so the quote
+    #: refuses it first (0272), not the worker after the hold; modules/model_registry.py holds the two to each other.
+    voice_required_capabilities = (TTS,)
 
     def problems(self, request: CapabilityRequest, entry) -> List[str]:
         out = super().problems(request, entry)

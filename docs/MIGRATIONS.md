@@ -4326,3 +4326,87 @@ The SQL editor runs the pasted file as one transaction.
   `tests/security/test_sec_breach_0287_film_switch_races.py` (Breach: the switch going off while 'submitting' waits on the job
   lock, concurrent 'submitting', no settings row, members, and the real 0273 when its file is reachable).
 - **Requires** 0036, 0124, 0171 and 0198.
+
+## The quote refuses what the worker would refuse before the vendor call (0272)
+
+0272 (`0272_param_parity.sql`, stream S9) is **live on apply**. It writes no row, grants nothing and prices nothing differently. It
+refuses more requests at the quote, before anything is held, and it picks a Film clip length the clip model really makes.
+
+- **What it does.** It changes two functions by text, at named anchors. The file opens no transaction of its own: the Supabase
+  GitHub integration applies it on merge as ONE implicit transaction with its version row (supabase/cli#6224), so a failed end
+  state undoes every hunk and no version row is written. The guard runs first, and each hunk skips itself when already present, so
+  a rerun completes. Nobody applies it by hand; the rollback (`docs/sql/rollback_0272_param_parity.sql`) is owner-applied and keeps
+  its own `begin` / `commit`.
+  - `creative_price`: one marked hunk before 0155's shape check. It reads six registry fields from the model's synced `spec`:
+    - `aspect_ratios_by_capability.<cap> = []` (an explicit empty list: the clip keeps the picture's own shape) refuses any shape;
+    - `limits.durations_s_by_capability` and `limits.durations_s_by_resolution` refuse a length the model does not make for that
+      tool, or at that resolution (none named = `default_resolution`, the one the job is stored with);
+    - `inputs.end_frame_required` refuses an i2v without `end_asset_id`;
+    - `inputs.voice_required` refuses a job without a voice of the account (20 letters and digits);
+    - blank words, the worker's own test (`modules/model_registry.is_blank`: white space and zero-width characters only), refuse
+      with `prompt_required` where the model lists the tool in `inputs.prompt_required`, else with `invalid_params` ("prompt is
+      required: …") whenever a prompt is sent, and with "region N: words are required" for each region of a region edit. Before
+      0272 the database tested blank with `btrim()`, which removes U+0020 only (Breach BR-0272-01).
+    - a rule field present with the wrong JSON type refuses as `model_not_sellable` ("its registry row is malformed"): it is never
+      read as "no rule". The worker raises on the same row (`MalformedRegistryRow`).
+    Every other refusal answers `invalid_params`. The web route answers `prompt_required` 422, as it already did for minimax-h3;
+    the API and MCP answer `invalid_params` with the detail; Film shows it on the scene's line.
+  - `film_price`: three marked hunks on 0269's body (0264's, with its three hunks for a scene's sound and lines, plus 0269's assembly hunk). They compose:
+    a dialogue scene's clip is priced through the same length choice; only its prompt differs (0264).
+    - The clip length is picked from what the clip model makes for an animated picture at the clip's resolution (the clip's, else
+      the film's, else the model's default): `limits.durations_s_by_capability.i2v`, else `durations_s`, narrowed by
+      `limits.durations_s_by_resolution`. Before, it was picked from the flat list, and a Luma scene's 10 s line was then refused
+      as a bare `invalid_params`. Now a scene that cannot fit is `scene_too_long_for_model`, whose detail names the fix (more shots).
+    - A spoken scene (0264's `dialogue`, always one shot) that cannot fit is `dialogue_too_long_for_model` instead: "more shots" is
+      no fix for it, so its detail and its en/ru/uz sentence name the two that work (fewer seconds, or a clip model that makes
+      longer clips at this resolution). 0272's narrower lengths (Luma i2v, LTX Fast at 4k) made this reachable. The Start dialog
+      offers `fix_and_requote` for it (`START_REMEDIES`).
+    - A narration whose voice model needs a voice of the account, without one, is `voice_not_set` (en/ru/uz copy already there).
+  A spec without these fields is quoted exactly as before. `creative_params_problem` is not touched.
+- **Why.** docs/studio/S9_PARAM_PARITY.md measured requests that the quote accepted and the worker then refused (`bad_request`,
+  charged 0) after the person pressed Create; two were live failures on minimax-h3. Each was a rule an adapter applied in code that
+  the registry did not state. The registry now states each one, and the worker (`ModelEntry.problems`), the quote, Film and the
+  Studio form read the same field (the form and the Brain through `lib/creative/clip-lengths.ts` `durationsFor`).
+- **Order (enforced).** Apply after 0228, 0265 and 0269 (on 0264). 0259 and 0260 may be on or off: they patch `creative_params_problem`, which 0272
+  does not read. Then run the registry `--sync` (`python tools/probe_models.py --sync`). The guard reads 0248's fold (comments
+  stripped, then white space folded), requires both functions to be owned by `postgres` (BR-0243-02), and accepts only:
+
+  | Function | Base | Before | After |
+  | :-- | :-- | :-- | :-- |
+  | `creative_price` | A: 0228 (live on 2026-12-04; raw `aee9d80290ab44eeda846912307c6c0b`) | `1a684c0853ea1851223265336c09cc85` | `14dc7b4af8b57e8f7966c41bab81bcab` |
+  | `creative_price` | B: 0228 + 0265 (main's chain) | `41f905d22c0af2b950ad856f8d8d4a7e` | `8ee9d2a9e5bbaf3a38f80a887fbb5a87` |
+  | `film_price` | 0269, on 0264 (raw `7ea1a432cd48729599e76cc54d72ede9`; white-space fold `85ff1a8832b36d0beee2672c4a7c2229`) | `a790409533c05c7f2f33141d9e94982c` | `19ced4701e60e13d3bd0b259d1958e3a` (raw `7b537f35177709b01ea456e62ec19519`; white-space fold `7545c8aece30471115e7657bd857fbd7`) |
+
+  Its own result on a replay changes nothing. On any other body, or another owner, it refuses and prints the md5 or the owner.
+  **Live order: 0265, then 0272** (base B). 0265's own guard reads 0228's exact body, so it never goes on after 0272. 0277 replaces
+  `film_check_model` only. `film_price`'s only base is 0269's (0264's plus 0269's assembly hunk, live); 0264's alone is refused. On base B the white-space fold the lab reads is
+  `8d0957652bcf8df30fdbb2b7cb81b271` before (raw `f26188fd4071cc9a8991a1160a505706`) and `3557bf00a17b7a52d5bd31da611ef9e9` after
+  (raw `2fd93517ff0e9b03cd2f1a7807c912dc`).
+- **Sync and migration, in either order.** Neither order is a silent fallback or a charged failure:
+  - **Sync first, 0272 later.** The Studio form reads the new fields at once (`sellable_models` projects `inputs` and `limits` whole),
+    and so do the Brain's film planner and the Models page. The form stops offering a Luma picture animation longer than 5 s and
+    LTX Fast's 12 to 20 s at 1440p and 4k; it asks for Pikaframes' last picture and for words on LTX before it shows a price.
+    wan-2.7 is no longer offered for image-to-video: its row loses `i2v`, so the quote answers `model_not_sellable` for it. Until
+    0272 is applied, a request that does not come through the form (MCP, `/v1/creative`, Film, a workflow) is quoted as today; the
+    worker refuses it before the vendor call with nothing charged, and the hold is released. That is today's behaviour.
+  - **0272 first, sync later.** The hunks find none of the fields, so every quote is what it was, except that white-space words are
+    refused at once (they need no field). Once the sync runs, the quote refuses each case before the hold.
+- **Rollback.** `docs/sql/rollback_0272_param_parity.sql` (owner-applied, one transaction, backslash-free). Each function is undone
+  on its own, only from 0272's body owned by postgres: it removes exactly the text 0272 changed and checks that what remains is the
+  base (A, B, or 0269's `film_price`). A body that is not 0272's is left alone with a notice; another owner is refused. After it,
+  the quote is 0228's (or 0265's) again: the cases above are quoted and held, then refused by the worker with nothing charged.
+- **Without the rollback.** The hunks stay. They refuse only what the synced `spec` states, plus white-space words. A sync of a
+  registry without these fields makes the field rules inert.
+- **Lab.**
+  - `tests/security/test_sec_param_parity.py` holds the quote and the worker to each other across the whole registry (3892 cases
+    on 2026-12-04), with the worker measured up to its HTTP transport (the session is stubbed, so an adapter's own submit checks
+    count). It also covers apply, replay, drift, owner, a failed end state, base B (main's chain, 0265 in it) and
+    base A (0265 taken off with its own rollback), and the rollback on each, byte for byte.
+  - `tests/security/test_sec_breach_0272_param_parity.py` (Breach) and `tests/security/test_sec_param_parity_film.py` (Film).
+  - `sec_db.take_off_0272` and `put_back_0272` run inside the 0228 / 0265 chain and the 0239 / 0264 chain: `take_off_0265` and
+    `take_off_0264` and `take_off_0269` (so `take_off_0228` and `take_off_0239`) take 0272 off first, `rollback_0265_body` and
+    `rollback_0264_if_on` start with its rollback, and `put_back_0265` and `put_back_0269` (which `put_back_0264` ends with) put it
+    back once both bases are on. 0272 is last in `ON_0156`, `ON_0139` and `ON_0124`.
+  - Static: `tests/test_param_parity_migration.py` rebuilds 0228's `creative_price` and 0269's `film_price` (0264's plus 0269's hunk) from their own files,
+    applies the hunks and checks every md5. `tests/test_param_parity_registry.py` pins the worker's reading.
+- **Verify** (the SQL editor): the query at the end of the file. Every column should read true.

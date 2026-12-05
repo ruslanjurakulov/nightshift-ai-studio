@@ -179,6 +179,17 @@ class CapabilityDetectionTests(unittest.TestCase):
         self.assertTrue(e.problems(CapabilityRequest("t2v", "x", duration_s=5, audio=True)))
 
 
+class BlankWordsTests(unittest.TestCase):
+    def test_problems_reads_blank_with_is_blank(self):
+        """BR-0272-01: the worker's blank test is is_blank, the quote's (0272): white space and zero-width characters are no words.
+        With str.strip() alone, a zero-width prompt passed the worker while the quote refused it (or the reverse for white space)."""
+        e = reg.get("flux-2-pro")
+        for blank in ("", " ", "\u3000\t", "\u200b", " \u2060\ufeff ", "\u200c\u200d"):
+            self.assertIn("prompt is empty", e.problems(CapabilityRequest(capability="t2i", prompt=blank)), repr(blank))
+            self.assertTrue(reg.is_blank(blank), repr(blank))
+        self.assertNotIn("prompt is empty", e.problems(CapabilityRequest(capability="t2i", prompt="a\u200b")))
+
+
 class SyncRowsTests(unittest.TestCase):
     def test_sync_never_carries_availability_or_verification(self):
         for row in reg.sync_rows(list(reg.load().values())):

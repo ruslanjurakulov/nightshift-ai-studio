@@ -224,16 +224,18 @@ class TheLabAndTheDocs(unittest.TestCase):
         last = 'ON_0124 = (*ON_0124, "0265_preview_price_by_image_size.sql")'
         self.assertIn(last, LAB)
         self.assertLess(LAB.index("ON_0124 = ("), LAB.index(last))
-        # The latest files go on in the order 0264, 0265, 0266, 0277, 0287: 0264 (on 0239's film_price and film_save_scenes, which
-        # names nothing of 0265's) right before 0265; after 0265 only 0266 (the country carry), 0277 (Film's ByteDance check) and 0287
-        # (advance_creative_job only), none of which touches creative_price.
+        # The latest files go on in the order 0264, 0265, 0266, 0277, 0287, 0272: 0264 (on 0239's film_price and film_save_scenes,
+        # which names nothing of 0265's) right before 0265; after 0265 only 0266 (the country carry), 0277 (Film's ByteDance check),
+        # 0269 (on 0264's film_price) and 0287 (advance_creative_job only), none of which touches creative_price; then 0272
+        # (parameter parity, on 0265's creative_price and 0269's film_price), last of all.
         later = [m.start() for m in re.finditer(r"^ON_0124 \+?=", LAB, re.M) if m.start() > LAB.index(last)]
         self.assertEqual([LAB[i:LAB.index("\n", i)] for i in later],
                          ['ON_0124 = (*ON_0124, "0266_geo_claim_carry.sql")',
                           'ON_0124 = (*(f for f in ON_0124 if f != "0277_film_no_bytedance.sql"), "0277_film_no_bytedance.sql")',
                           'ON_0124 = (*ON_0124, "0269_film_output_preflight.sql")',
-                          'ON_0124 = (*ON_0124, "0287_film_switch_at_submit.sql")'],
-                         "only 0266, 0277, then 0269 (on 0264's film_price) and 0287 (advance_creative_job) follow 0265 in ON_0124")
+                          'ON_0124 = (*ON_0124, "0287_film_switch_at_submit.sql")',
+                          "ON_0124 = (*ON_0124, MIGRATION_0272.name)"],
+                         "only 0266, 0277, then 0269 (on 0264's film_price), 0287 (advance_creative_job) and 0272 follow 0265 in ON_0124")
         self.assertLess(LAB.index('ON_0124 = (*ON_0124, "0264_film_scene_dialogue.sql")'), LAB.index(last))
         self.assertIn('ON_0139 = (*(f for f in ON_0139 if f != "0265_preview_price_by_image_size.sql"), '
                       '"0265_preview_price_by_image_size.sql")', LAB)

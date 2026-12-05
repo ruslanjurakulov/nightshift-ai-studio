@@ -175,7 +175,7 @@ function StepEditor({
   // The lengths and shapes are the step's model's own (its spec, as the Studio offers them): a step quoted at a length or shape
   // the model does not list is refused at the price (0155, 0159). A value the model does not list moves to one it does, in sight.
   const picked = available.find((m) => m.id === step.model) ?? null;
-  const lengths = clip ? durationsFor(available, picked, false) : [];
+  const lengths = clip ? durationsFor(available, picked, false, step.capability) : [];
   const shapes = shaped ? shapesFor(available, picked, false, step.capability) : [];
   const lengthsKey = lengths.join(",");
   const shapesKey = shapes.join(",");
