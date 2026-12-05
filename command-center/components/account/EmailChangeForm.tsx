@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { createReauthClient } from "@/lib/supabase/reauth";
 import { useI18n } from "@/lib/i18n/context";
@@ -28,6 +28,11 @@ export function EmailChangeForm({ email, pendingEmail }: { email: string; pendin
   const a = t.accountSecurity;
   const toast = useToast();
   const throttle = useRef(new FailureThrottle());
+  const trigger = useRef<HTMLButtonElement>(null);
+  const form = useRef<HTMLFormElement>(null);
+  const emailField = useRef<HTMLInputElement>(null);
+  const restoreFocus = useRef(false);
+  const submitting = useRef(false);
   const [open, setOpen] = useState(false);
   const [next, setNext] = useState("");
   const [password, setPassword] = useState("");
@@ -37,9 +42,28 @@ export function EmailChangeForm({ email, pendingEmail }: { email: string; pendin
 
   const pending = sentTo ?? pendingEmail;
 
+  useEffect(() => {
+    if (open) {
+      emailField.current?.focus();
+    } else if (restoreFocus.current) {
+      restoreFocus.current = false;
+      trigger.current?.focus();
+    }
+  }, [open]);
+
+  function closeForm() {
+    const active = document.activeElement;
+    // A response can arrive after the person has moved to another section.
+    restoreFocus.current = active === document.body || form.current?.contains(active) === true;
+    setNext("");
+    setPassword("");
+    setError(null);
+    setOpen(false);
+  }
+
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (busy) return;
+    if (submitting.current) return;
     setError(null);
     const problem = validateEmailChange({ current: email, next, password });
     if (problem) {
@@ -49,6 +73,7 @@ export function EmailChangeForm({ email, pendingEmail }: { email: string; pendin
     const supabase = createClient();
     const reauth = createReauthClient();
     if (!supabase || !reauth) return;
+    submitting.current = true;
     setBusy(true);
     try {
       const verdict = await verifyCurrentPassword(reauth, email, password, throttle.current);
@@ -77,13 +102,12 @@ export function EmailChangeForm({ email, pendingEmail }: { email: string; pendin
         return;
       }
       setSentTo(address);
-      setNext("");
-      setPassword("");
-      setOpen(false);
+      closeForm();
       toast.success(fmt(a.emailSent, { email: address, current: email }));
     } catch {
       setError(a.emailFailed);
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
@@ -102,20 +126,22 @@ export function EmailChangeForm({ email, pendingEmail }: { email: string; pendin
         </p>
       )}
       {!open ? (
-        <button type="button" className="btn-quiet self-start px-5 text-sm" onClick={() => setOpen(true)}>
+        <button ref={trigger} type="button" className="btn-quiet self-start px-5 text-sm" onClick={() => setOpen(true)}>
           {a.emailChange}
         </button>
       ) : (
-        <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
+        <form ref={form} onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
           <div className="g5-form">
             <label className="g5-field">
               <span className="g5-k">{a.newEmail}</span>
               <input
+                ref={emailField}
                 type="email"
                 value={next}
                 onChange={(e) => setNext(e.target.value)}
                 autoComplete="email"
                 required
+                readOnly={busy}
                 className="ns-field"
               />
             </label>
@@ -127,6 +153,7 @@ export function EmailChangeForm({ email, pendingEmail }: { email: string; pendin
                 onChange={(e) => setPassword(e.target.value)}
                 autoComplete="current-password"
                 required
+                readOnly={busy}
                 className="ns-field"
               />
             </label>
@@ -137,15 +164,15 @@ export function EmailChangeForm({ email, pendingEmail }: { email: string; pendin
             </p>
           )}
           <div className="g5-actions">
-            <button type="submit" className="btn-quiet px-5 text-sm" disabled={busy}>
+            <button type="submit" className="btn-quiet px-5 text-sm" aria-disabled={busy || undefined}>
               {busy ? a.emailSending : a.emailSubmit}
             </button>
             <button
               type="button"
-              className="g5-link"
+              className="g5-link aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+              aria-disabled={busy || undefined}
               onClick={() => {
-                setOpen(false);
-                setError(null);
+                if (!submitting.current) closeForm();
               }}
             >
               {a.cancel}

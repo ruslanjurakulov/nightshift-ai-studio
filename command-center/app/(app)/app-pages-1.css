@@ -44,7 +44,7 @@
   width: 64px;
   height: 36px;
   border-radius: 6px;
-  background: radial-gradient(120% 100% at 20% 0%, color-mix(in srgb, var(--ns-act) 24%, transparent), transparent 60%), var(--ns-film);
+  background: var(--ns-film);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ns-on-film) 10%, transparent);
   color: var(--ns-on-film);
 }
@@ -81,8 +81,8 @@
   opacity: 0.85;
   pointer-events: none;
 }
-.desk-tool[aria-selected="true"] { border-color: var(--ns-act); background: var(--ns-act-soft); }
-.desk-tool[aria-selected="true"] svg { color: var(--ns-act-ink); }
+.desk-tool[aria-selected="true"] { border-color: var(--ds-focus); background: var(--ds-select-soft); }
+.desk-tool[aria-selected="true"] svg { color: var(--ds-focus); }
 
 /* ── Plan cards: one indigo-edged "your plan", the others ruled boxes ──────── */
 .ns-open .rounded-\[var\(--ns-r-panel\)\].border { border-radius: var(--ns-r-key); }

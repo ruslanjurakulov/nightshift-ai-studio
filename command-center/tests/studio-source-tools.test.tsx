@@ -227,7 +227,7 @@ describe("Library viewer: Use in Studio", () => {
   const noop = () => {};
   it("links a picture to each tool with its id, and nothing else", () => {
     const a = libraryAsset(PIC, "lighthouse.png");
-    render(withI18n(<MediaViewer items={[a]} index={0} onNavigate={noop} onClose={noop} deleting={false} />));
+    render(withI18n(<MediaViewer items={[a]} index={0} onNavigate={noop} onClose={noop} />));
     const dialog = screen.getByRole("dialog");
     for (const tool of ["edit", "i2v", "upscale", "remove_bg"] as const) {
       const link = within(dialog).getByRole("link", { name: t.gen.kinds[tool] });

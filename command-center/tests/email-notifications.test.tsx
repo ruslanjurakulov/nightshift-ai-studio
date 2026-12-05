@@ -118,4 +118,33 @@ describe("Settings → E-mail", () => {
     expect(await screen.findByText(e.saveFailed)).toBeTruthy();
     expect(select.value).toBe("en");
   });
+
+  it.each([
+    { label: e.weeklyLabel, initialValue: "0", nextValue: "7", otherValue: "14", response: { weekly_every_days: 7 } },
+    { label: e.languageLabel, initialValue: "en", nextValue: "uz", otherValue: "ru", response: { locale: "uz", locale_chosen: true } },
+  ])("keeps $label focused and rejects extra changes during a save", async ({ label, initialValue, nextValue, otherValue, response }) => {
+    let release!: (value: unknown) => void;
+    rpc.mockReturnValueOnce(new Promise((resolve) => { release = resolve; })).mockResolvedValueOnce(saved(response));
+    mount();
+    const select = screen.getByRole("combobox", { name: label }) as HTMLSelectElement;
+    select.focus();
+    fireEvent.change(select, { target: { value: nextValue } });
+    expect(select.disabled).toBe(false);
+    expect(select.getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByRole("status")).toHaveProperty("textContent", e.saving);
+    expect(document.activeElement).toBe(select);
+
+    fireEvent.change(select, { target: { value: otherValue } });
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(select.value).toBe(initialValue);
+    release({ data: null, error: { message: "Save did not finish" } });
+    expect(await screen.findByRole("alert")).toHaveProperty("textContent", e.saveFailed);
+    expect(document.activeElement).toBe(select);
+    expect(select.value).toBe(initialValue);
+
+    fireEvent.change(select, { target: { value: nextValue } });
+    await waitFor(() => expect(select.value).toBe(nextValue));
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(document.activeElement).toBe(select);
+  });
 });

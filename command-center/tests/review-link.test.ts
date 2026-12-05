@@ -61,6 +61,16 @@ describe("the owner's list", () => {
     expect(JSON.stringify(out)).not.toMatch(/abab|cdcd|token/);
   });
 
+  it("preserves a list of links already normalized by the management API", () => {
+    const normalized = coerceReviewLinks([{
+      ...row,
+      revoked_at: "2026-10-02T10:00:00Z",
+      last_viewed_at: "2026-10-01T11:00:00Z",
+    }]);
+    expect(normalized).toHaveLength(1);
+    expect(coerceReviewLinks(normalized)).toEqual(normalized);
+  });
+
   it("says live, expired or turned off, turned off first", () => {
     const now = Date.parse("2026-10-05T00:00:00Z");
     expect(reviewLinkState({ expiresAt: row.expires_at, revokedAt: null }, now)).toBe("live");

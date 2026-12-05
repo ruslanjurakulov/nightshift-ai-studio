@@ -10,12 +10,13 @@
  * tap target under 44px.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { ReactNode } from "react";
 
 const rpc = vi.hoisted(() => vi.fn());
+const clientState = vi.hoisted(() => ({ missing: false }));
 const refresh = vi.hoisted(() => vi.fn());
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push: vi.fn() }), usePathname: () => "/chronos/usage" }));
@@ -27,7 +28,7 @@ vi.mock("next/link", () => ({
   ),
 }));
 vi.mock("@/lib/channels-client", () => ({ useChannelPath: () => (p: string) => `/chronos${p}` }));
-vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ rpc }) }));
+vi.mock("@/lib/supabase/client", () => ({ createClient: () => (clientState.missing ? null : { rpc }) }));
 
 import { I18nProvider } from "@/lib/i18n/context";
 import { dictionaries, type Locale } from "@/lib/i18n";
@@ -62,14 +63,19 @@ function summary(over: Record<string, unknown> = {}): UsageSummary {
 const GAPS: FreeGap[] = [{ key: "credits" }, { key: "concurrency", free: 1, best: 4 }, { key: "queue_priority" }, { key: "api_access" }];
 
 function view(locale: Locale, props: Partial<React.ComponentProps<typeof UsageView>> = {}) {
-  return render(
-    <I18nProvider locale={locale}>
-      <UsageView summary={summary()} nowMs={NOW} orgId={ORG} canChange canBuy canUpgrade={false} gaps={GAPS} {...props} />
-    </I18nProvider>,
-  );
+  function page(overrides: Partial<React.ComponentProps<typeof UsageView>>) {
+    return (
+      <I18nProvider locale={locale}>
+        <UsageView summary={summary()} nowMs={NOW} orgId={ORG} canChange canBuy canUpgrade={false} gaps={GAPS} {...props} {...overrides} />
+      </I18nProvider>
+    );
+  }
+  const rendered = render(page({}));
+  return { ...rendered, updateSummary: (updated: UsageSummary) => rendered.rerender(page({ summary: updated })) };
 }
 
 beforeEach(() => {
+  clientState.missing = false;
   rpc.mockReset();
   refresh.mockReset();
 });
@@ -78,22 +84,62 @@ afterEach(cleanup);
 describe("the extra-credits switch", () => {
   it("is on by default, and pressing it saves through the database function and refreshes the page", async () => {
     rpc.mockResolvedValue({ data: { use_extra_credits: false, changed: true }, error: null });
-    view("en");
+    const { updateSummary } = view("en");
     const sw = screen.getByRole("switch", { name: dictionaries.en.usage.extra.toggleLabel });
     expect(sw.getAttribute("aria-checked")).toBe("true");
     fireEvent.click(sw);
     await waitFor(() => expect(rpc).toHaveBeenCalledWith("set_use_extra_credits", { p_org: ORG, p_on: false }));
     await waitFor(() => expect(refresh).toHaveBeenCalled());
+    updateSummary(summary({ extra_enabled: false, spendable_now: 680 }));
     expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByText("A new run can use 680 credits right now.")).toBeTruthy();
   });
 
-  it("goes back when the save fails, and says so", async () => {
+  it("shows the last known balance and blocks another save while the result is unconfirmed", async () => {
     rpc.mockResolvedValue({ data: null, error: { code: "42501", message: "nope" } });
     view("en");
     fireEvent.click(screen.getByRole("switch"));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(dictionaries.en.usage.extra.saveFailed));
-    expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("true");
+    const sw = screen.getByRole("switch");
+    expect(sw.getAttribute("aria-checked")).toBe("true");
+    expect(sw.getAttribute("aria-disabled")).toBe("true");
+    expect(sw.querySelector(".usage-switch-lamp")).toBeNull();
+    expect(screen.getByText("At the last check, a new run could use 1,180 credits.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: dictionaries.en.common.retryReloadPage })).toBeTruthy();
+    fireEvent.click(sw);
+    expect(rpc).toHaveBeenCalledTimes(1);
     expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("offers a reload for a slow save and returns focus to the switch after a late acknowledgement", async () => {
+    let done: (value: unknown) => void = () => {};
+    rpc.mockReturnValue(new Promise((resolve) => (done = resolve)));
+    const { container } = view("en");
+    const reloadLabel = dictionaries.en.common.retryReloadPage;
+    const sw = screen.getByRole("switch");
+    vi.useFakeTimers();
+    try {
+      sw.focus();
+      fireEvent.click(sw);
+      expect(screen.queryByRole("button", { name: reloadLabel })).toBeNull();
+      expect(container.querySelector("[data-spendable]")?.textContent).toBe("After saving, a new run can use 680 credits.");
+      act(() => vi.advanceTimersByTime(8_000));
+      screen.getByRole("button", { name: reloadLabel }).focus();
+      await act(async () => done({ data: { use_extra_credits: false }, error: null }));
+      expect(screen.queryByRole("button", { name: reloadLabel })).toBeNull();
+      expect(document.activeElement).toBe(sw);
+      expect(rpc).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says the change failed, instead of doing nothing, when there is no database client", async () => {
+    clientState.missing = true;
+    view("en");
+    fireEvent.click(screen.getByRole("switch"));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(dictionaries.en.usage.extra.saveFailed));
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it("goes back when the answer is not the value that was asked for", async () => {
@@ -114,6 +160,7 @@ describe("the extra-credits switch", () => {
     await waitFor(() => expect(sw.getAttribute("aria-busy")).toBe("true"));
     expect(sw.disabled).toBe(false);
     expect(document.activeElement).toBe(sw);
+    expect(screen.getByText("After saving, a new run can use 680 credits.")).toBeTruthy();
     fireEvent.click(sw); // a second press while saving is ignored
     expect(rpc).toHaveBeenCalledTimes(1);
     done({ data: { use_extra_credits: false, changed: true }, error: null });
@@ -156,12 +203,51 @@ describe("what the page offers", () => {
     expect(hrefs()).toEqual([]);
   });
 
+  it("asks a workspace administrator when plan credits are reserved and a viewer cannot enable packs", () => {
+    const t = dictionaries.en.usage.plan;
+    view("en", {
+      canChange: false,
+      summary: summary({
+        extra_enabled: false,
+        spendable_now: 0,
+        plan_credits: { granted: 2000, spent: 1750, held: 250, left: 0, period_start: day(-9), period_end: day(21) },
+      }),
+    });
+    expect(screen.getByText(t.noneAvailable)).toBeTruthy();
+    expect(screen.getByText(t.askAdmin)).toBeTruthy();
+    expect(screen.queryByText(t.usedUp)).toBeNull();
+    expect(screen.queryByRole("link", { name: t.openExtra })).toBeNull();
+  });
+
+  it("leaves extra credit settings optional when bonus credits can fund the next run", () => {
+    const t = dictionaries.en.usage.plan;
+    view("en", {
+      summary: summary({
+        extra_enabled: false,
+        spendable_now: 100,
+        plan_credits: { granted: 2000, spent: 2000, held: 0, left: 0, period_start: day(-9), period_end: day(21) },
+      }),
+    });
+    expect(screen.getByText(t.usedUp)).toBeTruthy();
+    expect(screen.queryByRole("link", { name: t.openExtra })).toBeNull();
+  });
+
   it("the meters are real meters with a spoken reading", () => {
     view("en");
     const meters = screen.getAllByRole("meter");
     expect(meters.map((m) => m.getAttribute("aria-label"))).toEqual([dictionaries.en.usage.plan.meterLabel, dictionaries.en.usage.limits.meterLabel]);
     expect(meters[0].getAttribute("aria-valuetext")).toContain("62%");
     expect(meters[0].getAttribute("aria-valuetext")).toContain("1,240");
+  });
+
+  it("lets a large extra balance wrap while keeping its final credit group and decimals together", () => {
+    const { container } = view("en", {
+      summary: summary({ extra_credits: { available: 110246864.27, soonest_expiry: null } }),
+    });
+    const figure = container.querySelector("[data-extra-balance] .ns-tc");
+    expect(figure?.textContent).toBe("110,246,864.27");
+    expect(figure?.querySelectorAll("wbr")).toHaveLength(2);
+    expect(figure?.querySelector(".whitespace-nowrap:last-child")?.textContent).toBe("864.27");
   });
 });
 

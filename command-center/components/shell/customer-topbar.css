@@ -1,0 +1,236 @@
+@media (max-width: 1279.98px) {
+  .customer-topbar-brand > a,
+  .customer-topbar-icon > div > button {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+  }
+
+  .customer-topbar-search,
+  .customer-topbar-actions .shell-pill {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .customer-topbar-actions .shell-pill {
+    max-width: 100%;
+    height: auto;
+    padding: 6px 8px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (min-width: 640px) and (max-width: 1279.98px) {
+  [data-customer-topbar] { padding: 8px 16px; }
+  .customer-topbar-row { min-height: 44px; gap: 8px 12px; }
+  .customer-topbar-brand, .customer-topbar-context { gap: 8px; }
+  .customer-topbar-brand > a { justify-content: center; }
+  .customer-topbar-actions { gap: 6px 8px; }
+
+  .customer-topbar-context button:is([aria-haspopup="listbox"], [role="combobox"]),
+  .customer-topbar-actions button:is([aria-haspopup="listbox"], [role="combobox"]),
+  .customer-topbar-project,
+  .customer-topbar-search {
+    min-width: 44px;
+    min-height: 44px;
+    height: auto;
+    padding: 6px 10px;
+  }
+}
+
+/* Keep the workspace and its name together before the action keys in the phone tab order. */
+@media (max-width: 639.98px) {
+  [data-customer-topbar] { padding: 8px 12px; }
+
+  .customer-topbar-row {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .customer-topbar-search {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+  }
+
+  .customer-topbar-context {
+    display: flex;
+    width: auto;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .customer-topbar-context > div {
+    flex: 1 1 9rem;
+    min-width: 0;
+  }
+
+  .customer-topbar-context > div > button {
+    width: 100%;
+    max-width: 100%;
+    min-height: 44px;
+    height: auto;
+    gap: 8px;
+    padding: 7px 10px;
+  }
+
+  .customer-topbar-context > div > button > span[aria-hidden] { width: 8px; height: 8px; }
+  .customer-topbar-context > div > button > svg { width: 16px; height: 16px; }
+
+  .customer-topbar-actions {
+    grid-column: 1 / -1;
+    gap: 4px;
+    margin-left: 0;
+  }
+
+  .customer-topbar-brand + .customer-topbar-actions { grid-column: 2; }
+
+  .customer-topbar-actions > * { max-width: 100%; }
+}
+
+/* These popovers use the viewport on narrow customer pages, where the trigger can be anywhere in a wrapped row. */
+@media (max-width: 1279.98px) {
+  [data-customer-topbar]:has([data-topbar-popup]) {
+    z-index: 45;
+  }
+
+  .customer-topbar-actions [data-topbar-popup] {
+    --topbar-popup-start: max(12px, calc(var(--ns-shell-h, 0px) + 8px));
+    position: fixed;
+    inset-inline: 12px;
+    top: var(--topbar-popup-start);
+    width: auto;
+    max-width: 440px;
+    max-height: calc(100dvh - var(--topbar-popup-start) - 16px - env(safe-area-inset-bottom));
+    margin: 0;
+    margin-inline-start: auto;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .customer-topbar-actions .notification-popup-header {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .customer-topbar-actions .notification-popup-actions {
+    max-width: 100%;
+    min-width: 0;
+    gap: 8px;
+    margin-inline-start: auto;
+  }
+
+  .customer-topbar-actions .notification-popup-actions > .btn-sky {
+    min-width: 44px;
+    min-height: 44px;
+    height: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .customer-topbar-actions .notification-popup-actions > .sheet-close {
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+  }
+
+  .customer-topbar-actions [data-topbar-popup="notifications"] > ul {
+    max-height: none;
+    overflow-y: visible;
+  }
+}
+
+@media (max-width: 639.98px) {
+  .customer-topbar-actions [data-topbar-popup="account"],
+  .account-settings {
+    overflow-wrap: anywhere;
+  }
+
+  .customer-topbar-actions [data-topbar-popup="account"] > header { gap: 8px; }
+
+  .customer-topbar-actions [data-topbar-popup="account"] > header > [data-avatar] {
+    width: 32px;
+    height: 32px;
+  }
+
+  .customer-topbar-actions [data-topbar-popup="account"] > header > button {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .customer-topbar-actions [data-topbar-popup="account"] > dl {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
+  }
+
+  .customer-topbar-actions [data-topbar-popup="account"] > dl > .col-span-2 {
+    grid-column: 1 / -1;
+  }
+
+  :is(.customer-topbar-actions, .account-settings) [data-account-connections] li {
+    display: grid;
+    grid-template-columns: 32px minmax(0, 1fr);
+    gap: 4px 8px;
+    padding-inline: 8px;
+  }
+
+  :is(.customer-topbar-actions, .account-settings) [data-account-connections] li > :first-child {
+    width: 32px;
+    height: 32px;
+  }
+
+  :is(.customer-topbar-actions, .account-settings) [data-account-connections] li > :nth-child(3) {
+    grid-column: 2;
+    justify-self: start;
+    max-width: 100%;
+    min-width: 0;
+    white-space: normal;
+  }
+
+  :is(.customer-topbar-actions [data-topbar-popup="account"], .account-settings) [data-view-toggle] {
+    gap: 8px;
+    padding-inline: 12px;
+  }
+
+  :is(.customer-topbar-actions [data-topbar-popup="account"], .account-settings) [data-view-toggle] > span:last-child {
+    min-width: 0;
+    white-space: normal;
+  }
+
+  .customer-topbar-actions [data-topbar-popup="account"] [role="group"]:has(> button[lang]) {
+    flex-wrap: wrap;
+  }
+
+  .customer-topbar-actions [data-topbar-popup="account"] button[lang] {
+    min-width: 44px;
+    min-height: 44px;
+    height: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  :is(.customer-topbar-actions [data-topbar-popup="account"], .account-settings) > div > .btn-quiet {
+    gap: 8px;
+    font-size: .75rem;
+  }
+
+  :is(.customer-topbar-actions [data-topbar-popup="account"], .account-settings) > div > .btn-quiet > svg {
+    width: 18px;
+    height: 18px;
+    flex: none;
+  }
+}
+
+:is(.customer-topbar-actions [data-topbar-popup="account"], .account-settings) > div > .btn-quiet {
+  max-width: 100%;
+  min-width: 0;
+  padding-inline: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
