@@ -1,6 +1,6 @@
 import { HubFrame, HubState, hubContext } from "@/components/owner-analytics/HubFrame";
 import { Forecast } from "@/components/owner-analytics/Forecast";
-import { readCostEntries, readMoney, readPeople, readSpend } from "@/lib/server/owner-analytics";
+import { readCostEntries, readMoney, readPeople, readSpend, secondFactorAsked } from "@/lib/server/owner-analytics";
 import { HISTORY_FROM } from "@/lib/owner-analytics/kpis";
 import { baseline } from "@/lib/owner-analytics/forecast";
 import { applyScope, mrrAt } from "@/lib/owner-analytics/money";
@@ -37,6 +37,8 @@ export default async function OwnerAnalyticsForecast({ searchParams }: { searchP
     readSpend(from90, to),
     readCostEntries(`${new Date(Date.parse(to) - 120 * DAY).toISOString().slice(0, 7)}-01`, `${today.slice(0, 7)}-01`),
   ]);
+  // 0286: one read refused for the code means the session is refused; nothing from the others is drawn as if measured.
+  if (secondFactorAsked(peopleRead, money, spend, costs)) return <HubState state="second_factor" ctx={ctx} />;
   if (!peopleRead.ok) return <HubState state={peopleRead.reason} ctx={ctx} />;
   if (!money.ok) return <HubState state={money.reason} ctx={ctx} />;
 

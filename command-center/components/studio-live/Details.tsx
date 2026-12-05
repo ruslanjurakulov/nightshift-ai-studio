@@ -15,21 +15,31 @@ import { Lamp } from "@/components/studio-canvas/parts";
 import { useMediaUrls } from "@/components/studio-timeline/useTimelineData";
 import { JOB_ERROR_CODES } from "@/lib/job-errors";
 import { utc } from "@/lib/studio/utc";
+import { assemblyReasonText, stopReasonText, takeFailureText, type RecoveryOffer } from "@/lib/studio/liveLaneRows";
 import type { LiveNode, RunVideoRef } from "@/lib/studio/liveGraph";
 import type { MasterSound } from "@/lib/studio/masterSound";
 import { nodeName, TONE } from "./StoryBoard";
+import { NewProjectLinks } from "./NewProjectLinks";
 
 type T = ReturnType<typeof useI18n>["t"];
 
-/** A failed step's reason and remedy, never a guess: a known word gets its sentence, any other is named as it was stored. */
-export function failureText(t: T, n: LiveNode, run: boolean): { reason: string; remedy: string | null } {
+/**
+ * A failed step's reason and remedy, never a guess: a known word gets its sentence, any other is named as it was stored. A film step
+ * on a paused project gets the cause alone and the remedy that works on a paused project (takeFailureText).
+ */
+export function failureText(t: T, n: LiveNode, run: boolean, filmStatus?: string | null, recovery: RecoveryOffer = null): { reason: string; remedy: string | null } {
   const c = t.studioLive;
   if (run) {
     const code = n.error && (JOB_ERROR_CODES as readonly string[]).includes(n.error) ? (n.error as keyof T["create"]["jobError"]) : null;
     return { reason: code ? t.create.jobError[code] : c.failedNoCode, remedy: null };
   }
-  if (n.error && c.errors[n.error]) return { reason: c.errors[n.error], remedy: null };
-  return { reason: n.error ? fmt(c.failedGeneric, { code: n.error }) : c.failedNoCode, remedy: c.remedyGeneric };
+  // The assembly's word is a pause word, not a take's error code: it gets the lane's own sentence and remedy (a word no re-run can
+  // cure says new project or support, never the panel), so the step's details and the lane never disagree (Probe on #1284).
+  if (n.kind === "assembly") {
+    const a = assemblyReasonText(n.error ?? null, c.lane.assembly, recovery);
+    return { reason: a.text, remedy: a.remedy };
+  }
+  return takeFailureText(n.error ?? null, filmStatus, { ...c, fmt, assembly: c.lane.assembly }, recovery);
 }
 
 
@@ -137,6 +147,8 @@ export function Details({
   onSelect,
   run,
   filmId,
+  filmStatus,
+  recovery = null,
   video,
   onClose,
 }: {
@@ -145,6 +157,10 @@ export function Details({
   onSelect: (id: string) => void;
   run: boolean;
   filmId: string | null;
+  /** The film's status (films.status), so a failed step's remedy is one that works on it; undefined for a run. */
+  filmStatus?: string | null;
+  /** LiveView's recovery offer for this reader (the panel, or "ask an admin"), so a paused film's remedy is one they can act on. */
+  recovery?: RecoveryOffer;
   /** undefined: the route did not say (an older answer); null: no video row readable for this run yet. */
   video?: RunVideoRef | null;
   onClose: () => void;
@@ -245,11 +261,25 @@ export function Details({
       <Lamp tone={TONE[node.status]} live={node.status === "working"} label={c.status[node.status]} />
       {node.status === "failed" ? (
         (() => {
-          const f = failureText(t, node, run);
+          const f = failureText(t, node, run, filmStatus, recovery);
           return (
             <div className="lv-fail" role="status" data-testid="live-failure">
               <p>{f.reason}</p>
               {f.remedy ? <p>{f.remedy}</p> : null}
+              {f.remedy && f.remedy === c.lane.assembly.remedyNewProject && filmId ? <NewProjectLinks filmId={filmId} testIdPrefix="live-failure" /> : null}
+            </div>
+          );
+        })()
+      ) : null}
+      {node.kind === "assembly" && node.stoppedOn && node.status !== "failed" ? (
+        (() => {
+          // The run stopped before its assembly: the step reads "Not reached", so say why and what works (Probe, S4; rule 5).
+          const why = stopReasonText(node.error ?? null, node.stoppedOn, c.lane.assembly, recovery);
+          return (
+            <div className="lv-fail" role="status" data-testid="live-stop">
+              <p>{why.text}</p>
+              <p>{why.remedy}</p>
+              {why.remedy === c.lane.assembly.remedyNewProject && filmId ? <NewProjectLinks filmId={filmId} testIdPrefix="live-stop" /> : null}
             </div>
           );
         })()
