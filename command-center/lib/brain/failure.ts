@@ -43,7 +43,7 @@ export type FailedWords = {
 };
 
 /**
- * The words for a failed turn, and whether a Retry is offered. "This didn't use a turn" is added only when the server said the
+ * The words for a failed turn, and whether a Retry is offered. "This message wasn't counted" is added only when the server said the
  * database did not charge it (`charged === false`); unknown (null, absent) says nothing either way (rule 5).
  */
 export function failureWords(w: FailedWords, reason: unknown, charged: unknown): { text: string; retry: boolean; cls: FailureClass } {

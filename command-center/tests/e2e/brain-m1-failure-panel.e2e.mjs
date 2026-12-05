@@ -3,7 +3,7 @@
  * Browser check for Brain M1 (migration 0275): the Nightshift AI panel's failed-answer states on the real Studio page (Probe on M1).
  * Every remedy class (transient, timeout, operator, unknown) and the person's ceiling (chat_model_failing), in en, ru and uz, at 360
  * and 1440 px, dark and light. For each it checks, in the browser:
- *  - the alert's words are the locale's own for that class, and "This didn't use a turn" is there only when the server said
+ *  - the alert's words are the locale's own for that class, and "This message wasn't counted" is there only when the server said
  *    `charged: false`;
  *  - Retry is there only for a class that may clear (never for our side's account or setup, never for the ceiling);
  *  - a double press on Retry sends ONE more request, as 0199's p_retry (no words);
@@ -131,6 +131,25 @@ for (const loc of LOCALES) {
             if (measure === "COVERED") bad.push(`${tag}: Retry is under the phone dock`);
           } else measure = "no-dock";
         }
+        // The plan column (Pixel on M1): a first send that got no answer, whether its response made a session (model_failed carries
+        // session.id) or not, stops planning and says so. At 360 the person is back on the Chat tab, where the alert is.
+        let column = "";
+        if (phone) {
+          const tabNow = await page.getByTestId("studio-split").getAttribute("data-tab").catch(() => null);
+          if (tabNow !== "chat") bad.push(`${tag}: left on the ${tabNow} tab after a failed first send`);
+          await page.getByTestId("studio-tab-plan").click();
+        }
+        const noAnswer = page.getByTestId("plan-no-answer").first();
+        if (!(await noAnswer.isVisible({ timeout: 5_000 }).catch(() => false))) {
+          await noAnswer.waitFor({ state: "visible", timeout: 5_000 }).catch(() => undefined);
+        }
+        const thinking = await page.getByTestId("plan-thinking").count();
+        const said = await noAnswer.isVisible().catch(() => false);
+        if (thinking > 0) bad.push(`${tag}: the plan column is still planning after the send failed`);
+        if (!said) bad.push(`${tag}: the plan column does not say the send got no answer`);
+        column = `column=${said ? "no-answer" : "?"}`;
+        await page.screenshot({ path: path.join(OUT, `${s.name}-${loc}-${v.width}-${theme}-plan.png`) });
+        if (phone) await page.getByTestId("studio-tab-chat").click();
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
         if (overflow > 0) bad.push(`${tag}: ${overflow}px horizontal overflow`);
         await alert.scrollIntoViewIfNeeded().catch(() => undefined);
@@ -145,7 +164,7 @@ for (const loc of LOCALES) {
           if (again.action !== "retry" || again.session !== S1 || "text" in again) bad.push(`${tag}: Retry sent ${JSON.stringify(again)}`);
         }
         if (errors.length) bad.push(`${tag}: page errors: ${errors.join(" | ")}`);
-        lines.push(`${path.basename(file)}  posts=${posts.length}  retry=${offers}  overflow=${overflow}  ${measure}`);
+        lines.push(`${path.basename(file)}  posts=${posts.length}  retry=${offers}  overflow=${overflow}  ${column}  ${measure}`);
         await ctx.close();
       }
     }

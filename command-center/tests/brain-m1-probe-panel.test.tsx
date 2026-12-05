@@ -2,7 +2,7 @@
 /**
  * Probe on Brain M1 (migration 0275): the Nightshift AI panel's failed-answer states, every closed code in every locale, through the
  * real component with only fetch mocked. What would break, and which test says so:
- *  - "This didn't use a turn" said on a guess: it may appear only when the server sent `charged: false` (true, null, absent and a
+ *  - "This message wasn't counted" said on a guess: it may appear only when the server sent `charged: false` (true, null, absent and a
  *    non-boolean like "false" say nothing either way: rule 5);
  *  - a Retry offered for a fix on our side (the provider account, the model's setup: the same press meets the same failure), or
  *    withheld from a failure that clears by itself;
@@ -176,5 +176,65 @@ describe("the meter follows the quota the database re-read", () => {
     f.turn = { status: 502, body: { error: "model_failed", reason: "vendor_unavailable", charged: true, session: { id: S1 }, quota: { used: 4, limit: 15, trial_left: null } } };
     await press();
     expect(await screen.findByText("4 of 15 messages today (this workspace)")).toBeTruthy();
+  });
+});
+
+describe("Pixel on M1: every failure leaves a way on", () => {
+  it.each(LOCALES)("%s: the ceiling says until when, in the app's own month names (never Intl's 'M12' for Uzbek)", async (loc) => {
+    const w = dictionaries[loc].aiChat;
+    const until = "2026-12-05T09:30:00Z";
+    f.turn = { status: 503, body: { error: "chat_model_failing", failed: 5, in_flight: 0, limit: 5, until } };
+    mount(loc);
+    const alert = await press();
+    const { formatDayTime } = await import("@/lib/date-format");
+    const { fmt } = await import("@/lib/i18n");
+    expect(alert.textContent).toContain(fmt(w.failed.model_failing_until, { time: formatDayTime(new Date(until), loc) }));
+    expect(alert.textContent).not.toMatch(/\bM\d{1,2}\b/);
+    if (loc === "uz") expect(alert.textContent).toMatch(/dek/);
+  });
+
+  it.each(["vendor_auth", "vendor_quota", "model_not_found", "vendor_region"])(
+    "%s: no Retry, but a support link; and 'not counted' on the database's word", async (code) => {
+      const w = dictionaries.en.aiChat;
+      f.turn = { status: 502, body: { error: "model_failed", reason: code, charged: false, quota: { used: 3, limit: 15, trial_left: null } } };
+      mount("en");
+      const alert = await press();
+      expect(within(alert).queryByRole("button", { name: w.retry })).toBeNull();
+      expect(within(alert).getByRole("link", { name: w.gate.contact })).toBeTruthy();
+      expect(alert.textContent).toContain(w.failed.notCharged);
+    });
+
+  it("a transient failure offers Retry and no support link", async () => {
+    const w = dictionaries.en.aiChat;
+    f.turn = { status: 502, body: { error: "model_failed", reason: "vendor_unavailable", charged: false, quota: { used: 3, limit: 15, trial_left: null } } };
+    mount("en");
+    const alert = await press();
+    expect(within(alert).getByRole("button", { name: w.retry })).toBeTruthy();
+    expect(within(alert).queryByRole("link", { name: w.gate.contact })).toBeNull();
+  });
+
+  it("a session that ended (401) offers the sign-in link back to this page", async () => {
+    const w = dictionaries.en.aiChat;
+    f.turn = { status: 401, body: { error: "unauthorized" } };
+    mount("en");
+    const alert = await press();
+    const link = within(alert).getByRole("link", { name: w.signIn });
+    expect(link.getAttribute("href")).toBe(`/login?next=${encodeURIComponent("/chronos/studio")}`);
+  });
+
+  it("Retry puts focus in the message box, never on the page itself", async () => {
+    const w = dictionaries.en.aiChat;
+    f.turn = { status: 502, body: { error: "model_failed", reason: "vendor_unavailable", charged: false, session: { id: S1 },
+      quota: { used: 3, limit: 15, trial_left: null } } };
+    f.next = { status: 502, body: { error: "model_failed", reason: "vendor_unavailable", charged: false, session: { id: S1 },
+      quota: { used: 3, limit: 15, trial_left: null } } };
+    mount("en");
+    const alert = await press();
+    const retry = within(alert).getByRole("button", { name: w.retry });
+    retry.focus();
+    await act(async () => fireEvent.click(retry));
+    expect(document.activeElement).toBe(box());
+    await screen.findByRole("alert");
+    expect(document.activeElement).toBe(box());
   });
 });

@@ -73,7 +73,7 @@ export const ownerAssistantUz: typeof ownerAssistantEn = {
       unknown_model: "Tanlangan chat modelidan bu konsol foydalana olmaydi. Shu yerda boshqa model tanlang.",
     },
     model_failed: {
-      vendor_auth: "Chat modeli provayderi bu serverga ruxsat bermadi: muammo kalitda yoki provayderdagi hisobning oʻzida (ruxsat, tasdiqlash yoki toʻlov). Kalitni almashtiring; bu yordam bermasa, provayder hisobini tekshiring (ruxsat, tasdiqlash yoki toʻlov).",
+      vendor_auth: "Chat modeli provayderi bu serverga ruxsat bermadi: muammo kalitda yoki provayderdagi hisobning oʻzida (ruxsat, tasdiqlash yoki toʻlov). Kalitni almashtiring; bu yordam bermasa, provayder hisobini tekshiring.",
       vendor_quota: "Chat modeli provayderidagi hisobda balans tugagan. Uni provayder sahifasida toʻldiring va qayta soʻrang.",
       vendor_rate_limited: "Chat modeli provayderi hozir soʻrovlarni cheklayapti. Bir daqiqa kutib, qayta soʻrang.",
       vendor_refused: "Model bunga javob berishdan bosh tortdi. Savolni boshqacha tuzing.",

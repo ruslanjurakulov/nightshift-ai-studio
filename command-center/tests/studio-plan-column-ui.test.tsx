@@ -309,6 +309,25 @@ describe("Plan column: the plan", () => {
     expect(screen.getByTestId("plan-no-answer").textContent).toBe(c.plan.noAnswer);
   });
 
+  it("a FIRST send whose response made a session, then failed: its end is taken, the timer stops, no-answer shows (Pixel on M1)", async () => {
+    // The session exists now but holds no brief: whatever its read answers, the column says the turn got no answer.
+    byUrl = () => ({ status: 404, body: {} });
+    render(ui(null));
+    await flush();
+    await act(async () => void dispatchBrainCanvas({ kind: "activity", detail: { session_id: null, phase: "thinking" } }));
+    expect(screen.queryAllByTestId("plan-thinking").length).toBeGreaterThan(0);
+    await activity(A, "end");
+    await flush();
+    expect(screen.queryAllByTestId("plan-thinking")).toHaveLength(0);
+    expect(screen.getByTestId("plan-no-answer").textContent).toBe(c.plan.noAnswer);
+    // Another conversation's end before a first send's is still not this column's.
+    cleanup();
+    render(ui(null));
+    await flush();
+    await activity(B, "end");
+    expect(screen.queryByTestId("plan-no-answer")).toBeNull();
+  });
+
   it("a storyboard with the server's counts says which chapter; without them, only that it is being written", async () => {
     await openOn(A, drafting);
     await activity(A, "planning");

@@ -64,6 +64,8 @@ export function StudioSplit({
   const current = useRef<string | null>(initialSession);
   // A first send is under way: its "thinking" named no session, so its `end` may name the one the response made (or none).
   const firstSend = useRef(false);
+  // Sessions whose activity arrived while not the current one (a wait that outlived a New chat): never a first send's own `end`.
+  const foreign = useRef<Set<string>>(new Set());
   const [collapsed, setCollapsed] = useState(false);
   const [review, setReview] = useState<ChatReviewTarget | null>(null);
   const focusReviewFor = useRef<string | null>(null);
@@ -164,14 +166,17 @@ export function StudioSplit({
         // The first send ended with no answer announced (an answer's brief names the session before its `end`): the panel's alert
         // is in the chat, so at 360px the person is taken back there rather than left on an empty plan (Probe on M1). Its session,
         // if the response made one, is the current one from now on.
-        if (a.phase === "end" && firstSend.current && current.current === null) {
+        if (a.phase === "end" && firstSend.current && current.current === null && !(a.session_id && foreign.current.has(a.session_id))) {
           firstSend.current = false;
           current.current = a.session_id;
           setPhase(null);
           setTab("chat");
           return;
         }
-        if (a.session_id !== current.current) return;
+        if (a.session_id !== current.current) {
+          if (a.session_id) foreign.current.add(a.session_id);
+          return;
+        }
         if (a.phase === "end") firstSend.current = false;
         setPhase(a.phase === "end" ? null : a.phase);
       }),

@@ -266,7 +266,7 @@ describe("caps and refusals, inside the shell, with their remedy", () => {
     expect(bodies[1].request_id).toBe(bodies[0].request_id);
   });
 
-  // 0275: a failed answer by its remedy, "this didn't use a turn" only on the database's word, and no Retry for a fix on our side.
+  // 0275: a failed answer by its remedy, "this message wasn't counted" only on the database's word, and no Retry for a fix on our side.
   it("an outage the database did not charge: try again in a minute, not charged, and a Retry", async () => {
     f.turn = { status: 502, body: { error: "model_failed", reason: "vendor_unavailable", charged: false, session: { id: S1 } } };
     mount();

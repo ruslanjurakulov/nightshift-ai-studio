@@ -4,7 +4,7 @@
  * verdict. What would break, and which test says so:
  *  - a reload while the first answer is still being written shown as "interrupted" on the browser's own guess: it may say so only
  *    after the server's read says `unanswered` with reason `interrupted` (0275 answers that for a call pending past 600 s);
- *  - "This didn't use a turn" said without the server's `charged: false`;
+ *  - "This message wasn't counted" said without the server's `charged: false`;
  *  - Retry offered for our side's account or setup, or withheld for a transient failure, in any locale;
  *  - the research Retry sending the stored message twice on a double press, or sending the words as a new message;
  *  - a code reaching the page as text.

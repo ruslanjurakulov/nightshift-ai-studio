@@ -24,7 +24,7 @@ export const aiChatEn = {
     unknown: "Nightshift AI couldn’t answer this message. Try again; contact support if it keeps happening.",
     model_failing: "Too many of your recent answers failed, so Nightshift AI is paused for you for now. Try again later; contact support if it continues.",
     model_failing_until: "Too many of your recent answers failed, so Nightshift AI is paused for you until {time}. Try again then; contact support if it continues.",
-    notCharged: "This didn’t use a turn.",
+    notCharged: "This message wasn’t counted.",
   },
   researchContext: {
     openCurrent: "View current data",

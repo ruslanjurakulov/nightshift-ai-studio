@@ -31,6 +31,7 @@ import { pluralForm } from "@/lib/plural";
 // The gate's client-safe vocabulary (#898): the codes and their remedies are the gate's own, never retyped here.
 import { CHAT_GATE_REMEDY, isChatGateError, type ChatGateRemedy, type ChatGateVerdict } from "@/lib/brain/chat-gate";
 import { failureClass, failureWords } from "@/lib/brain/failure";
+import { formatDayTime } from "@/lib/date-format";
 import { BrainStreamCut, readBrainAnswer, type BrainPhase, type BrainStreamEvent, type StreamWindowPart } from "@/lib/brain/stream-events";
 import { clearBrainActivity, dispatchBrainCanvas } from "@/lib/brain/canvas-events";
 import "./nightshift-ai-panel.css";
@@ -636,7 +637,8 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     }
     const words = failureWords({ ...c.failed, refused: c.errors.content_refused }, why, r.value.charged);
     setRestoreFailed(false);
-    setProblem({ text: words.text, code: `failed_${words.cls}`, retry: words.retry ? () => retryTurn.current(sid) : null });
+    setProblem({ text: words.text, code: `failed_${words.cls}`, retry: words.retry ? () => retryTurn.current(sid) : null,
+                 action: actionFor("model_failed", { reason: why }) });
   };
 
   useEffect(() => {
@@ -861,14 +863,15 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       if (typeof d.chapter === "number") return fmt(c.errors.prompt_too_long_chapter, { chapter: d.chapter, limit: d.limit });
       if (typeof d.scene === "number") return fmt(c.errors.prompt_too_long, { scene: d.scene, limit: d.limit });
     }
-    // 0275: a failed answer by its remedy class (the model and its provider stay hidden), and "this didn't use a turn" only on the
+    // 0275: a failed answer by its remedy class (the model and its provider stay hidden), and "this message wasn't counted" only on the
     // database's word (`charged: false`).
     if (e === "model_failed") return failureWords({ ...c.failed, refused: c.errors.content_refused }, d.reason, d.charged).text;
     // 0275: when the person's ceiling clears (the oldest counted call a day old), with the day: it can be tomorrow (Lens L-M2).
     if (e === "chat_model_failing") {
       const at = typeof d.until === "string" ? Date.parse(d.until) : Number.NaN;
       return Number.isFinite(at)
-        ? fmt(c.failed.model_failing_until, { time: new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(at) })
+        // The app's own month table: stock Intl prints "M12" for Uzbek (Pixel on M1).
+        ? fmt(c.failed.model_failing_until, { time: formatDayTime(new Date(at), locale) })
         : c.failed.model_failing;
     }
     // The model is the owner's choice and hidden from customers: an unavailable model reads as "unavailable right now".
@@ -876,14 +879,23 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     return c.errors.unavailable;
   };
 
+  const loginHref = () =>
+    `/login?next=${encodeURIComponent(typeof window === "undefined" ? `/${channelSlug}/studio` : window.location.pathname + window.location.search)}`;
+
   /** Where a refusal is fixed, when that is a place in the app (or the support address) rather than another press. */
-  const actionFor = (e: string, d?: Record<string, unknown>): NonNullable<Problem>["action"] => {
+  const actionFor = (e: string, d?: Record<string, unknown>, status?: number): NonNullable<Problem>["action"] => {
     const plans = `/${encodeURIComponent(channelSlug)}/credits#plans`;
+    // The session ended: "Sign in again" is a way back only with the key to it (Pixel on M1), returning here after.
+    if (status === 401) return { href: loginHref(), label: c.signIn };
     if (e === "chat_plan_required") return { href: plans, label: c.upgrade };
     if (e === "chat_daily_cap") return { href: plans, label: c.seePlans };
     // The 18+ question is asked once, on Create (AgeGate, 0192); an "under 18" answer is not changed in the app: support is.
     if (e === "adult_attestation_required") return { href: `/${encodeURIComponent(channelSlug)}/create`, label: c.confirmAge };
     if (e === "adult_only_service") return { href: LEGAL.contactEmail ? `mailto:${LEGAL.contactEmail}` : CONTACT_HREF, label: t.age.contact };
+    // A model failure whose fix is on our side has no Retry: support is the way on, never a dead end (Pixel on M1).
+    if (e === "model_failed" && failureClass(d?.reason) === "operator") {
+      return { href: LEGAL.contactEmail ? `mailto:${LEGAL.contactEmail}` : CONTACT_HREF, label: c.gate.contact };
+    }
     // The plan needs more of today's messages than are left: a larger plan has more (Pixel minor). Not when the cap is the person's
     // own (0199's per_user_daily, one global setting): no plan raises it, so a "See plans" key would name a remedy that is not one
     // (Lens round 3). The words say to wait instead.
@@ -902,7 +914,11 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       </p>
       {(p.retry || p.action) && (
         <div className="flex flex-wrap gap-2">
-          {p.retry && <button type="button" className="btn-quiet min-h-11 px-3 text-sm" onClick={p.retry} disabled={busy}>{p.retryLabel ?? c.retry}</button>}
+          {p.retry && <button type="button" className="btn-quiet min-h-11 px-3 text-sm" onClick={() => {
+            // The key goes with the problem it answers: focus is put in the message box first, never dropped to the page (Pixel on M1).
+            document.getElementById(INPUT_ID)?.focus();
+            p.retry?.();
+          }} disabled={busy}>{p.retryLabel ?? c.retry}</button>}
           {p.action &&
             (p.action.href.startsWith("mailto:") ? (
               <a className="btn-quiet inline-flex min-h-11 items-center px-3 text-sm" href={p.action.href}>{p.action.label}</a>
@@ -1066,7 +1082,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
           // A project's conversation is said in words only: its code is never put on the page, not even as a data attribute.
           code: d.error === "film_conversation" ? "" : String(d.error ?? ""),
           retry: retryable ? (taken ? () => void run(label, { action: "retry", session: sid }) : () => void run(label, body)) : null,
-          action: actionFor(String(d.error), d),
+          action: actionFor(String(d.error), d, res.status),
         });
         return false;
       }
@@ -1264,7 +1280,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
                      retry: checkAgain ? () => void choose(index) : noRetry ? null : () => void choose(index),
                      retryLabel: checkAgain ? c.checkAgain : undefined,
                      action: d.error === "plan_superseded" && typeof d.film_id === "string"
-                       ? { href: editorHref(d.film_id), label: c.openProject } : actionFor(String(d.error), d) });
+                       ? { href: editorHref(d.film_id), label: c.openProject } : actionFor(String(d.error), d, res.status) });
         return;
       }
       setAsking(null);
@@ -1513,7 +1529,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
         <div role="alert" className="flex flex-col gap-2">
           <p>{c.errors.session_ended}</p>
           <Link className="btn-primary inline-flex min-h-11 items-center justify-center px-4 text-sm"
-                href={`/login?next=${encodeURIComponent(typeof window === "undefined" ? `/${channelSlug}/studio` : window.location.pathname + window.location.search)}`}>{c.signIn}</Link>
+                href={loginHref()}>{c.signIn}</Link>
         </div>
       );
     if (noBrain)

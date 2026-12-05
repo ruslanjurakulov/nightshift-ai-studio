@@ -427,7 +427,7 @@ describe("recovering an edited research starter", () => {
     attemptState = "unanswered";
     attemptExtra = { reason: "interrupted", charged: false };
     openDraft();
-    const words = "The answer was interrupted before it was saved. Ask again. This didn’t use a turn.";
+    const words = "The answer was interrupted before it was saved. Ask again. This message wasn’t counted.";
     await screen.findByText(words);
     expect(requests).toEqual([]);
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Try again" })));

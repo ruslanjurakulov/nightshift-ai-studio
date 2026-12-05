@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
  * Brain M1 (migration 0275): each vendor answer read by its REMEDY (rule 6), and each code worded for a customer by its remedy class.
  * What breaks if these move: an outage told "check the account" (or a dead account told "try in a minute"); a 504 read as an outage
  * rather than a deadline; a code the database's CHECK does not know (its label is then refused and lost); a customer told about "your
- * key", the provider or the model; "this didn't use a turn" said without the database's word.
+ * key", the provider or the model; "this message wasn't counted" said without the database's word.
  *
  * The Google bodies are the documented ones (aistudio.google.com/docs/api-errors): status and its canonical name.
  */

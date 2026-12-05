@@ -192,6 +192,8 @@ export function PlanColumn({ initialSession, children, editorScope = null }: {
   }, [session]);
   /** A send is out and has not been answered: an "end" with no answer since is a failed turn (Pixel M3). */
   const awaiting = useRef(false);
+  /** Sessions whose activity reached this column while not its own: a first send's `end` naming one of them is not that send's. */
+  const foreign = useRef<Set<string>>(new Set());
   const [noAnswer, setNoAnswer] = useState(false);
   // The ids on the last board drawn; null: nothing drawn yet for a conversation that was already there (open, refresh, switch), so
   // what it has is not news. A new conversation started here (a send with no id yet) arrives card by card.
@@ -233,7 +235,23 @@ export function PlanColumn({ initialSession, children, editorScope = null }: {
         // "planning", "saving", "pricing" and "end" are about the conversation they name: another one's (a wait that outlived a
         // New chat) moves
         // nothing here, and never brings its plan back beside a new chat (Lens H1).
-        if (!mine) return;
+        // A first send (its "thinking" named no session) whose response made a session and then failed: its `end` names that
+        // session. It is this column's own turn, so the column follows it and says it got no answer, rather than planning for good
+        // (Pixel on M1; StudioSplit takes the same end).
+        if (!mine && a.phase === "end" && awaiting.current && sessionRef.current === null && typeof a.session_id === "string"
+            && !foreign.current.has(a.session_id)) {
+          awaiting.current = false;
+          sessionRef.current = a.session_id;
+          setOwn({ sid: a.session_id });
+          setNoAnswer(true);
+          setActivity(a);
+          return;
+        }
+        if (!mine) {
+          // A conversation that spoke here without being this column's (a wait that outlived a New chat) never becomes it.
+          if (typeof a.session_id === "string") foreign.current.add(a.session_id);
+          return;
+        }
         if (a.phase === "end" && awaiting.current) {
           awaiting.current = false;
           setNoAnswer(true);

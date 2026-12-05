@@ -275,7 +275,7 @@ describe("outcomes that are not vendor_error keep their pre-0275 bodies", () => 
 describe("the Free trial in the fallback", () => {
   // 0275's ai_chat_trial_left counts what ai_chat_call_charged charges: a vendor_error with no output is given back to the trial.
   // When the re-read fails, a fallback that kept the RESERVE's trial_left (taken with this call counted) showed one trial message
-  // fewer than the database has, beside "This didn't use a turn" (rule 5). Fixed: on the database's `charged: false`, it is given back.
+  // fewer than the database has, beside "This message wasn't counted" (rule 5). Fixed: on the database's `charged: false`, it is given back.
   it("a forgiven failure on the Free trial, re-read lost: trial_left is given back as the database gives it back", async () => {
     state.reserve = { call_id: "call-1", used: 0, limit: null, trial_left: 2 };
     state.label = { data: { call_id: "call-1", error_code: "vendor_unavailable", charged: false }, error: null };
