@@ -324,15 +324,22 @@ export function DeveloperConsole({
   const [paidTick, setPaidTick] = useState(0);
 
   const load = useCallback(async () => {
-    const supabase = createClient();
-    if (!supabase) return;
-    const { data, error } = await supabase.rpc("api_console", { p_org: orgId });
-    if (error) {
-      setState(isMissing(error) ? "missing" : "error");
-      return;
+    try {
+      const supabase = createClient();
+      if (!supabase) {
+        setState("error");
+        return;
+      }
+      const { data, error } = await supabase.rpc("api_console", { p_org: orgId });
+      if (error || !data) {
+        setState(isMissing(error) ? "missing" : "error");
+        return;
+      }
+      setInfo(data as Console);
+      setState("ready");
+    } catch {
+      setState("error");
     }
-    setInfo(data as Console);
-    setState("ready");
   }, [orgId]);
 
   useEffect(() => {
@@ -383,8 +390,12 @@ export function DeveloperConsole({
         <BalanceStrip info={null} loading={state === "loading"} locale={locale} topup={topup} top={top} />
         {state === "loading" ? (
           <div className="panel min-h-[700px] p-5 text-sm text-[var(--color-muted)] sm:p-6 lg:min-h-[260px]">…</div>
+        ) : state === "missing" ? (
+          <div className="panel p-5 sm:p-6 text-sm text-[var(--color-muted)]">{d.notMigrated}</div>
         ) : (
-          <div className="panel p-5 sm:p-6 text-sm text-[var(--color-muted)]">{state === "missing" ? d.notMigrated : d.loadFailed}</div>
+          <div className="panel p-5 sm:p-6">
+            <ErrorState compact message={d.loadFailed} onRetry={load} retryFocusId="main" />
+          </div>
         )}
         {/* The connected apps do not depend on the API being set up: still reachable. */}
         {state !== "loading" ? connectedApps : null}

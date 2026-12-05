@@ -126,19 +126,15 @@ export async function revokeVaultToken(
   }
 }
 
-/**
- * Connection status for every channel the caller can view. `available` is
- * false when 0022 is not applied — the page then says so instead of showing
- * every channel as "not connected".
- */
-export async function fetchTokenStatuses(): Promise<{ available: boolean; rows: ChannelTokenStatus[] }> {
+/** Connection status for every channel the caller can view. */
+export async function fetchTokenStatuses(): Promise<{ available: boolean; readFailed: boolean; rows: ChannelTokenStatus[] }> {
   const supabase = await createClient();
-  if (!supabase) return { available: false, rows: [] };
+  if (!supabase) return { available: false, readFailed: false, rows: [] };
   try {
     const { data, error } = await supabase.rpc("channel_token_status", { p_channel_id: null });
-    if (error) return { available: false, rows: [] };
-    return { available: true, rows: coerceTokenStatuses(data) };
+    if (error) return { available: false, readFailed: !isMissingFunction(error), rows: [] };
+    return { available: true, readFailed: false, rows: coerceTokenStatuses(data) };
   } catch {
-    return { available: false, rows: [] };
+    return { available: false, readFailed: true, rows: [] };
   }
 }

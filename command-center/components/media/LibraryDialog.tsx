@@ -24,6 +24,8 @@ export function LibraryDialog({
   children,
   footer,
   wide = false,
+  desktopWidth = wide ? 520 : 420,
+  scrollLabel,
   busy = false,
   testId,
   side = false,
@@ -49,6 +51,9 @@ export function LibraryDialog({
   children?: ReactNode;
   footer?: ReactNode;
   wide?: boolean;
+  desktopWidth?: number;
+  /** Make read-only scrolling content reachable by keyboard when it has no controls of its own. */
+  scrollLabel?: string;
   /** While a request runs, Escape and the scrim do not close it (the answer has somewhere to land). */
   busy?: boolean;
   testId?: string;
@@ -65,7 +70,7 @@ export function LibraryDialog({
         data-testid={testId}
         data-placement={side ? "side" : "center"}
         closeLabel={null}
-        style={{ "--ui-sheet-w": wide ? "520px" : "420px" } as CSSProperties}
+        style={{ "--ui-sheet-w": `${desktopWidth}px` } as CSSProperties}
         ref={card}
         // No description: say so to Radix (an explicit undefined), rather than describing the dialog by its own title again.
         {...(description ? {} : { "aria-describedby": undefined })}
@@ -105,7 +110,16 @@ export function LibraryDialog({
             <X className="size-4" aria-hidden />
           </SheetClose>
         </div>
-        {children && <div className="min-h-0 flex-1 overflow-y-auto px-5 py-2">{children}</div>}
+        {children && (
+          <div
+            role={scrollLabel ? "region" : undefined}
+            aria-label={scrollLabel}
+            tabIndex={scrollLabel ? 0 : undefined}
+            className="min-h-0 flex-1 overflow-y-auto px-5 py-2"
+          >
+            {children}
+          </div>
+        )}
         {footer && (
           <div className="flex flex-wrap items-center justify-end gap-2 px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3">{footer}</div>
         )}

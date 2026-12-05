@@ -1,7 +1,7 @@
 /* The guided create flow: one idea per step, plain words, big targets.
    The flow IS the page's lit desk (docs/design/app-redesign-1/NOTES.md): one surface, its edge lit, the four steps
    ruled and numbered inside it. A card outside the desk (a waiting note, a channel) is a small quiet box.
-   Controls inside keep the 3:1 edge from the tokens (docs/design/APP_KREA.md). */
+   Controls inside keep the 3:1 edge from the tokens (docs/design/APP_LEADER_B.md). */
 
 .fl {
   display: flex;
@@ -160,7 +160,7 @@
   box-shadow: inset 0 0 0 1.5px var(--ns-rule-strong);
   color: var(--ns-on-amber);
 }
-.fl-option[aria-checked="true"] .fl-option-mark { background: var(--ns-amber); box-shadow: none; }
+.fl-option[aria-checked="true"] .fl-option-mark { background: var(--ds-focus); box-shadow: none; color: var(--ds-on-select); }
 .fl-option-text { display: flex; flex-direction: column; min-width: 0; font-size: 1rem; line-height: 1.3; }
 .fl-option-sub { font-size: var(--ns-t-ui); color: var(--color-muted); }
 

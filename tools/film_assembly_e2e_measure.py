@@ -279,7 +279,7 @@ def run(args) -> dict:
     db = build_film(work, aspect=args.aspect, seconds=args.seconds, scene_s=args.scene_s, resolution=args.resolution,
                     transition=args.transition, captions=args.captions, music=not args.no_music)
     tools = ml.Tools(ffprobe=shutil.which("ffprobe"), ffmpeg=shutil.which("ffmpeg"))
-    deps = fa.Deps(env={fa.ENABLE_ENV: "on"}, transcribe=lambda p, lang: (_ for _ in ()).throw(
+    deps = fa.Deps(env={fa.ENABLE_ENV: "on"}, transcribe=lambda p, lang, mime: (_ for _ in ()).throw(
         RuntimeError("words are in the take's params; whisper is measured separately")))
     if args.assume_free_mb is not None:
         deps.free_mb = lambda p: float(args.assume_free_mb)

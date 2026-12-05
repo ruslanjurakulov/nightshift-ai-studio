@@ -85,9 +85,11 @@ export function PageHeader({
   subtitle,
   actions,
   compactPhone = false,
+  titleFocusId,
 }: {
   icon: PageIcon;
   title: React.ReactNode;
+  titleFocusId?: string;
   subtitle?: React.ReactNode;
   actions?: React.ReactNode;
   /** A tool page whose controls should start on the first phone screen: below sm the slug line and the lead line are left out (the title stays, it is the page's h1). */
@@ -103,7 +105,7 @@ export function PageHeader({
       </div>
       <div className="ns-pagehead-row">
         <div className="min-w-0">
-          <h1 className="t-hero">{title}</h1>
+          <h1 className="t-hero" id={titleFocusId} tabIndex={titleFocusId ? -1 : undefined}>{title}</h1>
           {subtitle && <p className="t-lead mt-3">{subtitle}</p>}
         </div>
         {/* Wraps under the title on a phone: several actions side by side are wider

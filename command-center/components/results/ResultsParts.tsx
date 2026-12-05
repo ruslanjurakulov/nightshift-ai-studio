@@ -126,7 +126,12 @@ export function sortVideos(videos: readonly VideoResult[], sort: VideoSort): Vid
   });
 }
 
-export function VideoTable({ videos, sort, onSort, videosHref }: { videos: readonly VideoResult[]; sort: VideoSort; onSort: (s: VideoSort) => void; videosHref: string }) {
+export function VideoTable({ videos, sort, onSort, videoPaths }: {
+  videos: readonly VideoResult[];
+  sort: VideoSort;
+  onSort: (s: VideoSort) => void;
+  videoPaths: Readonly<Partial<Record<string, string>>>;
+}) {
   const { t, locale, fmt } = useI18n();
   const r = t.resultsDashboard;
   const rows = sortVideos(videos, sort);
@@ -160,6 +165,7 @@ export function VideoTable({ videos, sort, onSort, videosHref }: { videos: reado
             const rd = v.reading;
             const title = v.title ?? r.untitled;
             const watchUrl = youtubeWatchUrl(v.videoId);
+            const videoPath = Object.hasOwn(videoPaths, v.channelId) ? videoPaths[v.channelId] : undefined;
             const dur = rd && rd.avgViewSeconds !== null ? formatDuration(rd.avgViewSeconds) : null;
             return (
               <tr key={v.videoId}>
@@ -168,9 +174,9 @@ export function VideoTable({ videos, sort, onSort, videosHref }: { videos: reado
                   <span>{title}</span>
                   {v.format === "short" && <span className="rd-badge">{r.shortBadge}</span>}
                   <span className="rd-links">
-                    <Link href={`${videosHref}/${encodeURIComponent(v.videoId)}`} aria-label={fmt(r.detailsFor, { title })}>
+                    {videoPath && <Link href={`${videoPath}/${encodeURIComponent(v.videoId)}`} aria-label={fmt(r.detailsFor, { title })}>
                       {r.details}
-                    </Link>
+                    </Link>}
                     {watchUrl && (
                       <a href={watchUrl} target="_blank" rel="noopener noreferrer" aria-label={fmt(r.watchOnYoutube, { title })}>
                         YouTube <ExternalLink size={12} aria-hidden />

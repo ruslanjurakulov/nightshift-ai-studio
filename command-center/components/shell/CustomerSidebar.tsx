@@ -10,7 +10,7 @@ import { revealHiddenStudioAi } from "@/lib/brain/dock-nav";
 import { useChannelPath } from "@/lib/channels-client";
 import { CUSTOMER_SIDEBAR, customerRail, sidebarCurrent, type NavItem } from "@/lib/navigation";
 import { AccountMenu } from "@/components/account/AccountMenu";
-import { ICONS } from "@/components/navigation/navIcons";
+import { NavGlyph } from "@/components/navigation/NavGlyph";
 import { useShell } from "@/components/shell/ShellContext";
 import { Wordmark } from "@/components/site/Wordmark";
 import type { AccountPlan } from "@/lib/account";
@@ -71,13 +71,16 @@ export function CustomerSidebar({
 
   return (
     <SharedLayout id="customer-sidebar">
+      {/* Both this and the top bar are z-30 and the bar comes later, so the account sheet (wider than the sidebar, opening
+          upwards from the card) was drawn under the bar with its Close key half hidden. While the sheet is open the sidebar
+          rises one step (z-40); dialogs (z-50, portalled) stay above it. */}
       {/* layoutRoot: the sidebar is pinned to the viewport (sticky), so the
           plate measures itself against the sidebar, not the scrolled page. */}
       <MAside
         layoutRoot
         id="customer-sidebar"
         data-collapsed={collapsed ? "true" : "false"}
-        className="shell-sidebar sticky top-0 z-30 hidden h-dvh shrink-0 flex-col lg:flex"
+        className="shell-sidebar sticky top-0 z-30 hidden h-dvh shrink-0 flex-col has-[[data-account-sheet]]:z-40 lg:flex"
         onMouseOver={(e) => showTip(e.target as Element)}
         onMouseLeave={() => setTip(null)}
         onFocus={(e) => showTip(e.target as Element, true)}
@@ -171,7 +174,6 @@ function FooterList({ items, current, collapsed }: { items: readonly NavItem[]; 
 function Row({ item, current, collapsed }: { item: NavItem; current: string | null; collapsed: boolean }) {
   const { t } = useI18n();
   const path = useChannelPath();
-  const Icon = ICONS[item.key];
   // "Credits" in the rail, "Plans & credits" here: the page holds both.
   const label = item.key === "credits" ? t.shell.plansCredits : t.nav[item.key];
   const on = current === item.key;
@@ -181,7 +183,7 @@ function Row({ item, current, collapsed }: { item: NavItem; current: string | nu
       <Link href={path(item.href)} onNavigate={item.key === "nightshiftAi" ? revealHiddenStudioAi : undefined}
         aria-current={on ? (exact ? "page" : "location") : undefined} className={rowClass(on)} data-tip={collapsed ? label : undefined}>
         {on && <Plate id={PLATE} />}
-        <Icon aria-hidden className="shell-icon size-[18px]" strokeWidth={1.9} />
+        <NavGlyph name={item.key} variant={on ? "filled" : "regular"} className="shell-icon size-5" />
         <span className={collapsed ? "sr-only" : "truncate"}>{label}</span>
       </Link>
     </li>

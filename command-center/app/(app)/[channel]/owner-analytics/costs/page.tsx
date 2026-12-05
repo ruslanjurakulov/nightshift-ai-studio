@@ -1,10 +1,12 @@
+import { ReportTableRegion } from "@/components/owner-analytics/ReportTableRegion";
 import { CardHead, HubFrame, HubState, Kpi, hubContext } from "@/components/owner-analytics/HubFrame";
+import { ReportReadWarning } from "@/components/owner-analytics/ReportReadWarning";
 import { Bars } from "@/components/owner-analytics/DrillChart";
 import { DataTable } from "@/components/owner-analytics/DataTable";
 import { BalanceForm, CostEntryForm, DeleteCost } from "@/components/owner-analytics/CostForms";
 import { readBalances, readCostEntries } from "@/lib/server/owner-analytics";
 import { readMoneyFor, readSpendFor } from "@/lib/server/owner-analytics-data";
-import { grossProfit, monthlyResults, summarizeSpend } from "@/lib/owner-analytics/costs";
+import { costReadNotice, grossProfit, monthlyResults, summarizeSpend } from "@/lib/owner-analytics/costs";
 import { costEntriesTable, monthlyTable, spendModelsTable, spendProvidersTable } from "@/lib/owner-analytics/cost-tables";
 import { applyScope } from "@/lib/owner-analytics/money";
 import { tashkentDay, tashkentDayStartUtc } from "@/lib/owner-analytics/period";
@@ -100,33 +102,37 @@ export default async function OwnerAnalyticsCosts({ searchParams }: { searchPara
               note: `${d.costRows}: ${n$(x.total.rows + x.internal.rows)} · ${d.unpriced}: ${n$(x.total.unpriced + x.internal.unpriced)}`,
             }))}
           />
-          <DataTable table={spendProvidersTable(d, sp, p, present)} id="oa-costs-providers" unknownText={d.unknown} emptyText={d.noData} format={[undefined, undefined, money$, n$, n$, money$]} />
+          <DataTable table={spendProvidersTable(d, sp, p, present)} id="oa-costs-providers" label={d.spendByProvider} unknownText={d.unknown} emptyText={d.noData} format={[undefined, undefined, money$, n$, n$, money$]} />
         </section>
         <section className="oa-card">
           <CardHead title={d.spendByModel} what="costs.models" ctx={ctx} />
-          <DataTable table={spendModelsTable(d, sp, p, present)} id="oa-costs-models" unknownText={d.unknown} emptyText={d.noData} format={[undefined, undefined, money$, n$, n$]} />
+          <DataTable table={spendModelsTable(d, sp, p, present)} id="oa-costs-models" label={d.spendByModel} unknownText={d.unknown} emptyText={d.noData} format={[undefined, undefined, money$, n$, n$]} />
         </section>
       </div>
 
       <section className="oa-card">
-        <CardHead title={d.monthly} what="costs.monthly" ctx={ctx} note={d.monthlyNote} />
+        <CardHead title={d.monthly} what={entries.ok ? "costs.monthly" : undefined} ctx={ctx} note={d.monthlyNote} />
         <DataTable
           table={monthlyTable(d, months, p, present)}
-          id="oa-costs-monthly"
+          id="oa-costs-monthly" label={d.monthly}
           unknownText={d.unknown}
           emptyText={d.noData}
           format={[undefined, undefined, money$, money$, money$, money$, money$]}
-          nullText={[undefined, undefined, undefined, undefined, undefined, d.notEntered, undefined]}
+          nullText={[undefined, undefined, undefined, undefined, undefined, entries.ok ? d.notEntered : d.notRead, undefined]}
         />
       </section>
 
       <section className="oa-card">
-        <CardHead title={d.costEntries} what="costs.entries" ctx={ctx} />
+        <CardHead title={d.costEntries} what={entries.ok ? "costs.entries" : undefined} ctx={ctx} headingId="oa-cost-entries-title" />
         {!entries.ok ? (
-          <p className="oa-note" data-tone="warn">{entries.reason === "missing" ? d.costsNotEnabled : d.readFailed}</p>
+          <ReportReadWarning
+            message={costReadNotice([entries.reason])?.kind === "not_enabled" ? d.costsNotEnabled : d.costEntriesReadFailed}
+            retryFocusId={entries.reason === "error" ? "oa-cost-entries-title" : undefined}
+            unsavedForms={!present}
+          />
         ) : (
           <>
-            <div className="oa-table-wrap">
+            <ReportTableRegion label={d.costEntries}>
               <table>
                 <thead>
                   <tr>
@@ -141,7 +147,7 @@ export default async function OwnerAnalyticsCosts({ searchParams }: { searchPara
                   {costEntryRows(costEntriesTable(d, costEntries, p, present).rows, costEntries, money$, present)}
                 </tbody>
               </table>
-            </div>
+            </ReportTableRegion>
             {costEntries.length === 0 && <p className="oa-empty">{d.noData}</p>}
             {!present && <CostEntryForm maxMonth={tashkentDay(ctx.now)} />}
           </>
@@ -149,13 +155,17 @@ export default async function OwnerAnalyticsCosts({ searchParams }: { searchPara
       </section>
 
       <section className="oa-card">
-        <CardHead title={d.balances} ctx={ctx} note={d.balancesNote} />
+        <CardHead title={d.balances} ctx={ctx} note={d.balancesNote} headingId="oa-cost-balances-title" />
         {!balances.ok ? (
-          <p className="oa-note" data-tone="warn">{d.readFailed}</p>
+          <ReportReadWarning
+            message={costReadNotice([balances.reason])?.kind === "not_enabled" ? d.costsNotEnabled : d.balancesReadFailed}
+            retryFocusId={balances.reason === "error" ? "oa-cost-balances-title" : undefined}
+            unsavedForms={!present}
+          />
         ) : balances.data.length === 0 ? (
           <p className="oa-empty">{d.noBalances}</p>
         ) : (
-          <div className="oa-table-wrap">
+          <ReportTableRegion label={d.balances}>
             <table>
               <thead>
                 <tr>
@@ -184,7 +194,7 @@ export default async function OwnerAnalyticsCosts({ searchParams }: { searchPara
                 ))}
               </tbody>
             </table>
-          </div>
+          </ReportTableRegion>
         )}
         {!present && (
           <>

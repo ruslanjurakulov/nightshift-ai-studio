@@ -255,6 +255,7 @@ class OutputsIntoTheLibrary(Base):
         """The provider was paid before this claim: refusing before the poll would lose the call's one cost row."""
         usage = cw.ProviderUsage(provider="acme", unit="image", quantity=1)
         q = SourceQueue(job(provider_task_id="task-7"))
+        q.has_cost = lambda job_id: bool(q.costs)  # the database says the call has no row yet (resumed_call, 0263)
         a = RecordingAdapter(usage=usage)
         self.worker(q, a, library=None).run_once()
         self.assertEqual(a.log, [("poll", "task-7")])
