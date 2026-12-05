@@ -369,9 +369,10 @@ def test_the_lab_takes_0265_off_with_the_chain_and_puts_it_back_last(conn, sc):
         # check) and 0273 (the vendor balance guard, one marked hunk by anchor, last of all) follow it, in that order.
         # 0264 (on 0239's film_price) comes right before it.
         after = seq[seq.index(sec_db.MIGRATION_0265.name) + 1:]
-        assert after == [f for f in ("0266_geo_claim_carry.sql", "0277_film_no_bytedance.sql", sec_db.MIGRATION_0273.name)
-                         if f in after], (name, after)
-        assert seq[-1] == sec_db.MIGRATION_0273.name, name
+        # 0285 (the channel pipeline's gate, on 0273's reader) follows 0273, last of all.
+        assert after == [f for f in ("0266_geo_claim_carry.sql", "0277_film_no_bytedance.sql", sec_db.MIGRATION_0273.name,
+                                     sec_db.MIGRATION_0285.name) if f in after], (name, after)
+        assert seq[-2:] == [sec_db.MIGRATION_0273.name, sec_db.MIGRATION_0285.name], name
         assert seq.index(sec_db.MIGRATION_0264.name) < seq.index(sec_db.MIGRATION_0265.name), name
         assert seq.index("0228_music_per_request_price.sql") < seq.index(sec_db.MIGRATION_0265.name), name
 
@@ -391,7 +392,7 @@ def test_the_file_needs_0228_its_guard_refuses_a_hand_edit_and_its_rollback_rest
         # everything, without 0228 (and so without this file): creative_price is 0224's
         sec_db.apply_files(base, [f for f in sec_db.build_sequence()
                                   if f.name not in ("0228_music_per_request_price.sql", sec_db.MIGRATION_0265.name,
-                                                    sec_db.MIGRATION_0273.name)])
+                                                    sec_db.MIGRATION_0273.name, sec_db.MIGRATION_0285.name)])
         d = Db(base)
         assert _md5(d) == sec_db.CREATIVE_PRICE_0224
         with pytest.raises(Exception) as cm:
@@ -445,7 +446,8 @@ def test_a_creative_price_handed_to_another_owner_is_refused_by_the_file_and_its
     rb = sec_db.ROLLBACK_0265.read_text(encoding="utf-8")
     try:
         sec_db.apply_files(base, [f for f in sec_db.build_sequence()
-                                  if f.name not in (sec_db.MIGRATION_0265.name, sec_db.MIGRATION_0273.name)])
+                                  if f.name not in (sec_db.MIGRATION_0265.name, sec_db.MIGRATION_0273.name,
+                                                    sec_db.MIGRATION_0285.name)])
         d = Db(base)
         assert _md5(d) == sec_db.CREATIVE_PRICE_0228
         d.su("do $$ begin if not exists (select 1 from pg_roles where rolname = 'ns_owner_drift') then "

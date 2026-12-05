@@ -727,6 +727,7 @@ def test_applies_replays_and_rolls_back_on_every_creative_price_base(base):
     admin, name, dsn = scratch("ns_vendor_base")
     try:
         with psycopg.connect(dsn, autocommit=True) as c:
+            sec_db.take_off_0285(c)  # 0285 calls 0273's state reader: 0273's rollback refuses while it is on
             c.execute(sec_db.rollback_0273_body())
             if F0265 in merged and F0265 not in BASES[base]:
                 c.execute(sec_db.rollback_0265_body())   # 0265 is on main: this base is 0228's body without it
@@ -761,6 +762,7 @@ def test_the_anchor_missing_stops_the_file_and_names_the_fix():
     admin, name, dsn = scratch("ns_vendor_drift")
     try:
         with psycopg.connect(dsn, autocommit=True) as c:
+            sec_db.take_off_0285(c)  # 0285 calls 0273's state reader: 0273's rollback refuses while it is on
             c.execute(sec_db.rollback_0273_body())
             body = c.execute(f"select pg_get_functiondef('{CP}'::regprocedure)").fetchone()[0]
             c.execute(body.replace("if not public.model_is_available(mdl) then", "if not public.model_is_available(lower(mdl)) then", 1))
@@ -838,6 +840,8 @@ def test_applying_0273_twice_and_its_rollback_twice_is_one_run_each_and_never_an
     way the integration and the SQL editor send it: whole, with no transaction of its own."""
     admin, name, dsn = scratch("ns_vendor_twice")
     try:
+        with psycopg.connect(dsn, autocommit=True) as c:
+            sec_db.take_off_0285(c)  # 0285 calls 0273's state reader: 0273's rollback refuses while it is on
         sec_db.apply_files(dsn, [ROLLBACK])
         with psycopg.connect(dsn, autocommit=True) as c:
             off = c.execute(CATALOG).fetchone()[0]

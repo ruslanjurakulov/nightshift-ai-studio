@@ -232,7 +232,7 @@ class TheLabAndTheDocs(unittest.TestCase):
         self.assertEqual([LAB[i:LAB.index("\n", i)] for i in later],
                          ['ON_0124 = (*ON_0124, "0266_geo_claim_carry.sql")',
                           'ON_0124 = (*(f for f in ON_0124 if f != "0277_film_no_bytedance.sql"), "0277_film_no_bytedance.sql")',
-                          "ON_0124 = (*ON_0124, MIGRATION_0273.name)"],
+                          "ON_0124 = (*ON_0124, MIGRATION_0273.name, \"0285_channel_vendor_balance_gate.sql\")"],
                          "only 0266, 0277 and then 0273 follow 0265 in ON_0124")
         self.assertLess(LAB.index('ON_0124 = (*ON_0124, "0264_film_scene_dialogue.sql")'), LAB.index(last))
         self.assertIn('ON_0139 = (*(f for f in ON_0139 if f != "0265_preview_price_by_image_size.sql"), '

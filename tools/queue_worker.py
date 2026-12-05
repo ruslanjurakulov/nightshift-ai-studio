@@ -153,6 +153,7 @@ from modules import comment_replies  # noqa: E402
 from modules import credits as credit_rules  # noqa: E402
 from modules import log_redaction  # noqa: E402
 from modules import model_switch  # noqa: E402
+from modules import vendor_balance_gate  # noqa: E402
 from modules.budget import BUDGET_STOP_EXIT  # noqa: E402
 from modules.credential_health import CREDENTIALS_MISSING_EXIT, RECONNECT_REQUIRED_EXIT  # noqa: E402
 from modules.gemini_stages import GEMINI_QUOTA_EXIT  # noqa: E402
@@ -687,6 +688,7 @@ class Worker:
         research=None,
         series_plans=None,
         switches=None,
+        balances=None,
         cost_mirror: Optional[Callable[[str], object]] = None,
     ):
         self.client = client
@@ -741,6 +743,9 @@ class Worker:
         # The owner's model switch (migration 0124, modules/model_switch.py): asked once before a run spends anything. None = off, the
         # default (NIGHTSHIFT_MODEL_SWITCH), and the worker then behaves exactly as it did before the switch existed.
         self.switches = switches
+        # The vendor balance gate (migrations 0273 and 0285, modules/vendor_balance_gate.py): asked once, after the switch and before
+        # a run spends anything, with the voice its runner WILL use. None = not asked (a worker built without Supabase).
+        self.balances = balances
         # The service-key credits client and where a finished run's ledger is
         # read from. None = the worker cannot tell who pays for a job, so it
         # runs none (migration 0041: no unpaid fallback).
@@ -924,6 +929,12 @@ class Worker:
         use = self._switched_off(job, run_env)
         if use is not None:
             return self._finish(job, "failed", model_switch.refusal_text(use), code=model_switch.CODE)
+        # 0285: a vendor this run will spend on (the voice its runner resolves, the footage generators) is known to be empty or below
+        # its floor. Stopped HERE, before the hold is opened and before main.py starts, never sent to another voice or generator
+        # (CLAUDE.md #4); the job fails with a coded reason and its hold comes back like any run that failed before it started.
+        refusal = self._vendor_refused(job, channel_id, "daily", run_env)
+        if refusal is not None:
+            return self._finish(job, "failed", refusal.text(), code=vendor_balance_gate.CODE)
 
         topic = resume_target(job, clean, self.output_dir)
         if topic:
@@ -1020,6 +1031,17 @@ class Worker:
         if use is not None:
             logger.info("job %s: %s provider %s is switched off; the run is not started", job.get("id"), use.kind, use.pipeline)
         return use
+
+    def _vendor_refused(self, job: Mapping, channel_id: str, kind: str, run_env: Mapping[str, str]):
+        """The vendor this run would spend on that is known to be empty or low, or None (also when the gate is not built or the state
+        cannot be read: then the run goes on, and the log says the balance was NOT verified, never that it was enough)."""
+        refusal, warning = vendor_balance_gate.check(self.balances, channel_id, kind, run_env)
+        if warning:
+            logger.warning("job %s: %s", job.get("id"), warning)
+        if refusal is not None:
+            logger.info("job %s: the %s provider %s reads %s; the run is not started", job.get("id"), refusal.role, refusal.provider,
+                        refusal.state)
+        return refusal
 
     def _process_series_plan(self, job: Mapping) -> str:
         """One series-planning job (modules/series_plan_worker.py): plan, answer the database, end the job. No credit hold is opened
@@ -1261,6 +1283,11 @@ class Worker:
         if use is not None:
             self._settle_regeneration(job, regen_id, ok=False, code="model_switched_off", error=model_switch.refusal_text(use))
             return self._finish(job, "failed", model_switch.refusal_text(use), code=model_switch.CODE)
+        # 0285: the generator this scene would be made with is known to be empty or below its floor. Released in full, as above.
+        refusal = self._vendor_refused(job, channel_id, "repair", run_env)
+        if refusal is not None:
+            self._settle_regeneration(job, regen_id, ok=False, code=vendor_balance_gate.CODE, error=refusal.text())
+            return self._finish(job, "failed", refusal.text(), code=vendor_balance_gate.CODE)
 
         outcome = self._execute(job, argv, run_env, channel_row)
         if outcome in ("succeeded", "failed"):
@@ -1766,6 +1793,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     # answers "not in force" until the owner puts the switches in force.
     switches = model_switch.SwitchRest(url, key) if model_switch.enabled(os.environ) else None
     logger.info("model switch: %s", "ON (NIGHTSHIFT_MODEL_SWITCH)" if switches is not None else "off")
+    # Always built: it refuses only a vendor the database KNOWS is empty or low (0273's floors, all but Runway's off by default), and
+    # a state it cannot read lets the run go on as before.
+    balances = vendor_balance_gate.BalanceRest(url, key)
     worker = Worker(QueueClient(url, key), worker_id=args.worker_id,
                     poll_seconds=args.poll_seconds, stale_minutes=args.stale_minutes,
                     grace_seconds=args.grace_seconds, job_timeout_seconds=args.job_timeout_seconds,
@@ -1781,6 +1811,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                                                           worker_id=args.worker_id),
                     series_plans=series_plans,
                     switches=switches,
+                    balances=balances,
                     comments=comments,
                     research=research,
                     visibility=visibility)

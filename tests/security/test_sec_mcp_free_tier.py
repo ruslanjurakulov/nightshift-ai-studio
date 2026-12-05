@@ -53,7 +53,9 @@ ROLLBACK = sec_db.REPO / "docs" / "sql" / "rollback_0147_mcp_free_tier.sql"
 # 0264 (a scene's own sound and its lines) sits on 0239's film_price and film_save_scenes, and 0239's rollback refuses it: off next.
 # 0273 (the vendor balance guard) sits on 0265's creative_price, 0192's api_creative_refusal and 0226's (or 0266's)
 # start_workflow_run, and their rollbacks refuse it: off before them all.
-LATER = [(sec_db.MIGRATION_0273, sec_db.ROLLBACK_0273),
+# 0285 (the channel pipeline's vendor balance gate) calls 0273's reader and sits on 0196's and 0226's bodies: off first of all.
+LATER = [(sec_db.MIGRATION_0285, sec_db.ROLLBACK_0285),
+         (sec_db.MIGRATION_0273, sec_db.ROLLBACK_0273),
          (sec_db.MIGRATION_0277, sec_db.ROLLBACK_0277),
          (sec_db.MIGRATION_0266, sec_db.ROLLBACK_0266),
          (sec_db.MIGRATION_0264, sec_db.ROLLBACK_0264),

@@ -94,7 +94,9 @@ const useActions = () => {
 };
 
 /** The hold is never released from here, and nothing else touches the database through the user client. */
-const nothingReleased = () => expect(h.rpc).not.toHaveBeenCalled();
+// 0285's vendor balance check (lib/server/run-vendor-gate.ts) is asked before the hold; it holds and releases nothing.
+const nothingReleased = () =>
+  expect(h.rpc.mock.calls.filter((c: unknown[]) => c[0] !== "run_vendor_balance_check")).toEqual([]);
 
 describe("success is unchanged", () => {
   it("queue: a keyed run that inserts answers ok with the job id", async () => {
@@ -112,6 +114,30 @@ describe("success is unchanged", () => {
     expect(body).toEqual({ ok: true, backend: "actions", credits_reserved: HELD, channel_id: expect.any(String), dispatched_at: expect.any(String) });
     expect(Number.isNaN(Date.parse(body.dispatched_at))).toBe(false);
     expect(h.dispatch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe.each(["queue", "actions"] as const)("%s: a vendor the run spends on is known empty (0285)", (backend) => {
+  it("is refused before the hold, the row and the dispatch, with the database's word", async () => {
+    if (backend === "actions") useActions();
+    h.rpc.mockImplementationOnce(async () => ({ data: null, error: { code: "NS400", message: "provider_unavailable" } }) as never);
+    const res = await post(keyed);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "provider_unavailable" });
+    expect(h.rpc).toHaveBeenCalledWith("run_vendor_balance_check", { p_channel: "ch-a", p_params: {} });
+    expect(h.reserve).not.toHaveBeenCalled();
+    expect(h.insert).not.toHaveBeenCalled();
+    expect(h.dispatch).not.toHaveBeenCalled();
+  });
+
+  it("an unanswered check is not a refusal: the run goes on as before (the worker asks again before it spends)", async () => {
+    if (backend === "actions") useActions();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    h.rpc.mockImplementationOnce(async () => ({ data: null, error: { code: "57014", message: "canceling statement" } }) as never);
+    const res = await post(keyed);
+    expect(res.status).toBe(200);
+    expect(h.reserve).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
   });
 });
 

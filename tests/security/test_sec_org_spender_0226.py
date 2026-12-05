@@ -915,7 +915,8 @@ def is_0226s(c, sig, now_) -> bool:
     file."""
     # 0273 (the vendor balance guard) puts one marked hunk in start_workflow_run (0266's body).
     return md5_of(c, sig) in (now_, later.REPLACED.get(sig), _live_now(sig, now_), sec_db.FOLDED_0266.get(sig),
-                              sec_db.START_WORKFLOW_RUN_0273 if now_ == sec_db.START_WORKFLOW_RUN_0226 else None)
+                              sec_db.START_WORKFLOW_RUN_0273 if now_ == sec_db.START_WORKFLOW_RUN_0226 else None) \
+        or (sig in sec_db._SIGS_0285 and sec_db._carries_0285(c, sig))  # 0285: one marked hunk in three of these bodies
 
 
 def _bodies() -> dict:

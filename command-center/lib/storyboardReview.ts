@@ -249,7 +249,8 @@ export type StoryboardErrorCode =
   | "adult_attestation_required"
   | "adult_only_service"
   | "age_unavailable"
-  | "not_a_member";
+  | "not_a_member"
+  | "provider_unavailable";
 
 type DbError = { code?: string; message?: string; details?: string | null; hint?: string | null };
 
@@ -294,6 +295,9 @@ export function mapStoryboardError(error: DbError): { status: number; body: Reco
   if (code === "23514") return { status: 400, body: { error: "scenes_invalid" } };
   // 0192/0196: the render_jobs run gate's words (the queue's approval writes the run row), named rather than "failed".
   if (msg === "adult_attestation_required") return { status: 428, body: { error: msg } };
+  // 0285: a vendor the run is configured to spend on (the channel's voice) is known to be empty or below its floor; refused
+  // before anything was held. The database names no vendor and no money, and neither does this.
+  if (code === "NS400" && msg === "provider_unavailable") return { status: 503, body: { error: msg } };
   if (msg === "adult_only_service") return { status: 403, body: { error: msg } };
   if (
     code === "42P01" ||
@@ -336,6 +340,8 @@ export function storyboardErrorText(body: Record<string, unknown> | null, t: Dic
       return t.errDispatch;
     case "adult_attestation_required":
       return t.errAdultRequired;
+    case "provider_unavailable":
+      return t.errProviderUnavailable;
     case "adult_only_service":
       return t.errAdultOnly;
     case "age_unavailable":

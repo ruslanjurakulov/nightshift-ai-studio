@@ -9,6 +9,7 @@ import { buildRenderJobInsert, isRunConfigured, resolveRunBackend, runGoogleStag
 import { creditsEnforced, reserveRunCredits, runCreditRefFor } from "@/lib/server/credits";
 import { dispatchOutcome, insertOutcome, startFailureBody } from "@/lib/server/run-start";
 import { runVoiceProblem } from "@/lib/server/run-voice";
+import { runVendorParams, runVendorRefusal } from "@/lib/server/run-vendor-gate";
 import { IDEMPOTENCY_KEY_RE } from "@/lib/creative/operations";
 import { isCreditExempt } from "@/lib/credits";
 import { readConnectedAccounts } from "@/lib/connectedAccounts";
@@ -251,6 +252,12 @@ export const POST = requireSameOrigin(async function POST(request: Request) {
     ...(publishHint ? { publishHint } : {}),
     ...(madeForKids ? { madeForKids } : {}),
   };
+
+  // 0285: a vendor this run is configured to spend on (the channel's voice, a footage provider it names) is known to be empty or
+  // below its floor. Asked before the hold: the hold below and the queue row are two requests, and a row the database refuses
+  // after the hold would leave the hold open until it expires. Only the database's own refusal stops the run (lib/server/run-vendor-gate.ts).
+  if ((await runVendorRefusal(await createClient(), channelId, runVendorParams({ videoProvider, imageProvider }))) === "provider_unavailable")
+    return NextResponse.json({ error: "provider_unavailable" }, { status: 503 });
 
   // Pay first (enforced deployments only), then run. The hold's id travels
   // with the run so its runner can settle exactly this hold.

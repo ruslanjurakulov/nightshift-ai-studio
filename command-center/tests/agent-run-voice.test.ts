@@ -39,6 +39,8 @@ const h = {
 const fakeClient = {
   from: () => ({ insert: (row: unknown) => ({ select: () => ({ single: async () => h.insert(row) }) }) }),
   rpc: async (fn: string, args: Record<string, unknown>): Promise<RpcAnswer> => {
+    // 0285's vendor balance check (lib/server/run-vendor-gate.ts) is asked on every run and is not this file's subject.
+    if (fn === "run_vendor_balance_check") return { data: { ok: true }, error: null };
     h.rpcCalls.push({ fn, args });
     if (h.rpcOverride) return h.rpcOverride();
     const id = String((args.p_new as Record<string, unknown>).elevenlabs_voice_id ?? "")

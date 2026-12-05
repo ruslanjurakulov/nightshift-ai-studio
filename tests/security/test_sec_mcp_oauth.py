@@ -1266,7 +1266,8 @@ def test_replaying_the_migration_twice_changes_nothing(db):
         # off before it. 0266 (a start's country carried) sits on 0226's start_workflow_run, 0215's film starts and 0264's
         # film_take_job, and 0264 on 0239's: 0277, 0266 and 0264 off first of all (before 0259's params), on again last.
         # 0273 sits on 0265's creative_price, 0192's api_creative_refusal and 0266's start_workflow_run: off first, on again last.
-        sec_db.apply_files(db.dsn, [sec_db.ROLLBACK_0273, sec_db.ROLLBACK_0277, sec_db.ROLLBACK_0266, sec_db.ROLLBACK_0264])
+        sec_db.apply_files(db.dsn, [sec_db.ROLLBACK_0285, sec_db.ROLLBACK_0273, sec_db.ROLLBACK_0277, sec_db.ROLLBACK_0266,
+                                    sec_db.ROLLBACK_0264])
         with psycopg.connect(db.dsn) as connection:
             sec_db.take_off_0259_params(connection)
         sec_db.apply_files(db.dsn, [sec_db.ROLLBACK_0239, sec_db.ROLLBACK_0236, sec_db.ROLLBACK_0235, sec_db.ROLLBACK_0232, sec_db.ROLLBACK_0231, sec_db.ROLLBACK_0226, sec_db.ROLLBACK_0265, sec_db.ROLLBACK_0228, sec_db.ROLLBACK_0224, sec_db.ROLLBACK_0219, sec_db.ROLLBACK_0218,
@@ -1303,7 +1304,8 @@ def test_replaying_the_migration_twice_changes_nothing(db):
                                     sec_db.MIGRATION_0196, sec_db.MIGRATION_0198, sec_db.MIGRATION_0208,
                                     sec_db.MIGRATION_0215, sec_db.MIGRATION_0218, sec_db.MIGRATION_0219, sec_db.MIGRATION_0224, sec_db.MIGRATION_0228,
                                     sec_db.MIGRATION_0226, sec_db.MIGRATION_0231, sec_db.MIGRATION_0235, sec_db.MIGRATION_0236, sec_db.MIGRATION_0239, sec_db.MIGRATION_0259, sec_db.MIGRATION_0260,
-                                    sec_db.MIGRATION_0264, sec_db.MIGRATION_0265, sec_db.MIGRATION_0273])
+                                    sec_db.MIGRATION_0264, sec_db.MIGRATION_0265, sec_db.MIGRATION_0273,
+                                    sec_db.MIGRATION_0285])
         assert db.su("select to_regprocedure('public.film_adult_refusals(uuid, uuid)') is not null")[0][0] is True
 
 

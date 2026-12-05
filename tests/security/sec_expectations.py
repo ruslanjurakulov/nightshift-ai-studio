@@ -954,6 +954,16 @@ FUNCTIONS.update({
     "provider_balance_alert": SERVICE,
     "vendor_balance_stop_unsent": SERVICE,
 })
+# 0285 (the channel pipeline's vendor balance gate): the record of what was known when a run was queued is the operator's (a platform
+# admin reads it; members never do, render_jobs is theirs to read); the state is the queue worker's (service key); the gate is internal
+# to the definer functions; the check is Run now's door, as the signed-in user (an admin of the channel, checked inside).
+# tests/security/test_sec_channel_vendor_balance_gate_0285.py attacks it.
+TABLES.update({"render_job_vendor_balance": Platform()})
+FUNCTIONS.update({
+    "run_vendor_balance_state": SERVICE,
+    "run_vendor_balance_gate": SERVICE,
+    "run_vendor_balance_check": USER,
+})
 # Migration 0264 (draft number 0241; a film scene's own sound role and its spoken lines): four internal helpers, called only inside
 # film_save_scenes and film_price; no API role may call them (tests/security/test_sec_film_dialogue_0264.py). The two columns are on 0166's film_scenes,
 # whose table contract (members read 0166's column list, nobody writes) is unchanged.
