@@ -205,7 +205,8 @@ export const studioLiveEn = {
       stoppedGeneric: "The run stopped, and its reason is not one this screen knows.",
       // A paused project is continued, or its assembly re-run, by an owner or admin from the recovery panel (0215, #1008).
       remedyPaused: "A workspace owner or admin can continue this project, or retry its assembly, from its recovery panel once its current run has ended.",
-      remedyNewProject: "Putting this narration together again would hear the same thing, so it cannot be retried. Make it as a new project with a new narration (it is charged again).",
+      remedyNewProject: "Trying again would give the same result, so it cannot be retried. Make it as a new project with the cause above changed (it is charged again).",
+      timelineRefusal: "The scenes that were made could not be cut into this video: a scene, its shots, its narration or the music do not fit the plan.",
       remedyDraft: "Nothing was charged. Change what is named above, then start the project again.",
       remedyOurs: "This is on our side, not yours: contact support. What was made stays in your library.",
       remedyOursDraft: "This was on our side, and nothing was charged. You can start the project again; if it stops the same way, contact support.",

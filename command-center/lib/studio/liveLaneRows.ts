@@ -7,6 +7,7 @@
  */
 import type { LaneLength, LaneRow, LaneTone } from "@/lib/studio/lane";
 import type { StoppedOn } from "@/lib/studio/liveGraph";
+import { isTimelineRefusal, reasonRoute } from "@/lib/studio/filmReasons";
 import { landedSince, type LanePiece, type LiveLane, type MasterPiece, type PieceState } from "@/lib/studio/liveLane";
 
 export interface LaneRowWords {
@@ -116,8 +117,10 @@ export interface AssemblyReasonWords {
   stoppedGeneric: string;
   /** Paused, where this page did not say whether the reader may recover it: an owner or admin continues it from the panel. */
   remedyPaused: string;
-  /** Paused by a cause no retry or resume can change (captions_no_speech): only a new project, with a new narration. */
+  /** Paused by a cause no retry or resume can change (filmReasons "new_project"): only a new project, with the cause changed. */
   remedyNewProject: string;
+  /** The sentence of every film_timeline refusal that has none of its own: the cut could not be built from what was made. */
+  timelineRefusal: string;
   /** Back to draft (nothing was charged): Start works again, so fixing what is named and starting again is real. */
   remedyDraft: string;
   /** A cause on our side, or a switch only a platform owner or admin moves: contact support. */
@@ -155,21 +158,21 @@ const OUR_SIDE = new Set([
   "deadline", "incomplete", "worker_unavailable", "worker_lost", "hold_expired",
 ]);
 
-/** Pause words no resume or re-run can change: the same takes give the same answer (0215/0236's film_assembly_retryable refuses them). */
-const NEVER_RETRY = new Set(["captions_no_speech"]);
-
 /**
  * The remedy for a stop word on a film in `on`. Only a platform owner or admin switches Film Studio back on (0198), and a resume is
  * refused while it is off, so its remedy is support. A draft (nothing charged) is started again with Start. A paused film is
  * continued, or its assembly re-run, by an owner or admin from the recovery panel (0215's routes, #1008): `recovery` says whether this
  * reader has the panel ("offered"), must ask an admin ("admin_only"), or the page did not say (null: the generic pointer). A word a
- * re-run cannot cure never points at the panel, whose quote would only refuse it.
+ * re-run cannot cure (lib/studio/filmReasons.ts, the one list the doc's table is checked against) never points at the panel, whose
+ * quote would only refuse it: it says new project, or support.
  */
 function remedyFor(reason: string | null, on: StoppedOn, w: AssemblyReasonWords, recovery: RecoveryOffer = null): string {
   if (reason === "film_studio_off") return on === "draft" ? w.remedyOffDraft : w.remedyOurs;
   const ours = reason !== null && OUR_SIDE.has(reason);
   if (on === "draft") return reason === null ? w.remedyDraftUnknown : ours ? w.remedyOursDraft : w.remedyDraft;
-  if (reason !== null && NEVER_RETRY.has(reason)) return w.remedyNewProject;
+  const route = reasonRoute(reason);
+  if (route === "new_project") return w.remedyNewProject;
+  if (route === "support") return w.remedyOurs;
   if (recovery === "offered") return w.remedyPanel;
   if (recovery === "admin_only") return w.remedyAskAdmin;
   return ours ? w.remedyOurs : w.remedyPaused;
@@ -215,8 +218,18 @@ export function takeFailureText(code: string | null, filmStatus: string | null |
  * line. A failed assembly leaves the film paused (its takes were charged). The remedy is text only (rule 3).
  */
 export function assemblyReasonText(reason: string | null, w: AssemblyReasonWords, recovery: RecoveryOffer = null): { text: string; remedy: string } {
-  const known = reason !== null && has(w.reasons, reason) ? w.reasons[reason] : null;
+  const known = sentenceOf(reason, w);
   return { text: known ?? w.generic, remedy: remedyFor(known !== null ? reason : null, "paused", w, recovery) };
+}
+
+/**
+ * A word's sentence: its own, or for a film_timeline refusal without one, the family's (the cut could not be built from what was
+ * made; the worker's detail names the scene). Null for a word this build does not know, which is never echoed (rule 5).
+ */
+function sentenceOf(reason: string | null, w: AssemblyReasonWords): string | null {
+  if (reason === null) return null;
+  if (has(w.reasons, reason)) return w.reasons[reason];
+  return isTimelineRefusal(reason) ? w.timelineRefusal : null;
 }
 
 /**
@@ -225,7 +238,7 @@ export function assemblyReasonText(reason: string | null, w: AssemblyReasonWords
  * `recovery` is LiveView's offer for this reader, as for a failed assembly: a paused film points at the panel, or at an admin.
  */
 export function stopReasonText(reason: string | null, on: StoppedOn, w: AssemblyReasonWords, recovery: RecoveryOffer = null): { text: string; remedy: string } {
-  const known = reason !== null && has(w.reasons, reason) ? w.reasons[reason] : null;
+  const known = sentenceOf(reason, w);
   return { text: known ?? w.stoppedGeneric, remedy: remedyFor(known !== null ? reason : null, on, w, recovery) };
 }
 

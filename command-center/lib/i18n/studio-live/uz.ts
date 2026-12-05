@@ -204,7 +204,8 @@ export const studioLiveUz: StudioLiveDictionary = {
       stoppedGeneric: "Ishga tushirish toʻxtadi, uning sababi bu ekranga nomaʼlum.",
       // A paused project is continued, or its assembly re-run, by an owner or admin from the recovery panel (0215, #1008).
       remedyPaused: "Ish maydoni egasi yoki administratori joriy ishga tushirish tugagach, bu loyihani tiklash boʻlimida davom ettirishi yoki yigʻishni qayta urinishi mumkin.",
-      remedyNewProject: "Xuddi shu ovoz yozuvi bilan qayta yigʻish xuddi shu natijani beradi, shuning uchun uni qayta urinib boʻlmaydi. Videoni yangi ovoz yozuvi bilan yangi loyiha sifatida yarating (toʻlov qayta olinadi).",
+      remedyNewProject: "Qayta urinish xuddi shu natijani beradi, shuning uchun uni qayta urinib boʻlmaydi. Yuqorida aytilgan sababni oʻzgartirib, videoni yangi loyiha sifatida yarating (toʻlov qayta olinadi).",
+      timelineRefusal: "Tayyorlangan sahnalarni bu videoga montaj qilib boʻlmadi: sahna, uning kadrlari, ovoz yozuvi yoki musiqa rejaga mos kelmaydi.",
       remedyDraft: "Hech narsa yechilmadi. Yuqorida aytilganini oʻzgartiring va loyihani qaytadan boshlang.",
       remedyOurs: "Sabab bizning tomonda, sizda emas: qoʻllab-quvvatlash xizmatiga murojaat qiling. Tayyorlangan hamma narsa kutubxonangizda qoladi.",
       remedyOursDraft: "Sabab bizning tomonda edi va hech narsa yechilmadi. Loyihani qaytadan boshlashingiz mumkin; agar u yana xuddi shunday toʻxtasa, qoʻllab-quvvatlash xizmatiga murojaat qiling.",

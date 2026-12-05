@@ -640,6 +640,11 @@ a draft, a reason this build does not know (or none recorded) reads "nothing was
 stops the same way", since nothing is named to change; `film_studio_off` on a draft says nothing was charged and only support can
 switch it back on. "Ours" is "this is on our side: contact support", used only where no recovery is offered.
 
+Which words a re-run can cure is one list, `command-center/lib/studio/filmReasons.ts` (`FILM_REASON_ROUTE`), and
+`command-center/tests/film-reasons-doc.test.ts` fails when it and the assembly table below disagree. A word routed "new
+project" or "support" never points at the recovery panel, whose quote would refuse it; a `film_timeline` refusal without a
+sentence of its own reads the family's ("the scenes that were made could not be cut into this video"), never the generic line.
+
 A failed **take** on a paused project is shown the same way: its cause without the "Try again" / "start again" / "pick another"
 that `studioLive.errors` carries (true only while the project can be edited and started), followed by the same recovery remedy (a
 resume makes the failed take again), or support for `film_studio_off` (`liveLaneRows.ts` `takeFailureText`,

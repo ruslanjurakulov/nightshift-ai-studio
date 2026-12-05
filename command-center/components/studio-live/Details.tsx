@@ -15,7 +15,7 @@ import { Lamp } from "@/components/studio-canvas/parts";
 import { useMediaUrls } from "@/components/studio-timeline/useTimelineData";
 import { JOB_ERROR_CODES } from "@/lib/job-errors";
 import { utc } from "@/lib/studio/utc";
-import { stopReasonText, takeFailureText, type RecoveryOffer } from "@/lib/studio/liveLaneRows";
+import { assemblyReasonText, stopReasonText, takeFailureText, type RecoveryOffer } from "@/lib/studio/liveLaneRows";
 import type { LiveNode, RunVideoRef } from "@/lib/studio/liveGraph";
 import type { MasterSound } from "@/lib/studio/masterSound";
 import { nodeName, TONE } from "./StoryBoard";
@@ -31,6 +31,12 @@ export function failureText(t: T, n: LiveNode, run: boolean, filmStatus?: string
   if (run) {
     const code = n.error && (JOB_ERROR_CODES as readonly string[]).includes(n.error) ? (n.error as keyof T["create"]["jobError"]) : null;
     return { reason: code ? t.create.jobError[code] : c.failedNoCode, remedy: null };
+  }
+  // The assembly's word is a pause word, not a take's error code: it gets the lane's own sentence and remedy (a word no re-run can
+  // cure says new project or support, never the panel), so the step's details and the lane never disagree (Probe on #1284).
+  if (n.kind === "assembly") {
+    const a = assemblyReasonText(n.error ?? null, c.lane.assembly, recovery);
+    return { reason: a.text, remedy: a.remedy };
   }
   return takeFailureText(n.error ?? null, filmStatus, { ...c, fmt, assembly: c.lane.assembly }, recovery);
 }

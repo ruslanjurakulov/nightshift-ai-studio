@@ -224,9 +224,21 @@ describe("assemblyReasonText", () => {
     }
     // captions_no_speech: the same narration repeats it, so only a new project (a new narration) changes it.
     expect(assemblyReasonText("captions_no_speech", w)).toEqual({ text: w.reasons.captions_no_speech, remedy: w.remedyNewProject });
+    // A cause no re-run can change (lib/studio/filmReasons.ts): a new project, whatever the recovery offer.
     for (const r of ["narration_missing", "scene_not_shot"]) {
-      expect(assemblyReasonText(r, w), r).toEqual({ text: w.reasons[r], remedy: w.remedyPaused });
+      for (const rec of ["offered", "admin_only", null] as const) {
+        expect(assemblyReasonText(r, w, rec), `${r} ${rec}`).toEqual({ text: w.reasons[r], remedy: w.remedyNewProject });
+      }
     }
+    // Not retryable and not the person's: support, never the panel whose quote would refuse it.
+    for (const r of ["review_copy_too_large", "review_copy_missing", "assembly_not_enabled", "assembly_unavailable"]) {
+      for (const rec of ["offered", "admin_only", null] as const) expect(assemblyReasonText(r, w, rec).remedy, `${r} ${rec}`).toBe(w.remedyOurs);
+    }
+    // A film_timeline refusal with no sentence of its own reads the family's sentence, never the generic line or its code.
+    for (const r of ["continuity_broken", "film_too_long", "clip_without_sound"]) {
+      expect(assemblyReasonText(r, w, "offered"), r).toEqual({ text: w.timelineRefusal, remedy: w.remedyNewProject });
+    }
+    expect(assemblyReasonText("asset_unprobed", w, "offered")).toEqual({ text: w.timelineRefusal, remedy: w.remedyPanel });
     expect(assemblyReasonText("gpu_on_fire", w)).toEqual({ text: w.generic, remedy: w.remedyPaused });
   });
 
@@ -385,7 +397,7 @@ describe("a run that stopped before its assembly (Probe, S4: only 'Not reached' 
         expect(assemblyReasonText(r, w, "admin_only").remedy).toBe(w.remedyAskAdmin);
       }
       // A film with no recovery on this page never hears about "this page's" panel, and is never told to start again.
-      expect(assemblyReasonText("narration_missing", w, null).remedy).toBe(w.remedyPaused);
+      expect(assemblyReasonText("gpu_on_fire", w, null).remedy).toBe(w.remedyPaused);
       expect(assemblyReasonText("disk_low", w, null).remedy).toBe(w.remedyOurs);
       expect(new Set([w.remedyPaused, w.remedyOurs, w.remedyPanel, w.remedyAskAdmin, w.remedyNewProject]).size).toBe(5);
       // A stop before the assembly points the same way (Lens on #1284).
