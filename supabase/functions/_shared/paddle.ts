@@ -916,6 +916,12 @@ export interface EventRecord {
   credits?: number | null;
   currency?: string | null;
   amountMinor?: number | null;
+  /**
+   * PADDLE_WEBHOOK_ENV the event was recorded under (migration 0291's payment_events.environment); null while it is unset.
+   * The database leaves a sandbox row out of everything that counts a payment as money (referrals, revenue, margins), because
+   * a listed test workspace's test-card payment is otherwise booked exactly like a live one (Breach BR-787-01).
+   */
+  environment?: "production" | "sandbox" | null;
 }
 
 export interface PurchaseRecord {
@@ -1098,7 +1104,12 @@ export async function handlePaddleWebhook(
   const event = parseEvent(req.rawBody);
   if (!event) return { status: 400, body: { error: "not a Paddle event" } };
 
-  const base = { eventId: event.eventId, eventType: event.eventType, occurredAt: event.occurredAt };
+  const base = {
+    eventId: event.eventId,
+    eventType: event.eventType,
+    occurredAt: event.occurredAt,
+    environment: deps.mode === "unknown" ? null : deps.mode,
+  };
   try {
     const prior = await deps.store.eventStatus(event.eventId);
     if (prior && prior !== "failed") {
@@ -1512,7 +1523,7 @@ export function createRestStore(opts: { url: string; serviceKey: string; fetch?:
       return (str(first.status) as EventStatus | null) ?? null;
     },
     async recordEvent(r) {
-      await rpc("record_payment_event", {
+      const args = {
         p_provider: "paddle",
         p_event_id: r.eventId,
         p_event_type: r.eventType,
@@ -1525,7 +1536,23 @@ export function createRestStore(opts: { url: string; serviceKey: string; fetch?:
         p_credits: r.credits ?? null,
         p_currency: r.currency ?? null,
         p_amount_minor: r.amountMinor ?? null,
-      });
+      };
+      if (!r.environment) {
+        await rpc("record_payment_event", args);
+        return;
+      }
+      try {
+        await rpc("record_payment_event_env", { p_environment: r.environment, ...args });
+      } catch (err) {
+        // Before migration 0291 the function does not exist (PostgREST PGRST202). A live payment must not wait for it: production
+        // records the event as before (the environment then reads "not recorded", which no reader treats as sandbox). A sandbox
+        // event does not fall back: unmarked, a test-card payment would count as money, so it fails and Paddle retries it.
+        if (r.environment === "production" && err instanceof StoreError && err.code === "PGRST202") {
+          await rpc("record_payment_event", args);
+          return;
+        }
+        throw err;
+      }
     },
     async orgExists(orgId) {
       const rows = await select("organizations", "organizations", `id=eq.${q(orgId)}&select=id`);

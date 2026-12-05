@@ -22,6 +22,7 @@ from pathlib import Path
 
 import pytest
 
+import sec_db
 from sec_db import ANON, REPO, SERVICE, acting, as_superuser
 from sec_scenario import DEFAULT_ORG
 
@@ -376,6 +377,7 @@ def test_the_migration_replays_and_the_rollback_takes_it_out(conn, sc):
         return "\n".join(ln for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip() not in ("begin;", "commit;"))
 
     with as_superuser(conn, commit=False) as su:
+        sec_db.take_off_0291(su)  # 0291 sits on 0138's two bodies, which 0138's replay and rollback pin (rolled back with the rest)
         su.conn.execute(body(MIGRATION))  # a replay: its own bodies pass the drift guard
         su.conn.execute(body(ROLLBACK))
         for sig in SIGS:

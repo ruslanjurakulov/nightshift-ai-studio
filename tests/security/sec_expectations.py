@@ -262,6 +262,7 @@ FUNCTIONS: Dict[str, Tuple[bool, bool]] = {
     "expire_credit_reservations": SERVICE,
     "grant_credits": USER,
     "record_payment_event": SERVICE,
+    "record_payment_event_env": SERVICE,  # 0291: the webhook records an event with its Paddle environment
     "refund_purchased_credits": SERVICE,
     "release_credits": SERVICE,
     "reserve_credits": USER,

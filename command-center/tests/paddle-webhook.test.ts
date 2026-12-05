@@ -531,6 +531,71 @@ describe("createRestStore", () => {
   });
 });
 
+describe("createRestStore: the environment is recorded with the event (migration 0291)", () => {
+  const event: EventRecord = { eventId: "evt_1", eventType: "transaction.completed", occurredAt: null, status: "processed", detail: "x" };
+  function storeAnswering(missingEnvFunction: boolean) {
+    const calls: { fn: string; body: Record<string, unknown> }[] = [];
+    const store = createRestStore({
+      url: "https://proj.supabase.co",
+      serviceKey: "k",
+      fetch: async (url, init) => {
+        const fn = url.split("/rpc/")[1] ?? url;
+        calls.push({ fn, body: JSON.parse(String(init?.body ?? "null")) });
+        if (missingEnvFunction && fn === "record_payment_event_env") {
+          return new Response(JSON.stringify({ code: "PGRST202", message: "not found" }), { status: 404 });
+        }
+        return new Response(JSON.stringify("processed"), { status: 200 });
+      },
+    });
+    return { store, calls };
+  }
+
+  it("sandbox and production are written through record_payment_event_env with p_environment", async () => {
+    for (const environment of ["sandbox", "production"] as const) {
+      const { store, calls } = storeAnswering(false);
+      await store.recordEvent({ ...event, environment });
+      expect(calls.map((c) => c.fn)).toEqual(["record_payment_event_env"]);
+      expect(calls[0].body).toMatchObject({ p_environment: environment, p_provider: "paddle", p_event_id: "evt_1" });
+    }
+  });
+
+  it("the environment unset records through record_payment_event, as before 0291", async () => {
+    const { store, calls } = storeAnswering(false);
+    await store.recordEvent({ ...event, environment: null });
+    expect(calls.map((c) => c.fn)).toEqual(["record_payment_event"]);
+    expect(calls[0].body).not.toHaveProperty("p_environment");
+  });
+
+  it("before 0291 is applied a production event still lands (fallback); a sandbox one fails rather than pass as money", async () => {
+    const live = storeAnswering(true);
+    await live.store.recordEvent({ ...event, environment: "production" });
+    expect(live.calls.map((c) => c.fn)).toEqual(["record_payment_event_env", "record_payment_event"]);
+
+    const sandbox = storeAnswering(true);
+    const err = await sandbox.store.recordEvent({ ...event, environment: "sandbox" }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(StoreError);
+    expect(sandbox.calls.map((c) => c.fn)).toEqual(["record_payment_event_env"]);
+  });
+
+  it("the handler hands the store the deployment's environment on every event it records", async () => {
+    const seen: (string | null | undefined)[] = [];
+    for (const mode of ["sandbox", "production", "unknown"] as const) {
+      const store = new FakeStore();
+      const orig = store.recordEvent.bind(store);
+      store.recordEvent = async (r: EventRecord) => {
+        seen.push(r.environment);
+        return orig(r);
+      };
+      const body = JSON.stringify({ event_id: `evt_env_${mode}`, event_type: "customer.created", occurred_at: "2026-12-01T10:00:00Z", data: {} });
+      await handlePaddleWebhook(
+        { method: "POST", rawBody: body, signature: sign(body) },
+        { secret: SECRET, prices: priceTableFromEnv(() => undefined), store, now: () => NOW_MS, log: { info() {}, warn() {}, error() {} }, mode, testOrgs: new Set() },
+      );
+    }
+    expect(seen).toEqual(["sandbox", "production", null]);
+  });
+});
+
 // A deployment whose Paddle is the SANDBOX holds the sandbox destination's secret, so a sandbox delivery (paid with a
 // public test card) verifies exactly like a live one: nothing in the event says which Paddle sent it. Only the
 // function's own environment can say so, and then it may credit the allow-listed test workspaces only.
