@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
-import { LOCALIZED_PATHS } from "../../lib/i18n/locale-path";
+import { LOCALIZED_PATHS, localeHref } from "../../lib/i18n/locale-path";
 
 // Per-language public URLs (docs/studio/S7_LOCALE_URLS.md) against a LOCAL production build with no backend: the
 // Supabase URL points at a dead port, so nothing here can reach a real project. Opt-in, like e2e/live: it runs only
@@ -240,6 +240,49 @@ test.describe("7. no console errors or hydration warnings", () => {
       const res = await page.goto(url, { waitUntil: "networkidle" });
       expect(res?.status()).toBe(200);
       expect(new URL(page.url()).pathname).toBe(url);
+      expect(problems).toEqual([]);
+    });
+  }
+});
+
+// main's not-found.tsx gained a signed-in variant (SessionSwap) on top of S7's localized public 404. The server renders the
+// public view; the browser swaps in the app view when a session cookie's NAME is present. Both must keep the /ru language.
+test.describe("8. the 404 in a language, signed out and signed in", () => {
+  test("signed out: /ru 404's ways out are Russian URLs, never /undefined/", async ({ page }) => {
+    const res = await page.goto("/ru/xyz-e2e-probe-404");
+    expect(res?.status()).toBe(404);
+    await expect(page.locator("html")).toHaveAttribute("lang", "ru");
+    const nf = page.locator('section[aria-labelledby="nf-title"]');
+    await expect(nf).toBeVisible();
+    const hrefs = await nf.locator("a[href]").evaluateAll((as) => as.map((a) => a.getAttribute("href") ?? ""));
+    for (const p of ["/", "/pricing", "/studio", "/solutions"]) expect(hrefs, p).toContain(localeHref("ru", p));
+    expect(hrefs.filter((h) => /^\/(undefined|null)(\/|$)/.test(h))).toEqual([]);
+  });
+
+  for (const [lang, title, home] of [
+    ["ru", "Эта страница недоступна", "На панель"],
+    ["uz", "Bu sahifani ochib boʻlmadi", null],
+  ] as const) {
+    test(`signed-in hint: /${lang} 404 swaps to the app view in ${lang}, no console errors`, async ({ page, context }) => {
+      // A cookie with a session's name but no backend: the middleware finds no user (dead Supabase), the browser still swaps.
+      await context.addCookies([{ name: "sb-e2eprobe-auth-token", value: "x", url: BASE }]);
+      const problems: string[] = [];
+      page.on("console", (m) => {
+        const text = m.text();
+        // The 404 status itself is logged by Chromium as a failed resource load; that is the point of the page.
+        if (/Failed to load resource.*404/i.test(text)) return;
+        if (m.type() === "error" || /hydrat|did not match|server rendered/i.test(text)) problems.push(`${m.type()}: ${text}`);
+      });
+      page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
+      const res = await page.goto(`/${lang}/xyz-e2e-probe-404`, { waitUntil: "networkidle" });
+      expect(res?.status()).toBe(404);
+      expect(new URL(page.url()).pathname).toBe(`/${lang}/xyz-e2e-probe-404`);
+      await expect(page.locator("html")).toHaveAttribute("lang", lang);
+      await expect(page.getByRole("heading", { name: title })).toBeVisible();
+      await expect(page.locator('section[aria-labelledby="nf-title"]')).toHaveCount(0);
+      const back = page.locator('main a[href="/all-channels"]');
+      await expect(back).toBeVisible();
+      if (home) await expect(back).toHaveText(home);
       expect(problems).toEqual([]);
     });
   }
