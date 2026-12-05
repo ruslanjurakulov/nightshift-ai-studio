@@ -39,7 +39,16 @@ type H = ReturnType<typeof useI18n>["t"]["modelsHub"];
  *                                                 NIGHTSHIFT_OWNER_RPC is on; otherwise read-only, never the direct table write
  *   balances      -> /api/billing/refresh, /api/owner-analytics/balance
  */
-export function HubDetail({ m, doc, switchOffHint = null }: { m: HubModel; doc: HubDoc; switchOffHint?: string | null }) {
+/**
+ * The owner's sentences that name the server switches (lib/server/config-hints.ts, server-only), handed down by the owner page.
+ * Without them the panels show the shared dictionary's plain words, which name no variable.
+ */
+export interface HubConfigHints {
+  switchOff: string;
+  editOff: string;
+}
+
+export function HubDetail({ m, doc, hints = null }: { m: HubModel; doc: HubDoc; hints?: HubConfigHints | null }) {
   const { t } = useI18n();
   const h = t.modelsHub;
   const availability = useAvailabilityChange(m.admin);
@@ -76,10 +85,10 @@ export function HubDetail({ m, doc, switchOffHint = null }: { m: HubModel; doc: 
       )}
 
       <Section id="status" title={h.sections.status}>
-        <StatusSection m={m} h={h} availability={availability} switchOffHint={switchOffHint} />
+        <StatusSection m={m} h={h} availability={availability} switchOffHint={hints?.switchOff ?? null} />
       </Section>
       <Section id="price" title={h.sections.price}>
-        <PriceSection m={m} doc={doc} h={h} />
+        <PriceSection m={m} doc={doc} h={h} editOffHint={hints?.editOff ?? null} />
       </Section>
       <Section id="vendor" title={h.sections.vendor}>
         <VendorSection m={m} h={h} />
@@ -267,7 +276,7 @@ function readNote(read: SectionRead, unread: string, missing: string): ReactNode
   return null;
 }
 
-function PriceSection({ m, doc, h }: { m: HubModel; doc: HubDoc; h: H }) {
+function PriceSection({ m, doc, h, editOffHint }: { m: HubModel; doc: HubDoc; h: H; editOffHint: string | null }) {
   const { t, locale } = useI18n();
   const p = h.priceSec;
   // By table, not Intl: the server and the browser must print the same figure (lib/number-format.ts).
@@ -372,7 +381,7 @@ function PriceSection({ m, doc, h }: { m: HubModel; doc: HubDoc; h: H }) {
             <p className="mh-muted">{p.unread}</p>
           ) : (
             <StateBlock compact>
-              <span className="block">{doc.priceEdit.state === "unsupported" ? p.editUnsupported : p.editOff}</span>
+              <span className="block">{doc.priceEdit.state === "unsupported" ? p.editUnsupported : (editOffHint ?? p.editOff)}</span>
               <Link className="mh-link" href="/credits#credit-prices" prefetch={false}>
                 {p.creditsLink} →
               </Link>

@@ -267,7 +267,7 @@ function readSignedIn() {
   // shared dictionary carried twenty of them in setup sentences; lib/server/config-hints.ts now names them to the operator.
   const configSrc = src("lib/server/config-env.ts");
   const configEnv = [...configSrc.matchAll(/export const [A-Z0-9_]+\s*=\s*"([A-Z][A-Z0-9_]+)"/g)].map((m) => m[1]);
-  // Floor from the file as it is today (21 names): far below it, the regex no longer reads the file.
+  // Floor from the file as it is today (22 names): far below it, the regex no longer reads the file.
   if (configEnv.length < 18 || !configEnv.includes("GITHUB_SECRETS_TOKEN")) {
     fail2(`read only ${configEnv.length} configuration names from lib/server/config-env.ts — its shape changed.`);
   }

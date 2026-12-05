@@ -61,9 +61,9 @@ export default async function OwnerModelsHub() {
           </StateBlock>
         </div>
       )}
-      {/* The page is the owner's (requireOwnerConsole above), so the switch's variable name may be handed down; the shared
+      {/* The page is the owner's (requireOwnerConsole above), so the server switches' variable names may be handed down; the shared
           dictionary says the same in plain words for anyone else's bundle. */}
-      <ModelsHub doc={doc} switchOffHint={configHints(locale)?.modelsHubSwitchOff ?? null} />
+      <ModelsHub doc={doc} hints={configHints(locale)?.modelsHub ?? null} />
     </OwnerPage>
   );
 }

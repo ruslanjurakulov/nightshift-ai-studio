@@ -18,6 +18,7 @@ import {
   MEDIA_URL_SECRET_ENV,
   MODEL_KEYS_SWITCH_ENV,
   MODEL_SWITCH_ENV,
+  OWNER_RPC_ENV,
   PAYMENTS_PROVIDER_ENV,
   RESEND_API_KEY_ENV,
   SLACK_WEBHOOK_URL_ENV,
@@ -66,8 +67,8 @@ export interface ConfigHints {
   modelKeysOff: string;
   /** The model switches view while its switch is off. */
   modelSwitchOff: string;
-  /** The Owner Console's Models hub, a model's switch panel while that switch is off. */
-  modelsHubSwitchOff: string;
+  /** The Owner Console's Models hub: a model's switch panel while that switch is off, and its price panel while editing is. */
+  modelsHub: { switchOff: string; editOff: string };
   /** The marketing page's own state (off page, poster panel, failure fixes). */
   marketing: MarketingConfigHints & { off: string };
 }
@@ -99,7 +100,10 @@ const HINTS: Partial<Record<Locale, ConfigHints>> = {
     mediaNoSigning: `Previews are off on this server: ${MEDIA_URL_SECRET_ENV} is not set. Files are stored, but not shown.`,
     modelKeysOff: `The server switch ${MODEL_KEYS_SWITCH_ENV} is not “on”, so this page reads nothing and no key can be checked. Nothing was changed.`,
     modelSwitchOff: `The server switch ${MODEL_SWITCH_ENV} is not “on”, so this view reads nothing and no switch can be changed. Nothing was changed.`,
-    modelsHubSwitchOff: `The owner switch is off on this server (${MODEL_SWITCH_ENV} is not “on”), so it is not read and cannot be changed here.`,
+    modelsHub: {
+      switchOff: `The owner switch is off on this server (${MODEL_SWITCH_ENV} is not “on”), so it is not read and cannot be changed here.`,
+      editOff: `Price editing here needs the owner RPC switch (${OWNER_RPC_ENV}). Until it is on, the price is read-only here.`,
+    },
     marketing: {
       off: `The server switch ${MARKETING_POSTS_ENV} is not “on”, so this page reads nothing and no post can be approved. Nothing was changed.`,
       serverNote: `This is the database switch. The server switch ${MARKETING_POSTS_ENV} and the worker must be on as well; this page cannot see whether the worker is running.`,
@@ -134,7 +138,10 @@ const HINTS: Partial<Record<Locale, ConfigHints>> = {
     mediaNoSigning: `Предпросмотр на этом сервере выключен: не задан ${MEDIA_URL_SECRET_ENV}. Файлы сохраняются, но не показываются.`,
     modelKeysOff: `Серверный переключатель ${MODEL_KEYS_SWITCH_ENV} не равен «on», поэтому страница ничего не читает и проверить ключ нельзя. Ничего не изменилось.`,
     modelSwitchOff: `Серверный переключатель ${MODEL_SWITCH_ENV} не равен «on», поэтому страница ничего не читает и изменить переключатель нельзя. Ничего не изменилось.`,
-    modelsHubSwitchOff: `Переключатель владельца выключен на этом сервере (${MODEL_SWITCH_ENV} не равен «on»), поэтому он не читается и здесь его не изменить.`,
+    modelsHub: {
+      switchOff: `Переключатель владельца выключен на этом сервере (${MODEL_SWITCH_ENV} не равен «on»), поэтому он не читается и здесь его не изменить.`,
+      editOff: `Чтобы менять цену здесь, нужен серверный переключатель ${OWNER_RPC_ENV}. Пока он выключен, цена здесь только для чтения.`,
+    },
     marketing: {
       off: `Серверный переключатель ${MARKETING_POSTS_ENV} не равен «on», поэтому страница ничего не читает и одобрить пост нельзя. Ничего не изменилось.`,
       serverNote: `Это переключатель в базе данных. Серверный переключатель ${MARKETING_POSTS_ENV} и воркер тоже должны быть включены; эта страница не видит, работает ли воркер.`,

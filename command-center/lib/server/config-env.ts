@@ -50,6 +50,8 @@ export const MEDIA_URL_SECRET_ENV = "MEDIA_URL_SECRET";
 export const MODEL_KEYS_SWITCH_ENV = "NIGHTSHIFT_MODEL_KEYS";
 export const MODEL_SWITCH_ENV = "NIGHTSHIFT_MODEL_SWITCH";
 export const MARKETING_POSTS_ENV = "NIGHTSHIFT_MARKETING_POSTS";
+/** lib/server/owner-reads.ts and models-hub.ts: the owner console's audited reads and price edits, exactly `on`. */
+export const OWNER_RPC_ENV = "NIGHTSHIFT_OWNER_RPC";
 
 /** lib/server/marketing.ts and tools/marketing_worker.py: the public Telegram channel, and the bot that posts to it. */
 export const MARKETING_TELEGRAM_CHAT_ENV = "MARKETING_TELEGRAM_CHAT";

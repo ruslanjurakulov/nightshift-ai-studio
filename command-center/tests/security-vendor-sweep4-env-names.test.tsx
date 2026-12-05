@@ -103,7 +103,7 @@ afterEach(() => {
 
 describe("D1: the shared dictionaries name none of our configuration variables", () => {
   it("config-env.ts lists the names Breach found, and more than a handful (the guard reads this file)", () => {
-    for (const n of ["GITHUB_SECRETS_TOKEN", "GITHUB_SECRETS_REPO", "PAYMENTS_PROVIDER", "DODO_PAYMENTS_API_KEY", "DODO_TEST_ORG_IDS", "MEDIA_URL_SECRET", "RESEND_API_KEY", "SLACK_WEBHOOK_URL", "TELEGRAM_CHANNEL_BOT_TOKEN", "GOOGLE_OAUTH_CLIENT_SECRET", "NIGHTSHIFT_MODEL_KEYS", "NIGHTSHIFT_MODEL_SWITCH"]) {
+    for (const n of ["GITHUB_SECRETS_TOKEN", "GITHUB_SECRETS_REPO", "PAYMENTS_PROVIDER", "DODO_PAYMENTS_API_KEY", "DODO_TEST_ORG_IDS", "MEDIA_URL_SECRET", "RESEND_API_KEY", "SLACK_WEBHOOK_URL", "TELEGRAM_CHANNEL_BOT_TOKEN", "GOOGLE_OAUTH_CLIENT_SECRET", "NIGHTSHIFT_MODEL_KEYS", "NIGHTSHIFT_MODEL_SWITCH", "NIGHTSHIFT_OWNER_RPC"]) {
       expect(NAMES).toContain(n);
     }
     expect(NAMES.length).toBeGreaterThanOrEqual(18);
@@ -118,6 +118,40 @@ describe("D1: the shared dictionaries name none of our configuration variables",
     leaves(dict, "", all);
     const hits = all.filter(([, text]) => NAME_RE.test(text)).map(([p]) => p);
     expect(hits).toEqual([]);
+  });
+
+  // The test above only knows the names config-env.ts lists, so a sentence naming a variable nobody added there passed it:
+  // the Models hub's price note named NIGHTSHIFT_OWNER_RPC through the first round of this sweep. This one goes by shape,
+  // so a new name fails here until it is either moved to config-hints.ts (and listed in config-env.ts) or shown below not to
+  // be one of our variables.
+  const NOT_OUR_VARIABLES: Record<string, string> = {
+    ADMIN_MFA: "a doc's name (docs/ADMIN_MFA.md)",
+    MODEL_SWITCH: "a doc's name (docs/MODEL_SWITCH.md)",
+    SOCIAL_SETUP: "a doc's name (docs/SOCIAL_SETUP.md)",
+    SELF_ONLY: "TikTok's own privacy level, which the customer sees in TikTok",
+  };
+  it.each([
+    ["en", en],
+    ["ru", ru],
+    ["uz", uz],
+  ] as const)("%s: no sentence names anything shaped like an environment variable (NIGHTSHIFT_*, *_API_KEY, *_URL, …)", (_l, dict) => {
+    const all: Array<[string, string]> = [];
+    leaves(dict, "", all);
+    const hits: string[] = [];
+    for (const [at, text] of all) {
+      for (const m of text.matchAll(/(?<![A-Za-z0-9_])[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+_?/g)) {
+        // NEXT_PUBLIC_* are in the browser by design (Next.js inlines them), so naming one gives nothing away.
+        if (m[0].startsWith("NEXT_PUBLIC_") || m[0] in NOT_OUR_VARIABLES) continue;
+        hits.push(`${at}: ${m[0]}`);
+      }
+    }
+    expect(hits).toEqual([]);
+  });
+
+  it("the shape check would have caught the price note as it was", () => {
+    const old = "Price editing here needs the owner RPC switch (NIGHTSHIFT_OWNER_RPC). Until it is on, the price is read-only here.";
+    expect(old.match(/(?<![A-Za-z0-9_])[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+_?/g)).toEqual(["NIGHTSHIFT_OWNER_RPC"]);
+    expect(NAMES).toContain("NIGHTSHIFT_OWNER_RPC");
   });
 
   it("each name is one our server or pipeline really reads (a renamed variable would leave the guard watching a dead name)", () => {

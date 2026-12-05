@@ -226,7 +226,11 @@ describe("the price edit", () => {
     s.model = "kling-a";
     const p = section(await page(), "price");
     expect(p).toContain('data-price-edit="flag_off"');
-    expect(p).toContain(h.priceSec.editOff);
+    // The owner's page names the switch (lib/server/config-hints.ts); the shared dictionary's plain sentence does not.
+    const hint = configHints("en")!.modelsHub.editOff;
+    expect(hint).toContain("NIGHTSHIFT_OWNER_RPC");
+    expect(h.priceSec.editOff).not.toContain("NIGHTSHIFT_OWNER_RPC");
+    expect(p).toContain(hint);
     expect(p).toContain('href="/credits#credit-prices"');
     // No editor at all: nothing to save, nothing to delete.
     expect(p).not.toContain(en.credits.savePrice);
@@ -250,7 +254,7 @@ describe("the price edit", () => {
     s.model = "kling-a";
     const p = section(await page(), "price");
     expect(p).toContain(h.priceSec.unread);
-    expect(p).not.toContain(h.priceSec.editOff);
+    expect(p).not.toContain(configHints("en")!.modelsHub.editOff);
     expect(p).not.toContain(en.credits.savePrice);
   });
 
@@ -269,7 +273,7 @@ describe("the owner switch", () => {
     s.model = "kling-a";
     const html = await page();
     // The owner's page names the variable (lib/server/config-hints.ts); the shared dictionary's plain sentence does not.
-    const hint = configHints("en")!.modelsHubSwitchOff;
+    const hint = configHints("en")!.modelsHub.switchOff;
     expect(hint).toContain("NIGHTSHIFT_MODEL_SWITCH");
     expect(h.status.switchOff).not.toContain("NIGHTSHIFT_MODEL_SWITCH");
     expect(section(html, "status")).toContain(hint);

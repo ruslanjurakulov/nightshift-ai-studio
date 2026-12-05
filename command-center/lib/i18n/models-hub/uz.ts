@@ -160,7 +160,7 @@ export const modelsHubUz: ModelsHubDictionary = {
     noUnit: "Bu modelning kredit birligi yoʻq, shuning uchun uni narxlab ham, sotib ham boʻlmaydi. Birlik reyestr faylidan keladi.",
     shared: "Bu narx yana boshqa modellarga ham tegishli: {n} ta — {names}. Uni oʻzgartirsangiz, ularning narxi ham oʻzgaradi.",
     editTitle: "Narxni tahrirlash",
-    editOff: "Bu yerda narxni tahrirlash uchun NIGHTSHIFT_OWNER_RPC server almashtirgichi kerak. U yoqilmaguncha bu yerda narxni faqat koʻrish mumkin.",
+    editOff: "Bu yerda narxni tahrirlash uchun egasining server almashtirgichi yoqilgan boʻlishi kerak. U yoqilmaguncha bu yerda narxni faqat koʻrish mumkin. Uni yoqish uchun dasturchiga murojaat qiling.",
     editUnsupported: "Bu yerda narxni tahrirlash uchun 0107-migratsiya (tekshiriladigan egasi funksiyalari) kerak. U qoʻllanmaguncha bu yerda narxni faqat koʻrish mumkin.",
     creditsLink: "Narxlar roʻyxatini «Kreditlar»da ochish",
     editHint: "Har bir oʻzgarish tasdiqlash bilan tekshiriladigan egasi funksiyasi orqali oʻtadi; katta oʻzgarishni qoʻlda yozib tasdiqlash kerak.",
