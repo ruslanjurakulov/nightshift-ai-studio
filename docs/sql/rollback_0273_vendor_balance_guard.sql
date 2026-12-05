@@ -1,7 +1,9 @@
 -- rollback_0273_vendor_balance_guard.sql — undo 0273: the hunk taken out of creative_price, advance_creative_job and
 -- api_creative_refusal and start_workflow_run by its markers, the triggers and the guard's functions dropped.
 --
--- Owner-applied, one transaction. Harmless where 0273 is not on (and run twice): a body without the opening marker is left alone.
+-- Owner-applied. No BEGIN or COMMIT of its own (the repository's rule): the runner's transaction is the file's (the SQL editor, or
+-- `psql --single-transaction`). Idempotent: harmless where 0273 is not on, and a second run is a no-op (a body without the opening
+-- marker is left alone, every drop is `if exists`, the grants are restated).
 -- It REFUSES, and changes nothing (BR-L-222):
 --   * when a body carries the opening marker but the hunk cannot be taken out cleanly (no closing marker, the markers out of order,
 --     or the marker still there after the removal, e.g. a second copy);
@@ -14,7 +16,6 @@
 -- the jobs made while 0273 was on). Neither is read by anything once the functions are gone, and applying 0273 again picks both up.
 -- The alert_events rows 0273 wrote stay: alerts are a record.
 
-begin;
 set local lock_timeout = '5s';
 
 do $rb$
@@ -92,7 +93,6 @@ revoke all on function public.advance_creative_job(uuid, text, text, text, jsonb
 grant execute on function public.advance_creative_job(uuid, text, text, text, jsonb) to service_role;
 revoke all on function public.api_creative_refusal(text, text, text) from public, anon, authenticated, service_role;
 
-commit;
 
 -- Verify (every column should read true):
 --   select

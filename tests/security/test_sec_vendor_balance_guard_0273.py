@@ -786,20 +786,97 @@ def test_the_file_refuses_a_deployment_where_members_read_every_job_column(db):
         c.rollback()
 
 
-def test_migration_0273_is_one_transaction_and_validates_without_access_exclusive(db):
-    """BR-L-231: one transaction; the CHECK added NOT VALID and validated (the scan under SHARE UPDATE EXCLUSIVE); the service role
-    gets select, insert, update and delete on the floors and nothing more."""
-    code = [ln for ln in MIGRATION.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("--")]
-    assert code[0].strip() == "begin;" and code[-1].strip() == "commit;"
+def _sql_lines(path):
+    return [ln for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("--")]
+
+
+def test_migration_0273_carries_no_transaction_and_validates_without_access_exclusive(db):
+    """The repository's rule (the Supabase integration applies merged migrations in its own transaction): no BEGIN / COMMIT in the
+    file or its rollback, the prerequisite guard first. BR-L-231: the CHECK added NOT VALID and validated (the scan under SHARE
+    UPDATE EXCLUSIVE); the service role gets select, insert, update and delete on the floors and nothing more."""
+    for path in (MIGRATION, ROLLBACK):
+        code = _sql_lines(path)
+        assert not [ln for ln in code if re.fullmatch(r"(begin|commit|start transaction|rollback)\s*;", ln.strip(), re.I)], path.name
+    code = _sql_lines(MIGRATION)
+    assert code[0].strip() == "set local lock_timeout = '5s';" and code[1].strip() == "do $$", "the guard comes first"
+    assert "0273 needs" in "\n".join(code[:6])
     text = MIGRATION.read_text(encoding="utf-8")
     assert ") not valid;" in text and "validate constraint creative_jobs_vendor_balance_state_check" in text
     assert "grant all" not in text.lower()
+    assert not re.search(r"^\s*create trigger", text, re.M | re.I), "a trigger is created or replaced, never dropped and made again"
     assert db.su("select convalidated from pg_constraint where conname = 'creative_jobs_vendor_balance_state_check'") == [(True,)]
     privs = {p for p in ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER")
              if db.su("select has_table_privilege('service_role', 'public.provider_balance_floors', %s)", [p])[0][0]}
     assert privs == {"SELECT", "INSERT", "UPDATE", "DELETE"}
-    rb = [ln for ln in ROLLBACK.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("--")]
-    assert rb[0].strip() == "begin;" and rb[-1].strip() == "commit;"
+
+
+#: Everything 0273 makes or touches, read from the catalog: every public function's body, settings and grants, the triggers on the
+#: four tables, the floors' policies, grants and rows, and the job column's constraint.
+CATALOG = """
+select jsonb_build_object(
+  'functions', (select jsonb_object_agg(p.oid::regprocedure::text,
+                                        jsonb_build_array(md5(p.prosrc), p.proacl::text, p.proconfig, p.provolatile, p.prosecdef))
+                  from pg_proc p where p.pronamespace = 'public'::regnamespace),
+  'triggers', (select jsonb_object_agg(t.tgrelid::regclass::text || '.' || t.tgname, pg_get_triggerdef(t.oid) || ' ' || t.tgenabled::text)
+                 from pg_trigger t where not t.tgisinternal
+                  and t.tgrelid in ('public.creative_jobs'::regclass, 'public.provider_balances'::regclass,
+                                    to_regclass('public.provider_balance_floors'))),
+  'policies', (select jsonb_agg(to_jsonb(x) order by x.policyname) from pg_policies x where x.tablename = 'provider_balance_floors'),
+  'floors_acl', (select relacl::text from pg_class where oid = to_regclass('public.provider_balance_floors')),
+  'floors', (select jsonb_agg(jsonb_build_array(provider, metric, low_below, max_age::text, enabled) order by provider, metric)
+               from public.provider_balance_floors),
+  'check', (select jsonb_agg(jsonb_build_array(pg_get_constraintdef(c.oid), c.convalidated)) from pg_constraint c
+             where c.conname = 'creative_jobs_vendor_balance_state_check'),
+  'column_acl', (select attacl::text from pg_attribute where attrelid = 'public.creative_jobs'::regclass
+                                                        and attname = 'vendor_balance_state'))
+"""
+
+
+def test_applying_0273_twice_and_its_rollback_twice_is_one_run_each_and_never_an_error():
+    """The integration may run a merged file again: the second run of 0273 is a no-op (no error, no second hunk, every body, grant,
+    trigger, policy, constraint and seed byte-identical to one run), and so is the second run of its rollback. Each file is sent the
+    way the integration and the SQL editor send it: whole, with no transaction of its own."""
+    admin, name, dsn = scratch("ns_vendor_twice")
+    try:
+        sec_db.apply_files(dsn, [ROLLBACK])
+        with psycopg.connect(dsn, autocommit=True) as c:
+            off = c.execute(CATALOG).fetchone()[0]
+        sec_db.apply_files(dsn, [MIGRATION])
+        with psycopg.connect(dsn, autocommit=True) as c:
+            once = c.execute(CATALOG).fetchone()[0]
+            assert_in_place(c)
+        sec_db.apply_files(dsn, [MIGRATION])
+        with psycopg.connect(dsn, autocommit=True) as c:
+            assert c.execute(CATALOG).fetchone()[0] == once, "a second run of 0273 changed something"
+            assert_in_place(c)
+        sec_db.apply_files(dsn, [ROLLBACK])
+        with psycopg.connect(dsn, autocommit=True) as c:
+            rolled = c.execute(CATALOG).fetchone()[0]
+        sec_db.apply_files(dsn, [ROLLBACK])
+        with psycopg.connect(dsn, autocommit=True) as c:
+            assert c.execute(CATALOG).fetchone()[0] == rolled, "a second run of the rollback changed something"
+        assert rolled["functions"] == off["functions"], "the rollback gives every body back byte for byte"
+    finally:
+        sec_db.drop_database(admin, name)
+
+
+@pytest.mark.parametrize("sig,fn", [(s, s.split("(")[0].removeprefix("public.")) for s in sec_db._SIGS_0273])
+def test_a_replay_refuses_a_body_whose_0273_hunk_was_altered_and_names_it(sig, fn):
+    """A body that carries 0273's marker but not the hunk this file writes was edited by hand: a replay must not skip it as done,
+    nor patch it a second time. It stops, names the function, and leaves everything as it was."""
+    admin, name, dsn = scratch("ns_vendor_altered")
+    try:
+        with psycopg.connect(dsn, autocommit=True) as c:
+            body = c.execute("select pg_get_functiondef(to_regprocedure(%s))", [sig]).fetchone()[0]
+            assert body.count("-- } 0273") == 1
+            c.execute(body.replace("-- } 0273", "-- (a line typed here) } 0273", 1))
+            before = c.execute(CATALOG).fetchone()[0]
+            with pytest.raises(psycopg.Error) as e:
+                c.execute(MIGRATION.read_text(encoding="utf-8"))
+            assert f"0273: {fn} carries the 0273 marker but not 0273's hunk" in str(e.value), str(e.value)
+            assert c.execute(CATALOG).fetchone()[0] == before, "nothing of the file stays"
+    finally:
+        sec_db.drop_database(admin, name)
 
 
 # ═══ THE ROLLBACK REFUSES RATHER THAN BREAK A LIVE BODY (BR-L-222) ═════════════════════════════════════════════════════════

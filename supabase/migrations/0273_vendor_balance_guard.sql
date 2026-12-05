@@ -112,11 +112,17 @@
 -- exactly once and directly at its anchor. The bodies are patched in place from pg_get_functiondef (0259/0260/0272's technique): no
 -- body is retyped, so creative_price's backslashes are never rewritten.
 --
--- LOCKS. The file runs in one transaction (begin/commit below). The new CHECK on creative_jobs is added NOT VALID and then validated,
--- so the table scan runs under SHARE UPDATE EXCLUSIVE, not ACCESS EXCLUSIVE; lock_timeout 5s stops the file rather than queueing
--- writers behind it.
+-- APPLYING (the repository's rule since the Supabase integration applies merged migrations itself). The file carries no BEGIN or
+-- COMMIT of its own: the runner's transaction is the file's (the integration, the SQL editor and `psql --single-transaction` each run
+-- it as one). The prerequisite guard comes first; everything after it is idempotent, so running the file again is a no-op, never an
+-- error and never a second hunk: a body that already carries its 0273 hunk intact at its anchor is skipped, and one that carries the
+-- marker but not the hunk as this file writes it is refused with the function named. Tables, columns, constraints and triggers are
+-- made only when missing, the seeds never overwrite (on conflict do nothing), and the grants are restated.
+--
+-- LOCKS. The new CHECK on creative_jobs is added NOT VALID and then validated (only while it is not yet validated), so the table
+-- scan runs under SHARE UPDATE EXCLUSIVE, not ACCESS EXCLUSIVE; lock_timeout 5s stops the file rather than queueing writers behind
+-- it (SET LOCAL: it ends with the runner's transaction).
 
-begin;
 set local lock_timeout = '5s';
 
 -- ───────────────────────────────────────────────────────────────────────────
@@ -177,8 +183,7 @@ begin
 end
 $$;
 
-drop trigger if exists provider_balance_floors_touch on public.provider_balance_floors;
-create trigger provider_balance_floors_touch before update on public.provider_balance_floors
+create or replace trigger provider_balance_floors_touch before update on public.provider_balance_floors
   for each row execute function public.provider_balance_floors_touch();
 
 alter table public.provider_balance_floors enable row level security;
@@ -343,8 +348,7 @@ begin
 end
 $$;
 
-drop trigger if exists provider_balances_guard_alert on public.provider_balances;
-create trigger provider_balances_guard_alert after insert on public.provider_balances
+create or replace trigger provider_balances_guard_alert after insert on public.provider_balances
   for each row execute function public.provider_balances_guard_alert();
 
 -- A floor added, raised over the current reading, or switched on starts refusals just as a reading does (BR-L-228).
@@ -366,8 +370,7 @@ begin
 end
 $$;
 
-drop trigger if exists provider_balance_floors_guard_alert on public.provider_balance_floors;
-create trigger provider_balance_floors_guard_alert after insert or update on public.provider_balance_floors
+create or replace trigger provider_balance_floors_guard_alert after insert or update on public.provider_balance_floors
   for each row execute function public.provider_balance_floors_guard_alert();
 
 -- ───────────────────────────────────────────────────────────────────────────
@@ -376,7 +379,7 @@ create trigger provider_balance_floors_guard_alert after insert or update on pub
 
 alter table public.creative_jobs add column if not exists vendor_balance_state text;
 -- Added NOT VALID (a catalog change only), then validated under SHARE UPDATE EXCLUSIVE: the scan never blocks the queue's reads and
--- writes. A replay finds it and only validates again.
+-- writes. A replay finds it validated and does nothing.
 do $$
 begin
   if not exists (select 1 from pg_constraint where conname = 'creative_jobs_vendor_balance_state_check'
@@ -385,7 +388,13 @@ begin
       check (vendor_balance_state is null or vendor_balance_state in ('ok', 'low', 'empty', 'unknown', 'unchecked')) not valid;
   end if;
 end $$;
-alter table public.creative_jobs validate constraint creative_jobs_vendor_balance_state_check;
+do $$
+begin
+  if exists (select 1 from pg_constraint where conname = 'creative_jobs_vendor_balance_state_check'
+                                           and conrelid = 'public.creative_jobs'::regclass and not convalidated) then
+    alter table public.creative_jobs validate constraint creative_jobs_vendor_balance_state_check;
+  end if;
+end $$;
 comment on column public.creative_jobs.vendor_balance_state is
   'Migration 0273: the vendor account''s state (provider_balance_state) when the job was made or moved to another model. unknown = not verified (stale or never measured), never "enough". NULL = made before 0273. Not readable by members.';
 
@@ -420,8 +429,7 @@ begin
 end
 $$;
 
-drop trigger if exists creative_jobs_vendor_balance on public.creative_jobs;
-create trigger creative_jobs_vendor_balance before insert or update of routed_model, requested_model on public.creative_jobs
+create or replace trigger creative_jobs_vendor_balance before insert or update of routed_model, requested_model on public.creative_jobs
   for each row execute function public.creative_jobs_vendor_balance();
 
 -- The last gate's work (b). TRUE when it ended the job. The row the caller read was not locked (0124's g0), so the job is taken again
@@ -491,6 +499,9 @@ $h$;
       raise exception '0273: the live creative_price differs from 0228/0265/0272 at the model_is_available gate: read it with pg_get_functiondef and compare';
     end if;
     execute replace(def, anchor, anchor || hunk);
+  elsif strpos(def, anchor || hunk) = 0 then
+    -- A replay finds its own hunk and leaves the body alone; a marker without the hunk this file writes was edited by hand.
+    raise exception '0273: creative_price carries the 0273 marker but not 0273''s hunk, intact, at its anchor (altered since it was applied): read it with pg_get_functiondef and compare';
   end if;
   select prosrc into src from pg_proc where oid = sig;
   if (length(src) - length(replace(src, '0273 vendor balance gate {', ''))) / length('0273 vendor balance gate {') <> 1
@@ -523,6 +534,9 @@ $h$;
       raise exception '0273: advance_creative_job has no single job lock to insert before: read the live body first';
     end if;
     execute replace(def, anchor, hunk || anchor);
+  elsif strpos(def, hunk || anchor) = 0 then
+    -- A replay finds its own hunk and leaves the body alone; a marker without the hunk this file writes was edited by hand.
+    raise exception '0273: advance_creative_job carries the 0273 marker but not 0273''s hunk, intact, at its anchor (altered since it was applied): read it with pg_get_functiondef and compare';
   end if;
   select prosrc into src from pg_proc where oid = sig;
   if (length(src) - length(replace(src, '0273 vendor balance gate {', ''))) / length('0273 vendor balance gate {') <> 1
@@ -544,6 +558,9 @@ $h$;
       raise exception '0273: api_creative_refusal has no single invalid_idempotency_key branch to insert before: read the live body first';
     end if;
     execute replace(def, anchor, hunk || anchor);
+  elsif strpos(def, hunk || anchor) = 0 then
+    -- A replay finds its own hunk and leaves the body alone; a marker without the hunk this file writes was edited by hand.
+    raise exception '0273: api_creative_refusal carries the 0273 marker but not 0273''s hunk, intact, at its anchor (altered since it was applied): read it with pg_get_functiondef and compare';
   end if;
   select prosrc into src from pg_proc where oid = sig;
   if (length(src) - length(replace(src, '0273 vendor balance gate {', ''))) / length('0273 vendor balance gate {') <> 1
@@ -573,6 +590,9 @@ $h$;
       raise exception '0273: the live start_workflow_run differs from 0226''s at the unpriced refusal: read it with pg_get_functiondef and compare';
     end if;
     execute replace(def, anchor, hunk || anchor);
+  elsif strpos(def, hunk || anchor) = 0 then
+    -- A replay finds its own hunk and leaves the body alone; a marker without the hunk this file writes was edited by hand.
+    raise exception '0273: start_workflow_run carries the 0273 marker but not 0273''s hunk, intact, at its anchor (altered since it was applied): read it with pg_get_functiondef and compare';
   end if;
   select prosrc into src from pg_proc where oid = sig;
   if (length(src) - length(replace(src, '0273 vendor balance gate {', ''))) / length('0273 vendor balance gate {') <> 1
@@ -636,8 +656,6 @@ begin
     raise exception '0273 end state: the vendor state check on creative_jobs is not validated';
   end if;
 end $$;
-
-commit;
 
 -- Verify (the SQL editor, after applying; every column should read true):
 --   select

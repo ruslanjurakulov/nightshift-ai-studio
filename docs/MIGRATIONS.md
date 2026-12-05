@@ -41,6 +41,23 @@ because a fresh database always has the edited text; to test an upgrade path,
 apply the old version of the earlier migration
 (`git show <sha>:supabase/migrations/NNNN_name.sql`) and then the new one.
 
+## A migration file carries no transaction of its own, and running it twice is a no-op
+
+The Supabase integration applies merged migrations itself, in its own transaction per file. So, from 0273 on:
+
+- **No `BEGIN` / `COMMIT` in the file.** The runner's transaction is the file's (the integration, the SQL editor, or
+  `psql --single-transaction -v ON_ERROR_STOP=1`). `set local lock_timeout` still works: it ends with that transaction.
+- **The guard first.** The prerequisite checks (`to_regprocedure(...) is null`, ...) are the first statements.
+- **Everything after the guard is idempotent.** Running the file again must be a no-op, never an error and never a second
+  patch: `create table if not exists`, `add column if not exists`, `create or replace trigger`, a constraint added only when
+  missing (and validated only while it is not), seed rows `on conflict do nothing`, grants restated. A function patched by an
+  anchored, marked hunk is patched only when its marker is absent; a body that carries the marker with the hunk intact at its
+  anchor is skipped, and one that carries the marker but not the hunk as the file writes it is refused, naming the function.
+- **The rollback follows the same rule**, and a lab test applies the file twice and the rollback twice and asserts the bodies
+  are byte-identical to one run.
+
+Migrations merged before this rule keep their own `begin`/`commit` (a merged migration is never edited).
+
 ## When a migration changes what a Python writer sends
 
 A migration is applied to the live database the moment it merges, and the nightly
@@ -3833,15 +3850,17 @@ with two marked hunks. It writes no row, grants nothing and opens nothing for sa
 ## 0273 — Vendor balance guard
 
 Apply [0273](../supabase/migrations/0273_vendor_balance_guard.sql) after 0225, 0226 and 0228, and after 0265 and 0272 when those
-are applied (in number order; either may be held back). The file is one transaction (its own `begin`/`commit`). It patches four
-functions in place, each with one marked hunk placed by an anchor line, not by a whole-body hash:
+are applied (in number order; either may be held back). The file has no `begin`/`commit` of its own: the runner's
+transaction is the file's, and running it again is a no-op (see "A migration file carries no transaction of its own" above).
+It patches four functions in place, each with one marked hunk placed by an anchor line, not by a whole-body hash:
 
 - `creative_price` (0228, 0228+0265, 0228+0272 or all three);
 - `advance_creative_job` (0124);
 - `api_creative_refusal` (0192);
 - `start_workflow_run` (0226).
 
-If an anchor is not found exactly once, the file stops and names the function to compare with `pg_get_functiondef`. It also stops
+If an anchor is not found exactly once, the file stops and names the function to compare with `pg_get_functiondef`. A body that
+already carries its hunk is left alone; one that carries the marker but an altered hunk stops the file, naming the function. It also stops
 with "apply 0225 first" when members still hold the table-wide grant on `creative_jobs`.
 
 The migration takes effect when it is applied. Only Runway is guarded: its models are refused before any hold while Runway's newest
