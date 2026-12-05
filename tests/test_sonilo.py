@@ -164,7 +164,8 @@ class CapabilityTests(unittest.TestCase):
         for constraint in ("model_registry_capabilities_check", "model_probe_runs_capability_check"):
             self.assertEqual(set(CAPABILITIES) - REGISTRY_ONLY_CAPABILITIES, _db_capabilities(constraint), constraint)
         # video_character_swap (0137) is sold through its own tables, never as a creative job: registry-only for good.
-        self.assertEqual(REGISTRY_ONLY_CAPABILITIES, {"video_music", "video_character_swap"})
+        # dialogue (S6_GAPS G5) waits for its migration: tests/test_elevenlabs_dialogue.py holds it.
+        self.assertEqual(REGISTRY_ONLY_CAPABILITIES, {"video_music", "video_character_swap", "dialogue"})
 
     def test_every_video_music_and_character_swap_entry_is_unsynced_unprobed_and_unserved(self):
         # The two capabilities the database still does not list (or, for the swap, must never sell as a creative job): a sync row
@@ -228,8 +229,10 @@ class RegistryEntryTests(unittest.TestCase):
             self.assertLessEqual(set(row["capabilities"]), known, row["id"])
         # The two Character Studio entries (0137) are registry-only too, for good: tests/test_character_swap_adapters.py holds them.
         swap = {"kling-4.0-omni-edit", "seedance-2.5-edit"}
-        self.assertEqual(len(rows), len(self.r) - 1 - len(swap))
-        self.assertEqual({e.id for e in self.r.values() if e.registry_only}, {"sonilo-video-music"} | swap)
+        # So are the two Text to Dialogue entries (tests/test_elevenlabs_dialogue.py).
+        talk = {"elevenlabs-dialogue-v3", "elevenlabs-dialogue-v4"}
+        self.assertEqual(len(rows), len(self.r) - 1 - len(swap) - len(talk))
+        self.assertEqual({e.id for e in self.r.values() if e.registry_only}, {"sonilo-video-music"} | swap | talk)
 
     def test_the_music_one_syncs_dark_and_the_sync_cannot_light_it(self):
         # 0228 put `music` in the database's lists, so sonilo-music syncs. What keeps it off sale is the database, not the file:

@@ -168,9 +168,10 @@ class ElevenLabsTTSAdapter(_ElevenLabs):
         if not VOICE_ID.fullmatch(request.voice_id or ""):
             out.append("a voice_id from the account's voice list is required")
         # Uzbek text on a model that does not speak Uzbek: refused before the vendor call,
-        # never answered with another model (rule 4). This runs after the credit hold (the
-        # quote is SQL), and today no job stores a language, so it only bites once the
-        # film studio passes one. The refusal before the hold is
+        # never answered with another model (rule 4). Neither is a language a v3/v4 model
+        # would have to be told but cannot be (tts_languages.refusal). This runs after the
+        # credit hold (the quote is SQL); a film's narration job carries the film's language
+        # (0198), a Studio tts job carries none. The refusal before the hold is
         # public.voice_language_problem (migration 0214), read from the registry's
         # tts languages; it bites once quote_film calls it (S2 owns that function).
         # Text with no language named is not judged.
@@ -186,9 +187,13 @@ class ElevenLabsTTSAdapter(_ElevenLabs):
         reason = tts_languages.refusal(vendor_model, request.text_language)
         if reason:
             raise AdapterError(E_BAD_REQUEST, reason)
+        body = {"text": request.prompt, "model_id": vendor_model}
+        # v3/v4 guess the language from the text unless told; Multilingual v2 refuses the field (tts_languages).
+        language = tts_languages.vendor_language_code(vendor_model, request.text_language)
+        if language:
+            body["language_code"] = language
         try:
-            out = self._audio(f"{self.base_url}/v1/text-to-speech/{request.voice_id}",
-                              {"text": request.prompt, "model_id": vendor_model})
+            out = self._audio(f"{self.base_url}/v1/text-to-speech/{request.voice_id}", body)
         except AdapterError as e:
             # One voice, one call: an unknown voice is the person's to replace, and no default voice is
             # ever asked for instead (rule 4, modules/audio_mixer.verify_voice).

@@ -53,6 +53,16 @@ MODEL_LANGUAGES: dict[str, tuple[str, ...]] = {
     "eleven_multilingual_ttv_v2": ("ru", "en"),
 }
 
+#: Vendor models that take ``language_code`` in a TTS or Text to Dialogue body, which "enforces language and normalisation".
+#: Without it a v3/v4 model guesses the language from the text, and Uzbek in Latin letters can be read with another
+#: language's numbers and stress: the quiet downgrade rule 4 forbids. Sources, read 2026-11-22:
+#: https://elevenlabs.io/docs/api-reference/text-to-speech/convert ("not supported for multilingual_v2 models"; a code the
+#: model does not support "will be ignored") and https://elevenlabs.io/docs/overview/models, which says of v4, v4 Turbo, v3
+#: and v3 Conversational alike "The `language_code` parameter accepts ISO 639-1 two-letter codes". Left out on purpose:
+#: eleven_flash_v2_5 (the models page does not mention ``language_code`` for it, and a field the docs do not promise is not
+#: sent), the deprecated eleven_turbo_v2_5, and every multilingual_v2 model (the API reference refuses them by name).
+LANGUAGE_CODE_MODELS = frozenset({"eleven_v4", "eleven_v4_turbo", "eleven_v3", "eleven_v3_conversational"})
+
 #: Models the docs mark as deprecated. Turbo v2.5 is equivalent to Flash v2.5.
 DEPRECATED_MODELS = ("eleven_turbo_v2_5",)
 
@@ -103,6 +113,10 @@ _MODEL_NAMES = {
     "eleven_turbo_v2_5": "Eleven Turbo v2.5",
     "eleven_multilingual_sts_v2": "Eleven Multilingual STS v2",
     "eleven_multilingual_ttv_v2": "Eleven Multilingual TTV v2",
+    "eleven_v4": "Eleven v4",
+    "eleven_v4_turbo": "Eleven v4 Turbo",
+    "eleven_v3": "Eleven v3",
+    "eleven_v3_conversational": "Eleven v3 Conversational",
 }
 
 
@@ -122,6 +136,15 @@ def language_code(language) -> Optional[str]:
     return LANGUAGE_NAMES.get(value) or LANGUAGE_NAMES.get(value.split(" (")[0].split(" ")[0])
 
 
+def vendor_language_code(model: str, language) -> Optional[str]:
+    """The ISO 639-1 code to send as ``language_code`` for ``language`` on ``model``, or None to send nothing: the model does
+    not take the field, or the language is not one of VERIFIED_LANGUAGES (an unverified code is not ours to enforce)."""
+    code = language_code(language)
+    if model not in LANGUAGE_CODE_MODELS or code not in VERIFIED_LANGUAGES:
+        return None
+    return code
+
+
 def speaks(model: str, language) -> Optional[bool]:
     """True/False when both the model and the language were verified, else None (unknown, never a guess)."""
     code = language_code(language)
@@ -134,11 +157,24 @@ def speaks(model: str, language) -> Optional[bool]:
 def refusal(model: str, language) -> Optional[str]:
     """The reason this model must not read this language, or None.
 
-    Only a verified "no" refuses. Today that means Uzbek on a model the docs do
-    not list it for. An unknown model or an unverified language is not refused
-    here; the guess would be worse than the gap, and the gap is named in the
-    module docstring."""
+    A verified "no" refuses: Uzbek on a model the docs do not list it for. So does a
+    language a LANGUAGE_CODE_MODELS model would have to be told but cannot be: the
+    request names a language, and it is not one of VERIFIED_LANGUAGES (or not a
+    language at all). Sending it without ``language_code`` would let the model guess,
+    and sending an unchecked code would be "ignored" by the vendor when unsupported;
+    either way the film says nothing and sounds wrong (rule 4). This matches 0214's
+    voice_language_unknown, which refuses the same languages before the hold. On
+    any other model an unknown model or an unverified language is not refused here;
+    the guess would be worse than the gap, and the gap is named in the module
+    docstring. Text with no language named is not judged."""
     if speaks(model, language) is not False:
+        named = isinstance(language, str) and language.strip()
+        if model in LANGUAGE_CODE_MODELS and named and vendor_language_code(model, language) is None:
+            name = _MODEL_NAMES.get(model, model)
+            return (f"{name} is told the language it reads, and {language.strip()[:40]!r} is not one checked for it "
+                    f"(only English, Russian and Uzbek were, {SOURCE_URL}, read {SOURCE_READ_ON}). Set the language to "
+                    "one of them, or choose a voice model that is not told its language. Nothing was sent; no other "
+                    "language or model is substituted.")
         return None
     code = language_code(language)
     name = _MODEL_NAMES.get(model, model)
