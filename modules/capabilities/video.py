@@ -93,7 +93,8 @@ def _image_ref(path: str) -> str:
 
 #: Kling's documented failure text for its content check: a task whose task_status_msg says it failed "to pass the risk control
 #: system". It has no structured code on a polled task (the submit's 1301 is mapped in _check), so this phrase is its verdict.
-_KLING_RISK_CONTROL = re.compile(r"\brisk[ _-]?control\b", re.IGNORECASE)
+#: Only that wording: Kling's account or IP risk control ("your account has triggered risk control") is not a content verdict.
+_KLING_RISK_CONTROL = re.compile(r"\bpass(?:ed)? the risk control(?: system)?\b", re.IGNORECASE)
 
 
 def _failed(adapter: HttpAdapter, msg, default: str = E_UNAVAILABLE, verdict: Optional["re.Pattern"] = None) -> PollResult:

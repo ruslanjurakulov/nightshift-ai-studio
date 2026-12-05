@@ -156,7 +156,12 @@ class PolicyIsTheVendorsSafetyFilterOnly(unittest.TestCase):
                      "Request rejected under the fair-use rate limit policy", "safety_identifier is not allowed",
                      "the request was blocked", "high risk of timeout", "Inappropriate value for parameter 'size'",
                      "Prohibited parameter combination", "Unsafe URL", "Invalid value for 'moderation'",
-                     "connection blocked by firewall policy", "see our privacy policy"):
+                     "connection blocked by firewall policy", "see our privacy policy",
+                     # Round 4 (Lens): the safety machinery failing, or a setting of it refused, is not a verdict on the content.
+                     "safety check service unavailable", "content filter error: upstream timeout",
+                     "sensitive content detection timed out", "invalid content filter parameter",
+                     # Accepted misses, uncounted in the safe direction and named in the PR's vendor table.
+                     "failed moderation check", "blocked due to safety reasons", "image is not safe"):
             self.assertFalse(safety_refusal_text(text), text)
 
 
@@ -230,6 +235,30 @@ class StructuredVerdictsPerVendor(unittest.TestCase):
             with self.assertRaises(AdapterError) as e:
                 ad._images({"status": "failed", "output": [], "error": {"code": err_code, "message": "refused"}})
             self.assertEqual(e.exception.code == E_POLICY, counted, err_code)
+
+class GoogleInvalidKeyOnADownload(unittest.TestCase):
+    """Round 4 (Lens, rule 6): Google answers an invalid key with HTTP 400, not 401/403."""
+
+    BODY = json.dumps({"error": {"code": 400, "message": "API key not valid. Please pass a valid API key.",
+                                 "status": "INVALID_ARGUMENT",
+                                 "details": [{"@type": "type.googleapis.com/google.rpc.ErrorInfo", "reason": "API_KEY_INVALID",
+                                              "domain": "googleapis.com",
+                                              "metadata": {"service": "generativelanguage.googleapis.com"}}]}})
+
+    def test_googles_invalid_key_400_on_a_keyed_download_is_auth(self):
+        self.assertEqual(download_code(400, authenticated=True, text=self.BODY), E_AUTH)
+        self.assertEqual(safe_fetch._download_code(400, authenticated=True, text=self.BODY), E_AUTH)
+        with tempfile.TemporaryDirectory() as d:
+            a = HttpAdapter(env={}, session=_Session(400, self.BODY))
+            with self.assertRaises(AdapterError) as e:
+                a._download("https://generativelanguage.googleapis.com/v1beta/files/x", Path(d) / "o", {"x-goog-api-key": "test-NOT-A-KEY"})
+            self.assertEqual(e.exception.code, E_AUTH)
+
+    def test_a_bare_400_or_403_stays_not_found_and_an_unkeyed_one_never_auth(self):
+        for status in (400, 403):
+            self.assertEqual(download_code(status, authenticated=True, text='{"error": "expired"}'), "not_found")
+            self.assertNotEqual(download_code(status, authenticated=False, text=self.BODY), E_AUTH)
+
 
 if __name__ == "__main__":
     unittest.main()

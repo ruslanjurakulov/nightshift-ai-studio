@@ -176,10 +176,19 @@ RETRYABLE = frozenset({E_RATE_LIMITED, E_UNAVAILABLE})
 #: account may be suspended" is still one. A vendor that words its refusal otherwise is not counted (the safe direction).
 _SAFETY_WORDS = re.compile(
     r"\b(?:(?:sensitive|unsafe|inappropriate|prohibited|harmful|explicit|adult|nsfw) content"
-    r"|content[ _-]?(?:polic(?:y|ies)|moderation|filter|safety|violation)"
-    r"|safety (?:systems?|filters?|reviews?|checks?|polic(?:y|ies)|guidelines?)"
+    # Joined by a space or a hyphen only: content_filter / content_moderation are field names, not a refusal (round 4).
+    r"|content[ -]?(?:polic(?:y|ies)|moderation|filter|safety|violation)(?! (?:levels?|settings?|thresholds?|parameters?)\b)"
+    r"|safety (?:systems?|filters?|reviews?|checks?|polic(?:y|ies)|guidelines?)(?! (?:levels?|settings?|thresholds?|parameters?)\b)"
     r"|moderation (?:systems?|filters?)|flagged by (?:our |the )?moderation|blocked by (?:our |the )?moderation"
-    r"|(?:usage|acceptable use) polic(?:y|ies) violation|nsfw)\b")
+    r"|(?:usage|acceptable use) polic(?:y|ies) violation"
+    # nsfw only with what it is about: a parameter called nsfw is not a refusal.
+    r"|flagged as nsfw|nsfw (?:images?|outputs?|videos?|material|moderation|filters?|checks?|classifier))\b")
+#: The safety machinery itself failing, or a setting of it refused: an outage or a request shape, never the vendor's verdict on the
+#: content ("safety check service unavailable", "content filter error: upstream timeout", "invalid content filter parameter").
+_FILTER_FAULT = re.compile(
+    r"\b(?:time[ -]?outs?|timed out|unavailable|upstream|internal error|service error"
+    r"|(?:filter|check|detection|moderation|classifier|service) (?:error|failure|crashed)"
+    r"|invalid (?:\w+ ){0,3}(?:parameters?|values?|settings?|fields?))\b")
 #: A vendor's structured code for a safety refusal (OpenAI's moderation_blocked / content_policy_violation, and the like).
 _SAFETY_CODES = frozenset({"moderation_blocked", "content_policy_violation", "content_filter", "content_filtered",
                            "content_moderated", "content_moderation", "safety_violation", "policy_violation", "prohibited_content",
@@ -271,7 +280,7 @@ def safety_refusal_text(message: object) -> bool:
     """Whether a vendor's MESSAGE (not its whole body) reads as its safety filter refusing the content: the last-resort rule above,
     for an adapter whose vendor gives no structured verdict for that failure."""
     low = str(message or "").lower()
-    return bool(_SAFETY_WORDS.search(low))
+    return bool(_SAFETY_WORDS.search(low)) and not _FILTER_FAULT.search(low)
 
 
 def _error_code_and_message(text: str):
@@ -332,9 +341,10 @@ def download_code(status: int, authenticated: bool = False, text: str = "") -> s
     are worth another try with the same task. safe_fetch's downloader reads the same rule.
 
     ``authenticated``: OUR key went with the request (a vendor whose file endpoint takes the API key, e.g. a Google file URI). Then
-    a 401, or a 403 whose body names the key, is that key refused: ``auth``, whose remedy is the operator's (replace the key). A
-    bare 403 there is still the file gone or expired (Google answers an expired file URI so), ``not_found``."""
-    if authenticated and (status == 401 or (status == 403 and _KEY_REFUSED.search(text or ""))):
+    a 401, or a 400 / 403 whose body names the key (Google: API_KEY_INVALID), is that key refused: ``auth``, whose remedy is the
+    operator's (replace the key). A bare 400 / 403 there is still the file gone or expired, ``not_found``."""
+    # Google answers an invalid key with HTTP 400 INVALID_ARGUMENT / API_KEY_INVALID ("API key not valid"): 400 too (round 4).
+    if authenticated and (status == 401 or (status in (400, 403) and _KEY_REFUSED.search(text or ""))):
         return E_AUTH
     if status in (408, 425, 429) or status >= 500:
         return E_UNAVAILABLE

@@ -88,8 +88,9 @@ _USER = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 #: the content was "blocked by moderation". That phrase, or the shared last-resort rule (base.safety_refusal_text), and nothing
 #: looser: a blocked URL or the privacy policy is an invalid_argument too, and since 0280 a 'policy' pauses an organization.
 #: Its synchronous refusal (HTTP 400) says the generated content "violates our usage guidelines".
-_MODERATION = re.compile(r"\bblocked by (?:our |the )?moderation\b|\bmoderation (?:block|blocked)\b"
-                         r"|\bviolates? (?:our |the )?usage guidelines\b", re.IGNORECASE)
+#: Tied to the content: "content blocked by moderation" (not a URL or a proxy blocked by a "moderation proxy").
+_MODERATION = re.compile(r"\b(?:content|prompt|image|video|output|request) (?:was )?blocked by (?:our |the )?moderation\b(?! proxy)"
+                         r"|\bcontent violates? (?:our |the )?usage guidelines\b", re.IGNORECASE)
 #: error.code of a failed video -> ours (docs.x.ai/developers/model-capabilities/video/generation).
 _VIDEO_ERRORS = {
     "invalid_argument": E_BAD_REQUEST,        # incl. "content blocked by moderation": see _failed
