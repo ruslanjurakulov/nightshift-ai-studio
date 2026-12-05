@@ -423,6 +423,9 @@ ON_0156 = (*ON_0156, "0265_preview_price_by_image_size.sql")
 #: 0266 (a film take and a workflow step carry their start's country) replaces 0230's gate and refuses to apply without it: last.
 ON_0156 = (*ON_0156, "0266_geo_claim_carry.sql")
 ON_0156 = (*(f for f in ON_0156 if f != "0277_film_no_bytedance.sql"), "0277_film_no_bytedance.sql")
+#: 0280 (the failed-job cap) sits on 0266's start_workflow_run and workflow_advance_locked and refuses to apply without them: a
+#: sequence that leaves 0266 out leaves 0280 out too, last.
+ON_0156 = (*ON_0156, "0280_failed_job_cap.sql")
 ON_0155 = (MIGRATION_0156.name, *ON_0156)
 #: Migrations written on 0153's creative_price (or on one that is), which refuse to apply without it: a sequence that leaves 0153 out
 #: leaves these out too, in this order.

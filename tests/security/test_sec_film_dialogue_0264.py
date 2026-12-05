@@ -693,8 +693,8 @@ def test_0264_refuses_to_apply_on_a_database_whose_character_type_reads_no_lette
         c.execute(f"create database {name} template template0 encoding 'UTF8' lc_ctype 'C' lc_collate 'C'")
     try:
         dsn = sec_db._dsn_for(admin, name)
-        # 0266 sits on 0264's film_take_job and refuses without it: left out with it.
-        sec_db.apply_files(dsn, [f for f in sec_db.build_sequence() if f not in (MIGRATION, sec_db.MIGRATION_0266)])
+        # 0266 sits on 0264's film_take_job and refuses without it: left out with it, and 0280 (on 0266's workflow bodies) with 0266.
+        sec_db.apply_files(dsn, [f for f in sec_db.build_sequence() if f not in (MIGRATION, sec_db.MIGRATION_0266, sec_db.MIGRATION_0280)])
         with pytest.raises(sec_db.ApplyError) as e:
             sec_db.apply_files(dsn, [MIGRATION])
         assert "character type (datctype C)" in str(e.value), e.value
