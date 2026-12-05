@@ -477,3 +477,201 @@ def test_after_0272_no_member_can_call_the_patched_functions_and_they_stay_defin
         sd, cfg, who = blab.su(f"select prosecdef, array_to_string(proconfig, ','), pg_get_userbyid(proowner) from pg_proc "
                                f"where oid = '{fn}'::regprocedure")[0]
         assert sd and "search_path=public, pg_temp" in cfg and who == "postgres", (fn, sd, cfg, who)
+
+
+# ══ Re-attack after the merge of 0264 (e80483116, 39f83c6bf): 0272's clip-length, voice and dialogue rules on 0264's spoken scenes.
+#    Each film below is quoted, started (one hold), and every clip take is carried through film_take_job; the job it writes is then
+#    put to the worker's own guard (ModelEntry.problems on an entry stating the lab row's rules), with the clip prompt the worker
+#    sends (film_orchestrator.with_dialogue). Every test below is a passing pin: each attack held. ═════════════════════════════════
+
+import dataclasses  # noqa: E402
+
+import psycopg  # noqa: E402
+
+from modules import creative_adapters as ca  # noqa: E402
+from modules import creative_worker as cw  # noqa: E402
+from modules import film_orchestrator as fo  # noqa: E402
+from test_sec_param_parity_film import LINE, _spoken, clip_sound_kept  # noqa: E402
+
+
+def _worker_entry(d, model):
+    """The worker's ModelEntry for a lab row: a real i2v entry's shape, with the lab row's own length, resolution and sound rules."""
+    spec = d.su("select spec from public.model_registry where id = %s", [model])[0][0]
+    lim = spec.get("limits") or {}
+    return dataclasses.replace(
+        mr.get("luma-ray-3.2"), id=model, capabilities=("i2v",), durations_s=tuple(spec.get("durations_s") or ()),
+        resolutions=tuple(spec.get("resolutions") or ()), default_resolution=spec.get("default_resolution"),
+        audio_out=bool(spec.get("audio_out")), max_prompt_chars=int(lim.get("max_prompt_chars", 2000)),
+        durations_s_by_capability={k: tuple(v) for k, v in (lim.get("durations_s_by_capability") or {}).items()},
+        durations_s_by_resolution={k: tuple(v) for k, v in (lim.get("durations_s_by_resolution") or {}).items()},
+        prompt_required=(), voice_required=(), end_frame_required=False, end_frame=True,
+        aspect_ratios_by_capability={})
+
+
+def _start_and_take_every_clip(d, o, fid):
+    """Quote -> start -> claim, then each take in order: key frames made, each clip/extend taken by film_take_job (the job the worker
+    receives) and put to the worker's guard, then made. Returns (quote, [(take kind, shot, params, worker problems)])."""
+    q = d.quote(o.editor, fid)
+    assert q["quote_id"] is not None, q["refusals"]
+    out = d.start(o.admin, fid, q["quote_id"])
+    assert out.get("ok") is True, out
+    d.claim()
+    scenes = {str(r[0]): {"sound_role": r[1], "dialogue": r[2]}
+              for r in d.su("select id, sound_role, dialogue from public.film_scenes where film_id = %s", [fid])}
+    entry = _worker_entry(d, "vid-clip")
+    seen = []
+    for t in d.takes(out["id"]):
+        tid, kind, scene_id, shot = t[0], t[1], t[2], t[3]
+        if kind in ("keyframe", "narration"):
+            d.make(o, tid, kind)
+            continue
+        d.begin(tid)
+        tj = d.svc("select public.film_take_job(%s, 'w-1')", [tid])
+        assert tj.get("ok") is True, (kind, shot, tj)
+        req = cw.GenerationRequest(job_id=str(tj["job_id"]), org_id=o.org, capability=tj["capability"], model="vid-clip",
+                                   params=tj["params"], input_files=(Path("/lab/first.png"),),
+                                   end_file=Path("/lab/last.png") if tj["params"].get("end_asset_id") else None)
+        req = fo.with_dialogue(req, kind, scenes[str(scene_id)])
+        seen.append((kind, shot, dict(tj["params"]), entry.problems(ca.capability_request(req))))
+        d.succeed(tid, None, d.output(o.org, tid))
+        # The shot's last frame, which the next extend or "previous" scene starts from (the worker extracts it from the file).
+        d.su("update public.film_takes set result_last_frame_asset_id = %s where id = %s", [o.image, tid])
+    # The organization runs one film at a time: this one is ended so the test's next film can start.
+    d.cancel(out["id"])
+    return q, seen
+
+
+def _no_worker_refusal(seen):
+    return [s for s in seen if s[3]] == []
+
+
+@pytest.mark.parametrize("seconds,expect", [(8, ("priced", 8)), (9, ("dialogue_too_long_for_model", None)),
+                                            (3, ("priced", 5))], ids=["at-the-longest", "one-over", "under-the-shortest"])
+def test_a_spoken_scene_at_the_models_longest_clip_is_one_shot_of_that_length_and_one_second_more_is_refused(db, a, seconds, expect):
+    """The boundary: a spoken scene of exactly the longest length made at its resolution is one shot of that length, which the worker
+    takes; one second more is dialogue_too_long_for_model before anything is held (never rounded down, never "more shots")."""
+    with clip_sound_kept(db), spec_of(db, "vid-clip", {
+            "audio_out": True, "durations_s": [5, 8, 10], "resolutions": ["720p", "1080p"], "default_resolution": "720p",
+            "limits": {**_LIMITS, "durations_s_by_resolution": {"720p": [5, 8]}}}):
+        fid = db.film(a, scenes=[_spoken(seconds)])
+        q = db.quote(a.editor, fid)
+        if expect[0] != "priced":
+            assert fm.reasons(q) == {expect[0]} and q["quote_id"] is None, q["refusals"]
+            assert "at most 8 s" in q["refusals"][0]["detail"] and "more shots" not in q["refusals"][0]["detail"]
+            assert not any(h[2] == "open" for h in db.holds(a.org))
+            return
+        q, seen = _start_and_take_every_clip(db, a, fid)
+        assert [(k, s, p["duration_s"]) for k, s, p, _ in seen] == [("clip", 1, expect[1])], seen
+        assert _no_worker_refusal(seen), seen
+        assert "says in Uzbek" in fo.clip_prompt("x", [LINE])
+
+
+def test_a_film_of_spoken_and_unspoken_scenes_gets_each_scenes_own_refusal_and_every_held_clip_is_one_the_worker_takes(db, a):
+    """Mixed: on a model that animates a picture into 5 s only, an unspoken 10 s scene needs two shots (scene_too_long_for_model,
+    "more shots"), a spoken 10 s scene needs fewer seconds (dialogue_too_long_for_model), a spoken 5 s scene is priced. One scene's
+    length choice never leaks into the next (dur/longest/res are per scene); fixed, every take the hold pays for passes the worker."""
+    with clip_sound_kept(db), spec_of(db, "vid-clip", {"audio_out": True, "limits": {
+            **_LIMITS, "durations_s_by_capability": {"i2v": [5]}}}):
+        scenes = [{**fm.SCENES[0], "planned_seconds": 10}, _spoken(10, first_frame="previous"),
+                  _spoken(5, first_frame="previous")]
+        fid = db.film(a, scenes=scenes)
+        q = db.quote(a.editor, fid)
+        by_scene = sorted((r["position"], r["reason"]) for r in q["refusals"])
+        assert by_scene == [(0, "scene_too_long_for_model"), (1, "dialogue_too_long_for_model")], q["refusals"]
+        assert q["quote_id"] is None
+        db.save(a.editor, fid, db.version(fid), {"scenes": [{**scenes[0], "shot_count": 2}, _spoken(5, first_frame="previous"),
+                                                            _spoken(5, first_frame="previous")]})
+        q, seen = _start_and_take_every_clip(db, a, fid)
+        assert [(k, s, p["duration_s"]) for k, s, p, _ in seen] == [("clip", 1, 5), ("extend", 2, 5), ("clip", 1, 5),
+                                                                    ("clip", 1, 5)], seen
+        assert _no_worker_refusal(seen), seen
+
+
+def test_a_spoken_scenes_own_resolution_decides_its_length_not_the_films(db, a):
+    """The film at 4k (no 12 s there), a spoken 12 s scene at 720p: one 12 s shot sent at 720p, which the worker takes; the film at
+    720p and the spoken scene at 4k: refused before the hold. The length is chosen and sent at the one resolution the take carries."""
+    spec = {"audio_out": True, "durations_s": [6, 8, 10, 12], "resolutions": ["720p", "1080p", "4k"], "default_resolution": "720p",
+            "limits": {**_LIMITS, "durations_s_by_resolution": {"4k": [6, 8, 10]}}}
+    with clip_sound_kept(db), spec_of(db, "vid-clip", spec):
+        fid = db.film(a, settings={**fm.SETTINGS, "resolution": "4k"},
+                      scenes=[_spoken(12, clip_params={"resolution": "720p"})])
+        q, seen = _start_and_take_every_clip(db, a, fid)
+        assert [(p["duration_s"], p.get("resolution")) for _k, _s, p, _ in seen] == [(12, "720p")], seen
+        assert _no_worker_refusal(seen), seen
+        fid = db.film(a, settings={**fm.SETTINGS, "resolution": "720p"}, scenes=[_spoken(12, clip_params={"resolution": "4k"})])
+        q = db.quote(a.editor, fid)
+        assert fm.reasons(q) == {"dialogue_too_long_for_model"} and q["quote_id"] is None, q["refusals"]
+        # No resolution anywhere: the model's default (720p) chooses, and the job carries none, so the worker reads the same default.
+        fid = db.film(a, scenes=[_spoken(12)])
+        q, seen = _start_and_take_every_clip(db, a, fid)
+        assert [(p["duration_s"], p.get("resolution")) for _k, _s, p, _ in seen] == [(12, None)], seen
+        assert _no_worker_refusal(seen), seen
+
+
+def test_a_resolution_change_after_the_quote_cannot_start_the_old_quote(db, a):
+    """Quoted 12 s at 720p, then the film moved to 4k (where 12 s is not made): the old quote is film_changed at start (the version),
+    and the new quote is refused. Nothing is held either way."""
+    spec = {"audio_out": True, "durations_s": [6, 8, 10, 12], "resolutions": ["720p", "1080p", "4k"], "default_resolution": "720p",
+            "limits": {**_LIMITS, "durations_s_by_resolution": {"4k": [6, 8, 10]}}}
+    with clip_sound_kept(db), spec_of(db, "vid-clip", spec):
+        fid = db.film(a, settings={**fm.SETTINGS, "resolution": "720p"}, scenes=[_spoken(12)])
+        old = db.quote(a.editor, fid)
+        assert old["quote_id"] is not None, old["refusals"]
+        db.save(a.editor, fid, db.version(fid), {"resolution": "4k"})
+        with pytest.raises(psycopg.Error, match="film_changed|edited after this quote"):
+            db.start(a.admin, fid, old["quote_id"])
+        q = db.quote(a.editor, fid)
+        assert fm.reasons(q) == {"dialogue_too_long_for_model"} and q["quote_id"] is None, q["refusals"]
+        assert not any(h[2] == "open" for h in db.holds(a.org))
+
+
+def test_a_registry_narrowing_between_quote_and_start_is_repriced_and_nothing_is_held(db, a):
+    """The operator narrows the lengths after the person quoted (a registry --sync: 720p now 5 and 8 only). start_film prices again
+    and refuses the spoken 12 s scene by name; the old quote_id never holds credits for a clip the worker would refuse."""
+    spec = {"audio_out": True, "durations_s": [5, 8, 12], "resolutions": ["720p"], "default_resolution": "720p",
+            "limits": {**_LIMITS}}
+    with clip_sound_kept(db), spec_of(db, "vid-clip", spec):
+        fid = db.film(a, scenes=[_spoken(12)])
+        old = db.quote(a.editor, fid)
+        assert old["quote_id"] is not None, old["refusals"]
+        with spec_of(db, "vid-clip", {"limits": {**_LIMITS, "durations_s_by_resolution": {"720p": [5, 8]}}}):
+            out = db.start(a.admin, fid, old["quote_id"])
+            assert out.get("ok") is False and out["reason"] == "dialogue_too_long_for_model", out
+            assert not any(h[2] == "open" for h in db.holds(a.org))
+
+
+def test_a_film_whose_only_words_are_spoken_lines_needs_no_account_voice_and_makes_no_narration_take(db, a):
+    """The voice_not_set rule is the narration's: a film of spoken scenes with no narration has no tts line and no narration take,
+    so the account-voice rule is not bypassed, it does not apply (the lines are spoken by the clip model). Add one narration word
+    and the rule is back."""
+    with clip_sound_kept(db), spec_of(db, "vid-clip", {"audio_out": True}), \
+            spec_of(db, "tts-a", {"inputs": {"image_refs_max": 0, "voice_required": ["tts"]}}):
+        fid = db.film(a, scenes=[_spoken(5, narration="")])
+        q, seen = _start_and_take_every_clip(db, a, fid)
+        assert [ln for ln in q["lines"] if ln["line"] == "narration"] == []
+        seg = db.su("select id from public.film_segments where film_id = %s", [fid])[0][0]
+        assert [t for t in db.takes(seg) if t[1] == "narration"] == []
+        assert _no_worker_refusal(seen), seen
+        fid = db.film(a, scenes=[_spoken(5, narration="Bir."), ])
+        q = db.quote(a.editor, fid)
+        assert [ln.get("reason") for ln in q["lines"] if ln["line"] == "narration"] == ["voice_not_set"], q["lines"]
+
+
+def test_the_worker_guard_used_above_does_refuse_the_lengths_the_quote_must_never_hold(db, a):
+    """The instrument: the entry the tests above build refuses a 10 s animated picture on a 5-s-only i2v, a 12 s clip at 4k where
+    4k makes 6-10 s, and a spoken clip with no lines; so "no worker refusal" above is a measurement, not an empty check."""
+    def problems(params, scene=None):
+        req = cw.GenerationRequest(job_id="j", org_id=a.org, capability="i2v", model="vid-clip", params=params,
+                                   input_files=(Path("/lab/first.png"),))
+        try:
+            req = fo.with_dialogue(req, "clip", scene)
+        except Exception as e:  # noqa: BLE001 - the worker fails the take before the paid call
+            return [str(e)]
+        return _worker_entry(db, "vid-clip").problems(ca.capability_request(req))
+    with spec_of(db, "vid-clip", {"limits": {**_LIMITS, "durations_s_by_capability": {"i2v": [5]}}}):
+        assert problems({"prompt": "a lighthouse", "duration_s": 10}) and not problems({"prompt": "a lighthouse", "duration_s": 5})
+    with spec_of(db, "vid-clip", {"durations_s": [6, 8, 10, 12], "resolutions": ["720p", "4k"], "default_resolution": "720p",
+                                  "limits": {**_LIMITS, "durations_s_by_resolution": {"4k": [6, 8, 10]}}}):
+        assert problems({"prompt": "a", "duration_s": 12, "resolution": "4k"})
+        assert not problems({"prompt": "a", "duration_s": 12, "resolution": "720p"}) and not problems({"prompt": "a", "duration_s": 12})
+        assert problems({"prompt": "a", "duration_s": 6}, {"sound_role": "dialogue", "dialogue": []})
