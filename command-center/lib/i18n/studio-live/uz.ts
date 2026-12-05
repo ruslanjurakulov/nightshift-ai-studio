@@ -473,6 +473,7 @@ export const studioLiveUz: StudioLiveDictionary = {
     no_output: "Xizmat faylsiz javob berdi.",
     worker_lost: "Bu qadam bajarilayotganda ishchimiz toʻxtab qoldi. Uning uchun hech narsa yechilmadi.",
     film_studio_off: "Ishga tushirish davomida loyihalar oʻchirib qoʻyildi.",
+    provider_unavailable: "Bu model vaqtincha oʻz taʼminotchisida mavjud emas edi, shuning uchun kadr olinmadi va u uchun hech narsa yechilmadi.",
     assembly_unavailable: "Yigʻishni serverda ishga tushirib boʻlmadi.",
   },
 };

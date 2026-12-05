@@ -667,6 +667,10 @@ export function creditRunError(data: Record<string, unknown>, t: Dictionary, loc
     case "adult_attestation_required":
       text = t.credits.adultRequired;
       break;
+    // 0285: a vendor this run is configured to spend on is known to be empty or below its floor; refused before the hold.
+    case "provider_unavailable":
+      text = t.credits.providerUnavailable;
+      break;
     case "age_unavailable":
       text = t.credits.ageUnavailable;
       break;

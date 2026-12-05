@@ -506,6 +506,7 @@ export type StartErrorKey =
   | "adult_attestation_required"
   | "adult_only_service"
   | "not_a_member"
+  | "provider_unavailable"
   | "failed";
 
 export interface StartError {
@@ -538,6 +539,8 @@ const START_WORDS: Record<string, StartErrorKey> = {
   adult_only_service: "adult_only_service",
   // 0226: starting an episode spends the workspace's credits, which takes a seat in it.
   not_a_member: "not_a_member",
+  // 0285: the channel's voice vendor is known to be empty or below its floor; refused before the hold.
+  provider_unavailable: "provider_unavailable",
 };
 
 /** `start_series_episode`'s refusal, as a key (and the numbers its detail carries). The message is the database's fixed word; the

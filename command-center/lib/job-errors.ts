@@ -1,5 +1,5 @@
 /** Why a render job failed, in the closed set modules/render_error.py writes. */
-export const JOB_ERROR_CODES = ["credits", "voice", "provider_quota", "media", "render", "timeout", "held", "switched_off", "channel_reconnect_required", "credentials_missing", "spend_ceiling", "unknown"] as const;
+export const JOB_ERROR_CODES = ["credits", "voice", "provider_quota", "media", "render", "timeout", "held", "switched_off", "provider_unavailable", "channel_reconnect_required", "credentials_missing", "spend_ceiling", "unknown"] as const;
 export type JobErrorCode = (typeof JOB_ERROR_CODES)[number];
 
 /**

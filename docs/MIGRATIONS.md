@@ -3887,6 +3887,38 @@ taken out cleanly or another function still calls a guard helper. It keeps the f
 rolling back 0228, 0226, 0192 or 0124, and before re-running or rolling back 0225 (see 0225 above).
 [What the guard covers, and what it does not](studio/S4_VENDOR_BALANCE_GUARD.md)
 
+## 0285 — The channel pipeline's vendor balance gate (BR-L-235)
+
+Apply [0285](../supabase/migrations/0285_channel_vendor_balance_gate.sql) after 0273 (it calls 0273's `provider_balance_state`, floors
+and alert helper) and before 0287. On hold in the migration queue until 0273 is applied. The file has no `begin`/`commit` of its own,
+its guard comes first, and running it again is a no-op (see "A migration file carries no transaction of its own" above).
+
+What it does: a channel run is refused **before any hold**, with `provider_unavailable` (NS400 in the app, HTTP 503 on the API and the
+connected apps), when a vendor it is configured to spend on is known to be empty or below its floor. The vendors the database can see:
+the channel's `agent_config.tts_provider` (0005), the `video_provider` / `image_provider` a run names, and a scene repair's generator.
+
+- One shared gate, `run_vendor_balance_gate`, placed by an anchored, marked hunk (`-- 0285 channel vendor balance gate {` ...
+  `-- } 0285`) before the hold in `approve_storyboard`, `request_scene_regenerate` and `start_series_episode` (0226's bodies). If an
+  anchor is not found exactly once, the file stops and names the function; a body that carries the marker with an altered hunk stops it
+  too.
+- `api_create_video` and `oauth_create_video` (0196's bodies): the same check as a typed 503, before the concurrency lock, the price and
+  the hold.
+- `run_vendor_balance_check(channel, params)`: Run now's door. `/api/agent/run` calls it as the signed-in user before
+  `reserve_credits` (the route holds and inserts in two requests). It answers `{"ok": true}` or the refusal, nothing else.
+- Every `render_jobs` insert goes through the gate once more (AFTER INSERT trigger) and its state is recorded in
+  `render_job_vendor_balance` (RLS on; platform admins and the service role read it, members never do: render_jobs is theirs to read).
+- `request_repurpose` is not patched: it cuts clips from the existing master with ffmpeg and calls no vendor with a balance.
+
+Unknown (no reading, a stale one) lets the run go on, recorded `unknown`, with a `provider.balance_unknown` alert. A channel that names no
+voice provider is recorded `unresolved`: the runner's own default decides, which the database cannot read, so the queue worker asks again
+before it spends anything (`modules/vendor_balance_gate.py`, with the service key; a refused run ends `[code:provider_unavailable]`).
+
+**No effect today.** The only enabled floor is Runway's, and no channel run calls Runway. It starts to matter when the owner switches on
+ElevenLabs' floor (BR-L-229) or adds a floor for a vendor a run uses. After applying, run the Verify block at the end of the file.
+The [rollback](sql/rollback_0285_channel_vendor_balance_gate.sql) takes each hunk out by its markers (the bodies come back byte for
+byte), drops the trigger and the functions, keeps the recorded states, and refuses if another function still calls the gate. Run it
+before rolling back 0273, 0226 or 0196, or replaying 0226 or 0196.
+
 ## 0286 — the owner analytics reads ask the second factor (Breach B882-5)
 
 [0286](../supabase/migrations/0286_owner_reads_second_factor.sql) closes a gap older than the Owner Console: 0182's

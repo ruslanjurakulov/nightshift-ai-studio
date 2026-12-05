@@ -480,6 +480,7 @@ export const studioLiveEn = {
     no_output: "The service answered without a file.",
     worker_lost: "Our worker stopped while this step was running. Nothing was charged for it.",
     film_studio_off: "Projects were switched off during the run.",
+    provider_unavailable: "This model was temporarily unavailable from its provider, so the shot was not made and nothing was charged for it.",
     assembly_unavailable: "The assembly could not run on the server.",
   } as Record<string, string>,
 };

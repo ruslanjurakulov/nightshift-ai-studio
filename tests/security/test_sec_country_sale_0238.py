@@ -271,7 +271,9 @@ def test_the_lab_chain_puts_0238_back_after_0230(conn, sc):
                    sec_db.MIGRATION_0247.name, sec_db.MIGRATION_0257.name, sec_db.MIGRATION_0258.name, *sec_db.SEGMENT_MIGRATIONS,
                    sec_db.MIGRATION_0265.name, sec_db.MIGRATION_0264.name,
                    # 0273 patches creative_price after the owner's switch and touches neither the gate nor the check.
-                   sec_db.MIGRATION_0273.name]
+                   sec_db.MIGRATION_0273.name,
+                   # 0285 patches the channel pipeline's bodies and calls 0273's reader: nothing of the gate either.
+                   sec_db.MIGRATION_0285.name]
         assert set(after) <= set(allowed) and after == [f for f in allowed if f in after], (name, after)
         assert seq.index(M0230.name) < seq.index(MIGRATION.name), name
     with as_superuser(conn, commit=False) as s:

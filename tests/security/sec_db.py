@@ -422,7 +422,7 @@ ON_0156 = (*ON_0156, "0264_film_scene_dialogue.sql")
 #: api_creative_refusal and 0226's start_workflow_run by anchor, and their drift guards refuse its bodies: last in every sequence.
 MIGRATION_0273 = MIGRATIONS / "0273_vendor_balance_guard.sql"
 ROLLBACK_0273 = REPO / "docs" / "sql" / "rollback_0273_vendor_balance_guard.sql"
-ON_0156 = (*ON_0156, MIGRATION_0273.name)
+ON_0156 = (*ON_0156, MIGRATION_0273.name, "0285_channel_vendor_balance_gate.sql")
 ON_0155 = (MIGRATION_0156.name, *ON_0156)
 #: Migrations written on 0153's creative_price (or on one that is), which refuse to apply without it: a sequence that leaves 0153 out
 #: leaves these out too, in this order.
@@ -492,7 +492,8 @@ ON_0139 = (*(f for f in ON_0139 if f not in SEGMENT_MIGRATIONS), *SEGMENT_MIGRAT
 ON_0139 = (*(f for f in ON_0139 if f != "0265_preview_price_by_image_size.sql"), "0265_preview_price_by_image_size.sql")
 #: 0264 sits on 0239's film_price and film_save_scenes: after 0239 and after main's 0247/0257/0258/0259/0260, last.
 ON_0139 = (*(f for f in ON_0139 if f != "0264_film_scene_dialogue.sql"), "0264_film_scene_dialogue.sql")
-ON_0139 = (*(f for f in ON_0139 if f != MIGRATION_0273.name), MIGRATION_0273.name)
+ON_0139 = (*(f for f in ON_0139 if f not in (MIGRATION_0273.name, "0285_channel_vendor_balance_gate.sql")), MIGRATION_0273.name,
+           "0285_channel_vendor_balance_gate.sql")
 #: Migrations written on 0125's bodies (or on one that is), which refuse to apply without it: a sequence that leaves 0125 out leaves
 #: these out too, in this order.
 ON_0125 = (MIGRATION_0139.name, *ON_0139)
@@ -538,7 +539,7 @@ ON_0124 = (*ON_0124, MIGRATION_0247.name, MIGRATION_0257.name, MIGRATION_0258.na
 ON_0124 = (*ON_0124, "0265_preview_price_by_image_size.sql")
 #: 0264 replaces 0239's film_price and film_save_scenes and refuses to apply without them: after everything above, last.
 ON_0124 = (*ON_0124, "0264_film_scene_dialogue.sql")
-ON_0124 = (*ON_0124, MIGRATION_0273.name)
+ON_0124 = (*ON_0124, MIGRATION_0273.name, "0285_channel_vendor_balance_gate.sql")
 
 #: 0165 (the referral programme) replaces friend_invite_pay_locked() and my_friend_invite() on 0092's bodies; its guard accepts
 #: 0092's body or its own, so a test that replays 0092 puts 0165 back on afterwards (test_sec_friend_invites.py). It names
@@ -1016,8 +1017,11 @@ def _without_tx(text: str) -> str:
 
 
 def rollback_0273_body() -> str:
-    """0273's rollback without its own begin / commit. Harmless where 0273 is not on (it takes out only a body's own 0273 hunk)."""
-    return _without_tx(ROLLBACK_0273.read_text(encoding="utf-8"))
+    """0273's rollback without its own begin / commit. Harmless where 0273 is not on (it takes out only a body's own 0273 hunk).
+    0285 calls 0273's state reader and 0273's rollback refuses while anything does: 0285's rollback (harmless where it is not on, no
+    transaction of its own) first, so that every chain built on this helper takes both off."""
+    return (REPO / "docs" / "sql" / "rollback_0285_channel_vendor_balance_gate.sql").read_text(encoding="utf-8") + "\n" + \
+        _without_tx(ROLLBACK_0273.read_text(encoding="utf-8"))
 
 
 def migration_0273_body() -> str:
@@ -1039,6 +1043,7 @@ def take_off_0273(conn_or_session) -> None:
     """0273 patches 0228's creative_price, 0124's advance_creative_job and 0192's api_creative_refusal, and their drift guards and
     rollbacks refuse (or leave) its bodies: a lab that rolls back or replays any of 0124, 0192 or 0228 takes 0273 off first."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
+    take_off_0285(conn)  # 0285 calls 0273's state reader, and 0273's rollback refuses while a body still calls it
     if any(_carries_0273(conn, s) for s in _SIGS_0273):
         conn.execute(rollback_0273_body())
 
@@ -1053,6 +1058,50 @@ def put_back_0273(conn_or_session) -> None:
     if all(_carries_0273(conn, s) or _md5_of(conn, s) in base for s, base in bases) \
             and not all(_carries_0273(conn, s) for s in _SIGS_0273):
         conn.execute(migration_0273_body())
+    put_back_0285(conn)
+
+
+#: 0285 (the channel pipeline's vendor balance gate) patches 0226's approve_storyboard, request_scene_regenerate and
+#: start_series_episode and 0196's api_create_video and oauth_create_video by anchor, and calls 0273's state reader: 0226's and 0196's
+#: guards and rollbacks refuse its bodies, and 0273's rollback refuses while it calls 0273's helpers. Last in every sequence.
+MIGRATION_0285 = MIGRATIONS / "0285_channel_vendor_balance_gate.sql"
+ROLLBACK_0285 = REPO / "docs" / "sql" / "rollback_0285_channel_vendor_balance_gate.sql"
+MARKER_0285 = "-- 0285 channel vendor balance gate {"
+_SIGS_0285 = ("public.approve_storyboard(uuid, numeric, text)", "public.request_scene_regenerate(text, text, text, text, numeric, text)",
+              "public.start_series_episode(uuid, numeric, text, boolean)", "public.api_create_video(text, text, jsonb, text, text, text)",
+              "public.oauth_create_video(text, text, jsonb, text, text)")
+
+
+def _carries_0285(conn, sig: str) -> bool:
+    return bool(conn.execute("select coalesce((select strpos(prosrc, %s) > 0 from pg_proc where oid = to_regprocedure(%s)), false)",
+                             [MARKER_0285, sig]).fetchone()[0])
+
+
+def has_0285(conn_or_session) -> bool:
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    return bool(conn.execute("select to_regprocedure('public.run_vendor_balance_gate(text, text, jsonb, text)') is not null").fetchone()[0])
+
+
+def take_off_0285(conn_or_session) -> None:
+    """0285 off, with its own rollback (no transaction of its own): every hunk out by its markers, its functions and trigger dropped.
+    Harmless where it is not on."""
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    if has_0285(conn) or any(_carries_0285(conn, s) for s in _SIGS_0285):
+        conn.execute(ROLLBACK_0285.read_text(encoding="utf-8"))
+
+
+def put_back_0285(conn_or_session) -> None:
+    """0285 again, only where it can apply: 0273's state reader is on and each of the five bodies is the one it patches (0226's or
+    0196's, bare or already carrying 0285; the file itself stops on any other: here the chain is still half off, so it waits)."""
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    if not conn.execute("select to_regprocedure('public.provider_balance_state(text)') is not null").fetchone()[0]:
+        return
+    if not has_0196(conn) or not has_0226(conn) or all(_carries_0285(conn, s) for s in _SIGS_0285):
+        return
+    session = SimpleSession(conn)
+    bases = {sig: now_ for sig, _role, _src, _was, now_ in _0226_paths()}
+    if all(_carries_0285(conn, s) or _live_md5(session, s) == bases.get(s, _live_md5(session, s)) for s in _SIGS_0285[:3]):
+        conn.execute(MIGRATION_0285.read_text(encoding="utf-8"))
 
 
 def has_0228(conn_or_session) -> bool:
@@ -1548,6 +1597,7 @@ def take_off_0196(conn_or_session) -> None:
     0187's reroute_creative_job, and points 0192's run gate at its own function; 0192's and 0187's guards and rollbacks refuse its
     bodies, so take_off_0192 takes 0196 off first (and take_off_0187 reaches it through take_off_0192)."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
+    take_off_0285(conn)  # 0285 sits on 0196's api_create_video and oauth_create_video, and 0196's rollback refuses its bodies
     if has_0208(conn):
         take_off_0208(conn)  # 0208 sits on 0196's reroute_creative_job, and 0196's rollback refuses 0208's body
     if has_0196(conn):
@@ -1561,6 +1611,7 @@ def put_back_0196(conn_or_session) -> None:
     if not has_0196(conn) and has_0192(conn):
         conn.execute(MIGRATION_0196.read_text(encoding="utf-8"))
     put_back_0208(conn)
+    put_back_0285(conn)
 
 
 def attest_adults(conn_or_session, *uids) -> None:
@@ -1679,6 +1730,7 @@ def take_off_0226(conn_or_session) -> None:
     whose bodies it replaced, refuse while it is on, and 0215's rollback drops what it calls: take_off_0215 takes it off first
     (take_off_0198, take_off_0192, take_off_0187 and take_off_0171 reach it through it), and so do the take-offs of the other files."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
+    take_off_0285(conn)  # 0285 sits on three of 0226's bodies, and 0226's guard and rollback refuse them
     take_off_0273(conn)  # 0273 sits on 0226's start_workflow_run, and 0226's guard and rollback refuse its body
     take_off_0231(conn)  # 0231 asks for 0226's cancel_workflow_run: off first
     take_off_0232(conn)  # 0232 sits on 0226's ai_chat_reserve_turn and ai_chat_plan_end, which 0226's guard and rollback refuse

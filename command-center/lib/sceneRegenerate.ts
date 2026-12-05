@@ -239,6 +239,8 @@ export function mapRegenError(error: DbError): { status: number; body: Record<st
     return { status: 400, body: { error: msg } };
   // The render_jobs run gate's words (0192/0196), named rather than "failed": the repair's run uses Gemini, whose terms are 18+.
   if (msg === "adult_attestation_required") return { status: 428, body: { error: msg } };
+  // 0285: the generator this scene would be made with is known to be empty or below its floor; nothing was held.
+  if (code === "NS400" && msg === "provider_unavailable") return { status: 503, body: { error: msg } };
   if (msg === "adult_only_service") return { status: 403, body: { error: msg } };
   if (code === "42P01" || code === "42883" || code === "PGRST202" || code === "PGRST205" || /does not exist|could not find/i.test(msg))
     return { status: 503, body: { error: "regen_unavailable" } };
@@ -289,6 +291,8 @@ export function regenErrorText(body: Record<string, unknown> | null, t: T): stri
       return t.errors.notInstalled;
     case "adult_attestation_required":
       return t.errors.adultRequired;
+    case "provider_unavailable":
+      return t.errors.providerUnavailable;
     case "adult_only_service":
       return t.errors.adultOnly;
     default:

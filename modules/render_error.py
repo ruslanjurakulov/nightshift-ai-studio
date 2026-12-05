@@ -54,6 +54,9 @@ TIMEOUT = "timeout"
 HELD = "held"
 #: The owner switched the provider the run would use OFF (migration 0124, modules/model_switch.py): stopped before anything was spent.
 SWITCHED_OFF = "switched_off"
+#: A vendor the run would spend on (its voice, a footage generator) is known to be empty or below its floor (migrations 0273/0285,
+#: modules/vendor_balance_gate.py): stopped by the worker before anything was spent. Never the vendor's money in the customer's words.
+PROVIDER_UNAVAILABLE = "provider_unavailable"
 #: The credential preflight stopped the run before anything was spent (main.py exit
 #: ``credential_health.RECONNECT_REQUIRED_EXIT``): Google refused the channel's YouTube token. The customer can fix it.
 CHANNEL_RECONNECT_REQUIRED = "channel_reconnect_required"
@@ -64,7 +67,7 @@ CREDENTIALS_MISSING = "credentials_missing"
 SPEND_CEILING = "spend_ceiling"
 UNKNOWN = "unknown"
 
-CODES = (CREDITS, VOICE, PROVIDER_QUOTA, MEDIA, RENDER, TIMEOUT, HELD, SWITCHED_OFF,
+CODES = (CREDITS, VOICE, PROVIDER_QUOTA, MEDIA, RENDER, TIMEOUT, HELD, SWITCHED_OFF, PROVIDER_UNAVAILABLE,
          CHANNEL_RECONNECT_REQUIRED, CREDENTIALS_MISSING, SPEND_CEILING, UNKNOWN)
 
 #: The worker's header for a paid run that exited 0 with no rendered video (tools/queue_worker.py). The render stage

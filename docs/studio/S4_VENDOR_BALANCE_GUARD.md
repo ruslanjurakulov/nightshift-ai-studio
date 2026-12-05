@@ -66,15 +66,37 @@ Each patched function gets one hunk placed by an anchor line, so 0273 applies on
 | Film take (`film_take_job`) | A BEFORE INSERT trigger on `creative_jobs` refuses the take's job. The worker fails the take with `provider_unavailable` through 0171, which charges a provider_error take nothing |
 | A queued job whose vendor turned low after it was made | `advance_creative_job('submitting')` hands the job to `vendor_balance_stop_unsent`. That function takes the account and then the job under lock, and ends it only if it is still this worker's, running and unsent (BR-L-224). The hold is released, the text names no payer (BR-L-230), and a Film take keeps the word (BR-L-225) |
 
+### The channel pipeline (migration 0285; BR-L-235, Lens H2: closed)
+
+A channel run's holds are render_jobs holds, and `main.py` picks its vendors when it starts. 0285 gates them before the hold, from what
+the database can see, and the queue worker asks again with what its runner will use.
+
+| Path | How it is covered |
+| :-- | :-- |
+| Run now (`/api/agent/run`, queue and Actions) | `run_vendor_balance_check` as the signed-in user, before `reserve_credits`: 503 `provider_unavailable` |
+| Storyboard approval (`approve_storyboard`, `approve_storyboard_at`) | `run_vendor_balance_gate` before the exempt branch, the price and the hold |
+| Series episode (`start_series_episode`) | the same, before the price and the hold |
+| Scene repair (`request_scene_regenerate`) | the same, on the scene's generator (a repair narrates nothing) |
+| Video API and connected apps (`api_create_video`, `oauth_create_video`) | a typed 503 `provider_unavailable`, before the concurrency lock, the price and the hold |
+| Any render_jobs row | AFTER INSERT: the gate once more; the state is recorded in `render_job_vendor_balance` (members never read it) |
+| The queue worker (`modules/vendor_balance_gate.py`) | after the owner's model switch, before the hold and `main.py`: `run_vendor_balance_state` with the service key and the voice the runner resolves; `[code:provider_unavailable]` |
+| Repurpose (`request_repurpose`) | not gated: it cuts the existing master with ffmpeg and calls no vendor with a balance |
+
+The voice the gate reads is the channel's `agent_config.tts_provider` (0005). A channel that names none narrates with the runner's
+default (`TTS_PROVIDER`, or ElevenLabs when its key is set), which the database cannot read: the run is recorded `unresolved` and the
+queue worker decides. A run on the Actions backend does not pass the worker, so for it the database's answer (the channel's own
+setting) is the only one; see below. Unknown proceeds and alerts, exactly as in the Studio.
+
+The ElevenLabs floor stays seeded off (BR-L-229). With 0285 applied it can be switched on without the Studio and the channel pipeline
+disagreeing: the lab switches it on and shows every door refusing an empty account before any hold.
+
 ### Not covered, or still to confirm
 
-- **The channel pipeline (BR-L-235, Lens H2).** This covers `approve_storyboard`, `request_scene_regenerate`,
-  `request_repurpose`, `start_series_episode`, the agent run, `api_create_video` and `oauth_create_video`. Their holds are
-  render_jobs holds, and `main.py` picks the vendor at run time. Follow-up: `modules/model_switch.check`, using
-  `provider_balance_state` with the service key, planned as migration 0285, which reads the channel's configured voice
-  provider (`agent_config->>'tts_provider'`, 0005). No effect today: the only floor switched on is Runway, and the
-  channel pipeline never calls Runway. **Do not switch on the ElevenLabs floor before 0285 ships**, or the Studio would
-  refuse ElevenLabs while channel runs still spend first and fail late at the audio stage (rule 6).
+- **Actions runs whose channel names no voice provider.** On the Actions backend nothing between the route and `main.py` knows the
+  runner's default voice, so such a run is checked only against the channel's own setting (it reads `unresolved`). Setting
+  `tts_provider` on each channel, or running on the queue, closes it. `main.py`'s own voice check (`audio_mixer.verify_voice`) still stops
+  it before the audio stage when the key is refused, but after the text stages.
+
 - **Lens M3, to confirm with the owner:** whether the keys that write `provider_balances` (GitHub Actions secrets) are the same
   vendor accounts the workers spend from. The guard reads one account and the workers spend from whatever their own keys name.
   For Runway the repository already says yes: the balance sync and the deployed worker read the same secret
