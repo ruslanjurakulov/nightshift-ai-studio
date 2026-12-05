@@ -139,6 +139,19 @@ describe("what the forms start from", () => {
     expect(studioDna(EMPTY_DNA)).toBeNull();
   });
 
+  it("a voice ElevenLabs retired is never pre-filled into the speech desk or the run form, and is named instead (nothing swapped in)", () => {
+    const d = dnaFromChannel(row({ agent_config: { elevenlabs_voice_id: "JBFqnCBsd6RMkjVDRZzb" } }));
+    const after = new Date("2027-01-01T00:00:00Z");
+    expect(studioDna(d, after)?.voiceId).toBeNull();
+    expect(studioDna(d, after)?.retiredVoice).toBe("George");
+    expect(withChannelDna({ capability: "tts", model: "", prompt: "", aspect: "16:9", duration: 5 }, studioDna(d, after))?.voiceId ?? null).toBeNull();
+    expect(runDna(d, after)?.voice ?? "").toBe("");
+    // The last day it still works: it is still the channel's voice and still pre-filled.
+    const before = new Date("2026-12-31T23:59:59Z");
+    expect(studioDna(d, before)?.voiceId).toBe("JBFqnCBsd6RMkjVDRZzb");
+    expect(runDna(d, before)?.voice).toBe("JBFqnCBsd6RMkjVDRZzb");
+  });
+
   it("a custom voice never pre-fills a list that cannot show it", () => {
     const d = dnaFromChannel(row({ agent_config: { elevenlabs_voice_id: CUSTOM } }));
     expect(studioDna(d)?.voiceId).toBeNull();
@@ -191,6 +204,13 @@ describe("parseDnaInput", () => {
     ["a long tone", { ...ok, tone: "x".repeat(201) }, "invalid_tone"],
   ])("refuses %s", (_label, body, error) => {
     expect(parseDnaInput(body)).toEqual({ ok: false, error });
+  });
+  it("refuses to save a retired ElevenLabs Default voice from 1 Jan 2027, and takes it until then", () => {
+    const george = { ...ok, voice_id: "JBFqnCBsd6RMkjVDRZzb" };
+    expect(parseDnaInput(george, new Date("2027-01-01T00:00:00Z"))).toEqual({ ok: false, error: "voice_retired" });
+    expect(parseDnaInput(george, new Date("2026-12-31T23:59:00Z")).ok).toBe(true);
+    // "" / null leaves the stored voice as it is: a retired voice already saved is not re-sent, so it is not refused.
+    expect(parseDnaInput({ ...ok, voice_id: null }, new Date("2027-01-01T00:00:00Z")).ok).toBe(true);
   });
 });
 

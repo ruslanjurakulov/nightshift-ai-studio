@@ -167,6 +167,8 @@ export const studioTimelineEn = {
   notAdmin: "Only a workspace admin can start a paid project.",
   notEditable: "This project is {status}: it is not priced again.",
   quoteFailed: "The price could not be read. Nothing was held.",
+  // The Assemble note's link to the project's settings when its speaker is an ElevenLabs Default voice that has left.
+  chooseSpeaker: "Choose another speaker",
   // The Create button (FilmCreateButton): the same money call as Assemble, for a project started outside the timeline. Every number
   // in it is the server's: the quote's total and the balance the quote read.
   create: {
@@ -234,6 +236,7 @@ export const studioTimelineEn = {
     },
     // Start-specific words for every refusal the start and quote paths can answer that startFailed does not already say.
     errors: {
+      voice_retired: "This project's speaker was an ElevenLabs Default voice, retired after 31 Dec 2026. Choose another speaker in the project's settings, then ask for the price again. Nothing was held, and no voice is swapped in.",
       not_a_member: "Only members of this workspace can start a paid project. Ask the workspace's owner to add you as a member.",
       rate_limited: "Too many starts in a short time. Wait, then try again. Nothing was held.",
       rate_limit_unavailable: "The server could not check its limits just now. Try again in a moment. Nothing was held.",

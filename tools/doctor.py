@@ -528,12 +528,30 @@ def check_elevenlabs(ctx: Ctx) -> List[Check]:
         else:
             out.append(Check("providers", "elevenlabs", PASS, detail))
     if ctx.get("TTS_PROVIDER") != "edge":
+        from modules import voice_retirement  # noqa: PLC0415
+
+        # The same UTC day the run judges by (voice_retirement.utc_today); ctx.now is aware (Ctx's builder and the tests).
+        today = ctx.now.astimezone(timezone.utc).date()
         for label, var in (("narrator voice", "ELEVENLABS_VOICE_ID"), ("secondary voice", "ELEVENLABS_SECONDARY_VOICE_ID")):
             vid = ctx.get(var)
             if not vid or vid == "narrator" or not VOICE_ID.fullmatch(vid):
                 continue
+            # Before the request: from 1 Jan 2027 ElevenLabs answers a retired Default voice with a 404, which would read
+            # below as "not a voice of this account" and send the operator to check the wrong thing (rule 6).
+            if voice_retirement.refusal(vid, today):
+                out.append(Check("providers", label, FAIL,
+                                 f"{var} is an ElevenLabs Default voice, retired on 31 Dec 2026; the run refuses it",
+                                 f"pick another voice from the account's voice list, copy its id into {var}, then Deploy web "
+                                 "(no voice is substituted)"))
+                continue
+            left = voice_retirement.days_left(vid, today)
             r = ctx.http.get(f"{base}/voices/{vid}", headers=hdr)
-            if r.status == 200:
+            if r.status == 200 and left:
+                out.append(Check("providers", label, WARN,
+                                 f"the account has this voice, but it is an ElevenLabs Default voice that stops working "
+                                 f"after 31 Dec 2026 ({left} day(s) left)",
+                                 f"pick another voice from the account's voice list and copy its id into {var} before then"))
+            elif r.status == 200:
                 out.append(Check("providers", label, PASS, "the account has this voice"))
             elif r.status == 404:
                 out.append(Check("providers", label, FAIL, f"{var} is not a voice of this account",

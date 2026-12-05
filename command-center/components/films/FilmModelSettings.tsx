@@ -3,9 +3,10 @@
 import { useId, useState } from "react";
 import type { FilmStudioDictionary } from "@/lib/i18n/film-studio";
 import { fmt } from "@/lib/i18n";
-import type { SettingsDraft } from "@/lib/films";
+import { filmSpeakerRetirement, type SettingsDraft } from "@/lib/films";
 import type { FilmModelChoice } from "@/lib/films-models";
 import { VOICES } from "@/lib/voices";
+import { offeredVoices, voiceRetirement } from "@/lib/voiceRetirement";
 import { VoiceCatalog } from "@/components/studio/VoiceCatalog";
 import { ModelAttribution } from "@/components/studio/ModelAttribution";
 
@@ -64,6 +65,12 @@ function Narration({ t, settings, models, readOnly, onSettings }: Props) {
   const editable = !readOnly && Boolean(choices?.some((m) => m.id === selected && !m.lock));
   const speaker = saved?.source === "creative_tts" && saved.model === selected ? saved.voice_id : null;
   const speakerName = VOICES.find((v) => v.id === speaker)?.name;
+  // A Default voice its provider retires after 31 Dec 2026 (lib/voiceRetirement): the narration adapter refuses it from
+  // 1 Jan 2027 and nothing is swapped in (rule 4), so the saved speaker says so here, and a retired one is no longer offered.
+  const now = new Date();
+  // The same reading the Timeline's Assemble panel shows before a price is asked (lib/films filmSpeakerRetirement).
+  const retirement = speaker && saved?.source === "creative_tts" ? filmSpeakerRetirement(saved, now) : null;
+  const speakerState = retirement?.state ?? null;
   const choose = (model: string) => {
     if (model) setPicking(model);
     else {
@@ -85,6 +92,11 @@ function Narration({ t, settings, models, readOnly, onSettings }: Props) {
       />
       {saved?.source === "channel" && !picking && <p className="fs-small">{s.channelHint}</p>}
       {speaker && !picking && <p className="fs-small">{speakerName ? fmt(s.speakerName, { name: speakerName }) : s.speakerSaved}</p>}
+      {retirement && (
+        <p className="fs-small text-[var(--color-warn)]" role={retirement.state === "retired" ? "alert" : undefined}>
+          {fmt(retirement.state === "retired" ? s.speakerRetired : s.speakerLeaving, { name: retirement.name })}
+        </p>
+      )}
       {editable && !picking && selected && (
         <button type="button" className="btn-quiet min-h-11 px-3 text-sm" onClick={() => setPicking(selected)}>{s.changeSpeaker}</button>
       )}
@@ -94,9 +106,13 @@ function Narration({ t, settings, models, readOnly, onSettings }: Props) {
           <VoiceCatalog value={speaker} onPick={commit} label={s.speaker} builtIn={
             <label className="fs-field">
               {s.speaker}
-              <select className="ns-field" value={speaker && speakerName ? speaker : ""} onChange={(e) => e.target.value && commit(e.target.value)}>
+              <select className="ns-field" value={speaker && speakerName && speakerState !== "retired" ? speaker : ""} onChange={(e) => e.target.value && commit(e.target.value)}>
                 <option value="">{s.chooseSpeaker}</option>
-                {VOICES.map((voice) => <option key={voice.id} value={voice.id}>{voice.name}</option>)}
+                {offeredVoices(VOICES, now).map((voice) => (
+                  <option key={voice.id} value={voice.id}>
+                    {voice.name}{voiceRetirement(voice.id, now) === "leaving" ? ` · ${s.speakerLeavingTag}` : ""}
+                  </option>
+                ))}
               </select>
             </label>
           } />

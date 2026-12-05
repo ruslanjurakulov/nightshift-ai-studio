@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { requireSameOrigin } from "@/lib/server/same-origin";
 import { FILM_SAVE_RATE } from "@/lib/server/web-rate";
 import { NO_STORE, filmAnswer, filmFail, filmGateFor, filmRate, filmRefusal, readFilm, readFilmBody } from "@/lib/server/films";
-import { SAVE_PATCH_KEYS, parseFilmId } from "@/lib/films";
+import { SAVE_PATCH_KEYS, filmVoiceRetired, parseFilmId } from "@/lib/films";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -39,6 +39,8 @@ export const PATCH = requireSameOrigin(async function PATCH(request: Request, { 
   if (!patch || typeof patch !== "object" || Array.isArray(patch)) return filmFail("bad_request", 400);
   const keys = Object.keys(patch);
   if (keys.length === 0 || keys.some((k) => !(SAVE_PATCH_KEYS as readonly string[]).includes(k))) return filmFail("bad_request", 400);
+  // A speaker ElevenLabs retired is not saved (save_film does not know the date yet): every spoken take with it would be refused.
+  if (filmVoiceRetired((patch as Record<string, unknown>).voice, new Date())) return filmFail("voice_retired", 400);
   const limited = await filmRate(gate.userId, FILM_SAVE_RATE);
   if (limited) return limited;
   const { data, error } = await gate.supabase.rpc("save_film", { p_film: filmId, p_version: version, p_patch: patch });

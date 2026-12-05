@@ -54,7 +54,7 @@ from typing import Callable, Iterable, List, Mapping, Optional, Sequence
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from modules import model_registry  # noqa: E402
+from modules import model_registry, voice_retirement  # noqa: E402
 from modules.capabilities import build_adapter  # noqa: E402
 from modules.capabilities.base import (  # noqa: E402
     E_AUTH,
@@ -72,6 +72,7 @@ from modules.capabilities.base import (  # noqa: E402
     MEDIA_INPUT,
     SUCCEEDED,
     TTS,
+    VOICE_CHANGE,
     AdapterError,
     CapabilityRequest,
     scrub,
@@ -325,12 +326,18 @@ def run_probe(entry, *, env: Mapping[str, str], voice_id: Optional[str], workdir
     adapter = build_adapter(entry.adapter, env=env, session=session)
     if entry.shut_down():
         adapter.probing_past_shutdown = entry.vendor_model
+    speech_needed = entry.raw["probe"].get("input_audio") == "speech"
+    # A retired ElevenLabs Default voice is refused before anything is made: the speech a voice tool's probe needs is a
+    # paid TTS call, and the adapter would refuse the voice anyway (modules/voice_retirement).
+    retired = voice_retirement.refusal(voice_id, where=f"(--voice-id or {VOICE_ENV})") if voice_id and (
+        speech_needed or entry.raw["probe"].get("capability") in (TTS, VOICE_CHANGE)) else None
+    if retired:
+        return ProbeResult(entry.id, False, E_BAD_REQUEST, retired)
     image = end_image = video = None
     if entry.raw["probe"].get("input_image") == "generated":
         image = str(probe_image(workdir / "probe_frame.png"))
     if entry.raw["probe"].get("end_frame") == "generated":
         end_image = str(probe_image(workdir / "probe_end.png", end=True))
-    speech_needed = entry.raw["probe"].get("input_audio") == "speech"
     request = entry.probe_request(voice_id=voice_id, generated_image=image, generated_end_image=end_image)
     started = clock()
     task = None

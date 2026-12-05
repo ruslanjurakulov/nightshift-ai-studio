@@ -17,6 +17,9 @@ import { CreditEstimateLine, type PriceReport } from "@/components/credits/Credi
 import { VOICES, isVoiceId } from "@/lib/voices";
 import { TTS_LANGUAGE_NAMES } from "@/lib/tts-language-code";
 import { ttsOptionBlock, type PipelineOptions, type PipelineTtsOption } from "@/lib/pipeline-options";
+import { channelVoiceNotices, defaultVoice, offeredVoices, voiceRetirement } from "@/lib/voiceRetirement";
+import { dnaAnchor } from "@/lib/channel-dna";
+import { LEGAL } from "@/lib/legal";
 import { VoicePreviewButton } from "@/components/create/VoicePreviewButton";
 import type { RunPrefill } from "@/lib/home";
 import { MadeForKidsSwitch } from "@/components/review/MadeForKidsSwitch";
@@ -194,6 +197,7 @@ export function CreateStudio({
   // After the confirm press the button that was focused goes away; the result (started, or why not)
   // is read from here, so keyboard and screen-reader focus never drops to the page.
   const statusRef = useRef<HTMLParagraphElement>(null);
+  const voiceStopRef = useRef<HTMLParagraphElement>(null);
 
   const blocked = !channelId || !githubConfigured || !canRun;
   // The route's rule (app/api/agent/run): a customer organization's run may not choose a provider, even when the person
@@ -409,6 +413,12 @@ export function CreateStudio({
 
   function onKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
     // Enter creates; Shift+Enter is a newline (a brief can be multi-line).
+    // Enter on a brief whose voice is retired says why, instead of doing nothing.
+    if (e.key === "Enter" && !e.shiftKey && voiceStops) {
+      e.preventDefault();
+      voiceStopRef.current?.focus();
+      return;
+    }
     if (e.key === "Enter" && !e.shiftKey && !blocked && phase !== "starting" && !stopped) {
       e.preventDefault();
       setPhase("confirm");
@@ -464,6 +474,41 @@ export function CreateStudio({
   ];
   const lengthText = lengths.find((l) => l.value === duration)?.label ?? f.lengthDefault;
   const picked = VOICES.find((v) => v.id === voice);
+  // A retired Default voice is no longer offered, and one already chosen (a saved draft, a typed id) is named and
+  // blocks Make: the run would refuse it at preflight, and no other voice is picked in its place (rule 4).
+  const now = new Date();
+  const offered = offeredVoices(VOICES, now);
+  const retiredVoice = voiceId && voiceRetirement(voiceId, now) === "retired" ? (defaultVoice(voiceId)?.name ?? null) : null;
+  // The channel's own saved voices. A retired narrator only stops this video when no other voice is picked here
+  // (a pick replaces the narrator for this run); a retired quote voice stops it either way.
+  const channelNotices = channelVoiceNotices(agentConfig, now);
+  const channelVoiceGone = channelNotices.some((n) => n.state === "retired" && (n.slot !== "narrator" || !voiceId));
+  const voiceStops = retiredVoice !== null || channelVoiceGone;
+  // Said next to Make, so a disabled button is never a dead end. A retired quote voice first: picking a voice here does not
+  // replace it, so "pick another voice above" would send the person to a fix that does not work.
+  const quoteGone = channelNotices.find((n) => n.state === "retired" && n.slot !== "narrator");
+  const narratorGone = channelNotices.find((n) => n.state === "retired" && n.slot === "narrator");
+  // Every retired voice that stops this run is named: the narrator only counts when no voice is picked here.
+  const stopReason = quoteGone
+    ? quoteGone.slot === "both" && !voiceId
+      ? fmt(f.voiceStopsBoth, { name: quoteGone.name })
+      : narratorGone && !voiceId
+        ? fmt(f.voiceStopsPair, { narrator: narratorGone.name, quote: quoteGone.name })
+        : fmt(f.voiceStopsQuote, { name: quoteGone.name })
+    : retiredVoice
+      ? fmt(f.voiceStops, { name: retiredVoice })
+      : narratorGone && !voiceId
+        ? fmt(f.voiceStops, { name: narratorGone.name })
+        : null;
+  // Where each saved voice is changed, by who is looking. Agents → Voice is the operator's console (not in CUSTOMER_NAV_KEYS);
+  // a customer changes the narrator in the channel's DNA (set_channel_dna, 0056) and has no screen for the quote voice, so
+  // the honest remedy for that one is support. Nothing here picks a voice for anyone (rule 4).
+  const dnaHref = channelId ? `${path("/channels")}#${dnaAnchor(channelId)}` : path("/channels");
+  // Only a published address is a link: without one the contact block on /terms says "not published yet", a dead end.
+  const supportHref = LEGAL.contactEmail ? `mailto:${LEGAL.contactEmail}` : null;
+  const noticeNarrator = channelNotices.some((n) => n.slot !== "quote");
+  const noticeQuote = channelNotices.some((n) => n.slot !== "narrator");
+  const anyLeaving = offered.some((v) => voiceRetirement(v.id, now) === "leaving");
   const voiceText = voice === CUSTOM_VOICE ? voiceId || f.voiceOwn : picked ? picked.name : f.voiceDefault;
   const lookText = style.trim() || f.lookDefault;
   const examples = [f.ex1, f.ex2, f.ex3];
@@ -570,6 +615,44 @@ export function CreateStudio({
         <h2 id="fl-look-title" className="fl-q">
           {f.lookTitle}
         </h2>
+        {channelNotices.length > 0 && (
+          <div className="text-sm text-[var(--color-warn)]">
+            {channelNotices.map((n) => (
+              <p key={n.slot}>
+                {fmt(n.state === "retired" ? t.voice.retireGone : t.voice.retireLeaving, {
+                  slot: n.slot === "narrator" ? t.voice.pickNarrator : n.slot === "quote" ? t.voice.pickQuote : t.voice.pickBoth,
+                  name: n.name,
+                })}
+                {/* Only the narrator can be replaced for one video here; the quote voice is the channel's. */}
+                {n.state === "retired" && n.slot === "narrator" ? ` ${f.voicePickForVideo}` : ""}
+              </p>
+            ))}
+            {operator ? (
+              <Link href={path("/agents")} className="tap-link text-[var(--color-primary)] underline" data-testid="voice-fix-agents">
+                {f.voiceChange}
+              </Link>
+            ) : (
+              <>
+                {noticeNarrator && (
+                  <Link href={dnaHref} className="tap-link text-[var(--color-primary)] underline" data-testid="voice-fix-dna">
+                    {f.voiceChangeDna}
+                  </Link>
+                )}
+                {noticeQuote &&
+                  (supportHref ? (
+                    <p>
+                      {f.voiceQuoteSupport}{" "}
+                      <a href={supportHref} className="tap-link text-[var(--color-primary)] underline" data-testid="voice-fix-support">
+                        {f.contactSupport}
+                      </a>
+                    </p>
+                  ) : (
+                    <p data-testid="voice-fix-team">{f.voiceQuoteTeam}</p>
+                  ))}
+              </>
+            )}
+          </div>
+        )}
         <div className="fl-choices">
           {choice(
             "length",
@@ -586,13 +669,35 @@ export function CreateStudio({
             f.voiceLabel,
             voiceText,
             <>
+              {/* Said once, not on every option; each leaving voice carries a short tag. */}
+              {anyLeaving && <p className="fl-option-sub">{f.voiceLeaves}</p>}
               <div role="radiogroup" aria-label={t.create.voicePick} className="fl-options">
                 {radio(voice === "", () => setVoice(""), f.voiceDefault)}
-                {VOICES.map((v) => (
-                  <span key={v.id}>{radio(voice === v.id, () => setVoice(v.id), v.name, styleOf(v))}</span>
+                {offered.map((v) => (
+                  <span key={v.id}>
+                    {radio(
+                      voice === v.id,
+                      () => setVoice(v.id),
+                      v.name,
+                      // The tag on its own line, so a long style never pushes it out of a narrow column.
+                      voiceRetirement(v.id, now) === "leaving" ? (
+                        <>
+                          {styleOf(v)}
+                          <span className="block">{f.voiceLeavingTag}</span>
+                        </>
+                      ) : (
+                        styleOf(v)
+                      ),
+                    )}
+                  </span>
                 ))}
                 {radio(voice === CUSTOM_VOICE, () => setVoice(CUSTOM_VOICE), f.voiceOwn)}
               </div>
+              {retiredVoice && (
+                <p role="alert" className="text-[var(--color-warn)]">
+                  {fmt(f.voiceRetired, { name: retiredVoice })}
+                </p>
+              )}
               {voice === CUSTOM_VOICE && (
                 <label className="fl-field">
                   <span>{t.create.voiceCustomId}</span>
@@ -820,13 +925,35 @@ export function CreateStudio({
             <button
               key="make"
               type="button"
-              disabled={blocked || phase === "queued" || stopped}
+              disabled={blocked || phase === "queued" || stopped || voiceStops}
+              aria-describedby={stopReason ? "fl-voice-stop" : undefined}
               onClick={() => setPhase("confirm")}
               className="studio-cta fl-go"
             >
               {t.create.create}
             </button>
           </div>
+        )}
+        {stopReason && (
+          <p id="fl-voice-stop" ref={voiceStopRef} tabIndex={-1} className="fl-status text-[var(--color-warn)]">
+            {stopReason}
+            {quoteGone && (
+              <>
+                {" "}
+                {operator ? (
+                  <Link href={path("/agents")} className="tap-link text-[var(--color-primary)] underline">
+                    {f.voiceChangeQuote}
+                  </Link>
+                ) : supportHref ? (
+                  <a href={supportHref} className="tap-link text-[var(--color-primary)] underline">
+                    {f.contactSupport}
+                  </a>
+                ) : (
+                  f.voiceQuoteTeamShort
+                )}
+              </>
+            )}
+          </p>
         )}
         <p className="fl-status" ref={statusRef} tabIndex={-1} aria-live="polite">
           {phase === "queued" ? (

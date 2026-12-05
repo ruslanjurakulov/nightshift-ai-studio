@@ -118,7 +118,8 @@ main > .cv-root.tl-root { flex: 1 1 0; height: 0; min-height: 0; }
 .tl-price span:last-child { border-left: 1px solid color-mix(in srgb, currentColor 25%, transparent); font-weight: 500; }
 .tl-price:disabled { opacity: 0.6; cursor: not-allowed; }
 .tl-note { margin: 0; font-size: 12px; color: var(--dim); }
-.tl-note a { color: var(--run-hi); font-weight: 600; }
+/* Underlined, not told apart by colour alone: in both themes the note's text and its links are too close in lightness for 3:1. */
+.tl-note a { color: var(--run-hi); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
 .tl-confirm { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 16px; background: var(--scrim); }
 .tl-confirm-card { width: min(420px, 100%); padding: 20px; border-radius: 16px; border: 1px solid var(--rule); background: var(--console); box-shadow: var(--lift-3); display: grid; gap: 10px; }
 .tl-confirm-card h2 { margin: 0; font-size: 18px; }
@@ -286,6 +287,9 @@ main > .cv-root.tl-root { flex: 1 1 0; height: 0; min-height: 0; }
   .tl-assemble.is-compact .tl-price span { padding: 0; justify-content: center; }
   .tl-assemble.is-compact .tl-price span:last-child { border: 0; font-size: 12px; }
   .tl-assemble.is-compact .tl-note { position: absolute; left: 12px; right: 12px; bottom: 76px; padding: 8px 10px; border-radius: 10px; background: var(--glass); border: 1px solid var(--rule); }
+  /* A standing note (the speaker is leaving or has left) is a row of the bar, not a card over the lanes: the bar grows, the lanes shrink. */
+  .tl-phonebar .tl-assemble.has-inline-note { grid-column: 1 / -1; justify-self: stretch; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 8px; }
+  .tl-assemble.is-compact .tl-note.is-inline { position: static; order: -1; padding: 0; border: 0; border-radius: 0; background: none; }
 }
 
 .tl-plan-body { overflow-y: auto; padding: 1.25rem; display: grid; gap: 0.875rem; overflow-wrap: anywhere; }

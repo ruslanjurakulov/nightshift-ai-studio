@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Loader2, Lock, RotateCw, Search, TriangleAlert } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 import { VoicePreviewButton } from "@/components/create/VoicePreviewButton";
 import { VOICE_ID_RE } from "@/lib/creative/operations";
+import { voiceRetirement } from "@/lib/voiceRetirement";
 import {
   VOICE_FACETS,
   facetValues,
@@ -109,6 +110,7 @@ export function VoiceCatalog({
 }) {
   const { t } = useI18n();
   const c = t.voiceCatalog;
+  const leavesId = useId();
   const [state, setState] = useState<State>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [filter, setFilter] = useState<VoiceFilter>({});
@@ -181,8 +183,15 @@ export function VoiceCatalog({
   const pickedMissing = Boolean(value) && !state.truncated && !all.some((v) => v.voiceId === value);
   // On the free plan ElevenLabs refuses a library voice through the API (402 paid_plan_required): it is shown, so the
   // person sees why it is missing, but it cannot be picked. An unknown plan blocks nothing and says it does not know.
-  const blocked = (v: CatalogVoice) => v.library && state.plan === "free";
-  const pickedBlocked = all.some((v) => v.voiceId === value && blocked(v));
+  const now = new Date();
+  // A retired ElevenLabs Default voice is shown but not pickable: the TTS adapter refuses it (modules/voice_retirement).
+  const needsPaid = (v: CatalogVoice) => v.library && state.plan === "free";
+  const blocked = (v: CatalogVoice) => needsPaid(v) || voiceRetirement(v.voiceId, now) === "retired";
+  // Each refusal says its own remedy: "needs a paid plan" for a retired voice would send the person to buy the wrong thing.
+  const pickedBlocked = all.some((v) => v.voiceId === value && needsPaid(v));
+  // A picked voice that is retired is not called out here: the form that holds it (the Studio's Generate status line, the
+  // project's speaker notice) already says so next to the key it blocks, and saying it twice read as two problems.
+  const anyLeaving = shown.some((v) => voiceRetirement(v.voiceId, now) === "leaving");
   const pickedShown = shown.some((v) => v.voiceId === value && !blocked(v));
   const firstOpen = shown.findIndex((v) => !blocked(v));
 
@@ -251,12 +260,18 @@ export function VoiceCatalog({
       {state.plan === "free" && <p className="text-xs text-[var(--color-muted)]">{c.planFree}</p>}
       {state.plan === "unknown" && <p className="text-xs text-[var(--color-muted)]">{c.planUnknown}</p>}
       {pickedBlocked && (
-        <p role="alert" className="text-xs text-[var(--color-danger,#dc2626)]">
+        <p role="alert" className="text-xs text-[var(--color-fail)]">
           {c.pickedNeedsPaid}
         </p>
       )}
+      {/* What the short tag means, said once; each tagged voice points at it (aria-describedby). */}
+      {anyLeaving && (
+        <p id={leavesId} className="text-xs text-[var(--color-muted)]" data-testid="voice-catalog-leaves">
+          {t.create.flow.voiceLeaves}
+        </p>
+      )}
       {pickedMissing && (
-        <p role="alert" className="text-xs text-[var(--color-danger,#dc2626)]">
+        <p role="alert" className="text-xs text-[var(--color-fail)]">
           {c.pickedMissing}
         </p>
       )}
@@ -292,6 +307,7 @@ export function VoiceCatalog({
                   type="button"
                   role="radio"
                   aria-checked={on}
+                  aria-describedby={voiceRetirement(v.voiceId, now) === "leaving" ? leavesId : undefined}
                   disabled={off}
                   tabIndex={stop ? 0 : -1}
                   onClick={() => !off && onPick(v.voiceId)}
@@ -314,6 +330,19 @@ export function VoiceCatalog({
                       <span className="mt-0.5 inline-flex items-center gap-1 text-xs text-[var(--color-warn,#b45309)]">
                         <TriangleAlert aria-hidden className="size-3" />
                         {c.library}
+                      </span>
+                    )}
+                    {/* Its own line at the body size, not an 11px aside: the date is the part that matters. */}
+                    {voiceRetirement(v.voiceId, now) === "leaving" && (
+                      <span className="mt-0.5 inline-flex items-center gap-1 text-xs text-[var(--color-warn,#b45309)]">
+                        <TriangleAlert aria-hidden className="size-3" />
+                        {t.create.flow.voiceLeavingTag}
+                      </span>
+                    )}
+                    {voiceRetirement(v.voiceId, now) === "retired" && (
+                      <span className="mt-0.5 inline-flex items-center gap-1 text-xs text-[var(--color-warn,#b45309)]">
+                        <TriangleAlert aria-hidden className="size-3" />
+                        {t.voice.retiredTag}
                       </span>
                     )}
                     {v.library && state.plan !== "paid" && (

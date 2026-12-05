@@ -7,7 +7,7 @@ import { filmStudioStrings } from "@/lib/i18n/film-studio";
 import { useChannelPath } from "@/lib/channels-client";
 import { pluralText } from "@/lib/plural";
 import { refreshCredits } from "@/lib/credits-live";
-import { filmErrorFromResponse, newIdempotencyKey, type FilmError } from "@/lib/films";
+import { filmErrorFromResponse, filmSpeakerRetirement, newIdempotencyKey, type FilmError, type FilmVoice } from "@/lib/films";
 import { assembleLabel, coerceQuote, coerceStart, startOnce, type FilmQuote, type StartOutcome } from "@/lib/studio/timeline";
 
 /** Line refusals of quote_film (0218) that name their own fix; each has a sentence in lib/i18n `creative.errors`. */
@@ -36,6 +36,7 @@ export function AssemblePanel({
   editable,
   status,
   compact = false,
+  voice = null,
   onStarted,
 }: {
   filmId: string;
@@ -46,13 +47,15 @@ export function AssemblePanel({
   status: string;
   /** The phone's bottom bar: one key, the note above it only when there is something to say. */
   compact?: boolean;
+  /** The project's speaker: an ElevenLabs Default voice is named before the price is asked, and a retired one is not priced. */
+  voice?: FilmVoice | null;
   onStarted: () => void;
 }) {
   const { t, fmt, locale } = useI18n();
   const c = t.studioTimeline;
   const path = useChannelPath();
   const [phase, setPhase] = useState<Phase>({ at: "idle" });
-  const [problem, setProblem] = useState<"quoteFailed" | "notEditableNow" | null>(null);
+  const [problem, setProblem] = useState<"quoteFailed" | "notEditableNow" | "voiceRetired" | null>(null);
 
   const assembleKey = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -128,7 +131,8 @@ export function AssemblePanel({
         // Only a missing quote_film (0171 not applied) means pricing is not live; any other refusal is a failed read, said as one.
         if (e === "not_available") setPhase({ at: "unpriced", error: e });
         else {
-          setProblem(e === "film_not_editable" ? "notEditableNow" : "quoteFailed");
+          // The quote route's own refusal for a speaker ElevenLabs retired: its fix is the project's speaker, not a retry.
+          setProblem(e === "film_not_editable" ? "notEditableNow" : e === "voice_retired" ? "voiceRetired" : "quoteFailed");
           setPhase({ at: "idle" });
         }
         return;
@@ -203,19 +207,30 @@ export function AssemblePanel({
     if (e.repeat) e.preventDefault();
   };
 
+  // Read per render, as the project's settings read it: a tab left open over 31 Dec stops offering a price on its next render.
+  const speaker = filmSpeakerRetirement(voice, new Date());
+  const speakerGone = speaker?.state === "retired";
+  // The settings panel of the project's page, where the speaker is chosen (FilmCreateButton's modelSettingsHref).
+  const settingsHref = path(`/create/projects/${encodeURIComponent(filmId)}?panel=models`);
+  const voiceRefused = problem === "voiceRetired" || (phase.at === "refused" && phase.reason === "voice_retired");
+
   const disabled =
     !editable ||
+    // The routes refuse to price or start it (voice_retired), so the key is not offered; the note below names the fix.
+    speakerGone ||
     phase.at === "quoting" ||
     phase.at === "starting" ||
     phase.at === "started" ||
     phase.at === "confirm" ||
     (phase.at === "quoted" && !canStart);
 
-  const statusWord = (filmStudioStrings(locale).status as Record<string, string>)[status] ?? status;
+  const fs = filmStudioStrings(locale);
+  const statusWord = (fs.status as Record<string, string>)[status] ?? status;
   let note: React.ReactNode = null;
   if (!editable && phase.at !== "started") note = fmt(c.notEditable, { status: statusWord });
   else if (problem === "notEditableNow") note = fmt(c.notEditable, { status: statusWord });
-  else if (problem) note = c[problem];
+  else if (voiceRefused) note = c.create.errors.voice_retired;
+  else if (problem === "quoteFailed") note = c.quoteFailed;
   // 0218: a scene line the person can fix (a prompt too long for its model, a negative prompt or a seed the model does not take)
   // says what to change, never "can't be worked out right now".
   else if (phase.at === "unpriced" && phase.refusal && (FIXABLE_LINE_REFUSALS as readonly string[]).includes(phase.refusal))
@@ -226,9 +241,13 @@ export function AssemblePanel({
   // The phone's bar has no room for the standing explanation: it shows a note only when something needs the person.
   else if ((phase.at === "quoted" || phase.at === "confirm") && !compact) note = c.priceNote;
   else if (phase.at === "started") note = phase.replayed ? c.replayed : c.started;
-  else if (phase.at === "refused") note = c.startFailed[phase.reason];
+  else if (phase.at === "refused" && phase.reason !== "voice_retired") note = c.startFailed[phase.reason];
   // No answer is not a refusal: the start may have gone through, so it never says "nothing was held" (rule 5).
   else if (phase.at === "failed") note = c.startNoAnswer;
+  // Before any press: the speaker the project will be narrated in is leaving ElevenLabs, or has left (then the key is off).
+  const speakerNote = note === null && speaker !== null && phase.at === "idle";
+  if (speakerNote) note = fmt(speaker.state === "retired" ? fs.models.speakerRetired : fs.models.speakerLeaving, { name: speaker.name });
+  const speakerFix = voiceRefused || speakerNote;
 
   const right =
     phase.at === "quoting" ? c.quoting : phase.at === "starting" ? c.starting : label.kind === "credits" ? fmt(compact ? c.creditsShort : c.credits, { n: label.total }) : c.getPrice;
@@ -243,19 +262,28 @@ export function AssemblePanel({
   }, [phase.at]);
 
   return (
-    <div className={compact ? "tl-assemble is-compact" : "tl-assemble"} data-testid="assemble" ref={panelRef} tabIndex={-1}>
+    // On a phone the speaker's note sits in the bar itself, as a row above the key: in the floating card it covered the lanes.
+    <div className={`tl-assemble${compact ? " is-compact" : ""}${compact && speakerFix ? " has-inline-note" : ""}`} data-testid="assemble" ref={panelRef} tabIndex={-1}>
       <button type="button" className="tl-price" ref={assembleKey} onClick={press} onKeyDown={noRepeat} disabled={disabled} aria-busy={phase.at === "quoting" || phase.at === "starting"} data-testid="assemble-key">
         <span>{compact ? c.assembleShort : c.assemble}</span>
         <span data-testid="assemble-amount">{right}</span>
       </button>
       {note && (
-        <p className="tl-note" role="status" data-testid="assemble-note">
+        <p className={compact && speakerFix ? "tl-note is-inline" : "tl-note"} role="status" data-testid="assemble-note">
           {note}
           {insufficient && (
             <>
               {" "}
               <Link href={path("/billing")} data-testid="assemble-add-credits">
                 {c.addCredits}
+              </Link>
+            </>
+          )}
+          {speakerFix && (
+            <>
+              {" "}
+              <Link href={settingsHref} className="tap-link" data-testid="assemble-speaker-fix">
+                {c.chooseSpeaker}
               </Link>
             </>
           )}

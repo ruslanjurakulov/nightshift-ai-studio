@@ -29,6 +29,7 @@ vi.mock("@/lib/channels-client", () => ({ useChannelPath: () => (p: string) => `
 
 import { I18nProvider } from "@/lib/i18n/context";
 import { dictionaries } from "@/lib/i18n";
+import { fmt } from "@/lib/i18n/core";
 import { ChannelDnaSection } from "@/components/channels/ChannelDnaSection";
 import { GeneratePanel } from "@/components/studio/GeneratePanel";
 import { CreateStudio } from "@/components/create/CreateStudio";
@@ -43,7 +44,9 @@ const KIT2 = "66666666-6666-4666-8666-666666666666";
 const HERO = "77777777-7777-4777-8777-777777777777";
 const SIDE = "88888888-8888-4888-8888-888888888888";
 const ADAM = "pNInz6obpgDQGcFmaJgB";
-const BRIAN = "nPczCjzI2devNBz1zQrb";
+// Not an ElevenLabs Default voice: a Default one is no longer offered from 1 Jan 2027, and this test must not expire with it.
+const RACHEL = "21m00Tcm4TlvDq8ikWAM";
+const GEORGE = "JBFqnCBsd6RMkjVDRZzb";
 const withI18n = (ui: ReactNode) => <I18nProvider locale="en">{ui}</I18nProvider>;
 const json = (body: unknown, status = 200) =>
   Promise.resolve(new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } }));
@@ -126,7 +129,7 @@ describe("the channel's DNA card", () => {
     fireEvent.click(screen.getByRole("button", { name: t.dna.edit }));
     fireEvent.click(screen.getByRole("button", { name: "Neon night" }));
     fireEvent.click(screen.getByRole("button", { name: "@sidekick" }));
-    fireEvent.change(screen.getByLabelText(t.dna.voice), { target: { value: BRIAN } });
+    fireEvent.change(screen.getByLabelText(t.dna.voice), { target: { value: RACHEL } });
     fireEvent.click(screen.getByRole("button", { name: "Русский" }));
     fireEvent.click(screen.getByRole("button", { name: t.dna.formats.long }));
     fireEvent.click(screen.getByRole("button", { name: "1:1" }));
@@ -139,7 +142,7 @@ describe("the channel's DNA card", () => {
       channel_id: "chan-a",
       style_kit_id: KIT2,
       character_ids: [HERO, SIDE],
-      voice_id: BRIAN,
+      voice_id: RACHEL,
       language: "ru",
       format: "long",
       aspect: "1:1",
@@ -176,6 +179,125 @@ describe("the channel's DNA card", () => {
     fireEvent.click(screen.getByRole("button", { name: t.dna.save }));
     await waitFor(() => expect(posts).toHaveLength(1));
     expect(posts[0].body.voice_id).toBeNull();
+  });
+
+  it("a stored voice ElevenLabs retired is named as retired, listed as unavailable (not as a choice to keep), and Save does not send it again", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-01-02T00:00:00Z"));
+    try {
+      section({ dna: { ...DNA, voiceId: GEORGE } });
+      expect(screen.getByText(fmt(t.dna.retiredVoiceName, { name: "George" }))).toBeTruthy();
+      expect(screen.getByText(fmt(t.voice.retireGone, { slot: t.voice.pickNarrator, name: "George" }))).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: t.dna.edit }));
+      const select = screen.getByLabelText(t.dna.voice) as HTMLSelectElement;
+      expect(select.value).toBe("");
+      expect(select.selectedOptions[0].textContent).toBe(t.dna.pickAnotherVoice);
+      const gone = Array.from(select.options).find((o) => o.textContent === fmt(t.dna.retiredVoiceOption, { name: "George" }));
+      expect(gone?.disabled).toBe(true);
+      expect(Array.from(select.options).some((o) => o.value === GEORGE)).toBe(false);
+      expect(select.getAttribute("aria-describedby")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: t.dna.save }));
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(posts[0].body.voice_id).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("an operator is sent to Agents → Voice for a retired narrator", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-01-02T00:00:00Z"));
+    try {
+      section({ dna: { ...DNA, voiceId: GEORGE }, operator: true });
+      const link = screen.getByRole("link", { name: t.create.flow.voiceChange });
+      expect(link.getAttribute("href")).toBe("/chan-a/agents");
+      expect(screen.queryByTestId("dna-voice-fix")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a customer who can edit is never sent to the operator-only Agents screen: the fix opens this editor on the voice", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-01-02T00:00:00Z"));
+    try {
+      section({ dna: { ...DNA, voiceId: GEORGE } });
+      expect(screen.queryByRole("link", { name: t.create.flow.voiceChange })).toBeNull();
+      expect(document.querySelector('a[href$="/agents"]')).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: t.dna.voiceChooseAnother }));
+      expect(document.activeElement).toBe(screen.getByLabelText(t.dna.voice));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("Create's link (/channels#dna-…) lands on the voice field after a client-side navigation, for a customer who can edit", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-01-02T00:00:00Z"));
+    window.history.replaceState(null, "", "#dna-chan-a");
+    try {
+      section({ dna: { ...DNA, voiceId: GEORGE } });
+      expect(document.activeElement).toBe(screen.getByLabelText(t.dna.voice));
+    } finally {
+      window.history.replaceState(null, "", "#");
+      vi.useRealTimers();
+    }
+  });
+
+  it("another channel's anchor, or none, opens nothing", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-01-02T00:00:00Z"));
+    window.history.replaceState(null, "", "#dna-chan-b");
+    try {
+      section({ dna: { ...DNA, voiceId: GEORGE } });
+      expect(screen.queryByLabelText(t.dna.voice)).toBeNull();
+    } finally {
+      window.history.replaceState(null, "", "#");
+      vi.useRealTimers();
+    }
+  });
+
+  it("a customer who cannot edit is told who can, not given a link they cannot use", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-01-02T00:00:00Z"));
+    try {
+      section({ dna: { ...DNA, voiceId: GEORGE }, canEdit: false });
+      expect(screen.getByText(t.dna.voiceAskEditor)).toBeTruthy();
+      expect(document.querySelector('a[href$="/agents"]')).toBeNull();
+      expect(screen.queryByTestId("dna-voice-fix")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+
+  it("before the date a Default voice is still offered, marked as leaving, and the notice says when", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-22T10:00:00Z"));
+    try {
+      section({ dna: { ...DNA, voiceId: GEORGE } });
+      expect(screen.getByText(fmt(t.voice.retireLeaving, { slot: t.voice.pickNarrator, name: "George" }))).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: t.dna.edit }));
+      const select = screen.getByLabelText(t.dna.voice) as HTMLSelectElement;
+      expect(select.value).toBe(GEORGE);
+      expect(select.selectedOptions[0].textContent).toContain(t.create.flow.voiceLeavingTag);
+      // What the tag means, said once under the select.
+      expect(screen.getAllByText(t.create.flow.voiceLeaves)).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a channel whose runs read the standard voice gets no runs notice for its Studio voice", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-01-02T00:00:00Z"));
+    try {
+      section({ dna: { ...DNA, voiceId: GEORGE }, standardVoice: true });
+      expect(screen.queryByText(/ElevenLabs Default voice/)).toBeNull();
+      expect(screen.getByText(fmt(t.dna.retiredVoiceName, { name: "George" }))).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("keeps a focused Save available for retry after a refusal and sends one request while busy", async () => {

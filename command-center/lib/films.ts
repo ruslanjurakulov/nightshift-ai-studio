@@ -10,6 +10,8 @@
  * field, but the database is the judge; a read model that arrives without its limits is treated as unreadable, never filled in.
  */
 
+import { defaultVoice, voiceRetirement, type Retirement } from "@/lib/voiceRetirement";
+
 export const FILM_STATUSES = [
   "draft",
   "planning",
@@ -146,6 +148,29 @@ export function isFilmVoice(value: unknown): value is FilmVoice {
   if (v.source === "channel") return Object.keys(v).length === 1;
   return v.source === "creative_tts" && typeof v.model === "string" && v.model.length > 0
     && typeof v.voice_id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(v.voice_id) && Object.keys(v).length === 3;
+}
+
+/**
+ * A film speaker (creative_tts) that ElevenLabs has retired (lib/voiceRetirement): refused by the routes on save, quote and start, so a
+ * film is never held for narration the adapter will refuse. Deliberately not part of isFilmVoice, which also reads stored films and
+ * drafts: a film saved with a voice that later retired must still open, so the person can see it and choose another speaker.
+ */
+export function filmVoiceRetired(voice: unknown, now: Date): boolean {
+  if (!voice || typeof voice !== "object") return false;
+  const v = voice as Record<string, unknown>;
+  return v.source === "creative_tts" && voiceRetirement(v.voice_id, now) === "retired";
+}
+
+/**
+ * What the project's settings and the Timeline say about the film's speaker before anyone presses a price key: "leaving" until
+ * 31 Dec 2026, "retired" after, named by its old Default-voice name. One reading for both places, so they never disagree. null for
+ * the channel's voice or any speaker with no known retirement. It names the problem only; no other speaker is chosen (rule 4).
+ */
+export function filmSpeakerRetirement(voice: FilmVoice | null | undefined, now: Date): { state: Retirement; name: string } | null {
+  if (!voice || voice.source !== "creative_tts") return null;
+  const state = voiceRetirement(voice.voice_id, now);
+  const row = defaultVoice(voice.voice_id);
+  return state && row ? { state, name: row.name } : null;
 }
 
 export interface Film {
@@ -427,6 +452,8 @@ export const FILM_ERRORS = [
   // language, or nobody can say whether it does (unknown is never "speaks").
   "voice_language_unsupported",
   "voice_language_unknown",
+  // The route's own (no migration yet): the film's speaker is an ElevenLabs Default voice past its retirement (lib/voiceRetirement).
+  "voice_retired",
   "film_changed",
   "film_not_editable",
   "idempotency_conflict",

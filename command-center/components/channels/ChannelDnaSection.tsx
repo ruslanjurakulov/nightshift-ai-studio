@@ -1,11 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useId, useLayoutEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Dna } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 import { VOICES } from "@/lib/voices";
+import { channelVoiceNotices, offeredVoices, voiceRetirement } from "@/lib/voiceRetirement";
+import { channelPath } from "@/lib/channels";
 import {
   DNA_ASPECTS,
   DNA_FORMATS,
@@ -50,6 +52,7 @@ export function ChannelDnaSection({
   canEdit,
   standardVoice,
   studioHref,
+  operator = false,
 }: {
   channelId: string;
   dna: ChannelDna;
@@ -67,6 +70,8 @@ export function ChannelDnaSection({
   /** The channel's runs read with the standard voice, not the picked narrator voice. */
   standardVoice: boolean;
   studioHref: string;
+  /** Drawn as the platform operator (lib/server/owner-view): only then is Agents → Voice a screen this person can open. */
+  operator?: boolean;
 }) {
   const { t, fmt } = useI18n();
   const router = useRouter();
@@ -77,7 +82,8 @@ export function ChannelDnaSection({
   const formRef = useRef<HTMLFormElement>(null);
   const editRef = useRef<HTMLButtonElement>(null);
   const saveRef = useRef<HTMLButtonElement>(null);
-  const focusAfterRender = useRef<"form" | "edit" | null>(null);
+  // "voice": "Choose another narrator voice" opens the editor on the voice field itself, so the fix is one press away.
+  const focusAfterRender = useRef<"form" | "edit" | "voice" | null>(null);
 
   useLayoutEffect(() => {
     const next = focusAfterRender.current;
@@ -85,10 +91,12 @@ export function ChannelDnaSection({
     if (!next) return;
     const target = next === "edit"
       ? editRef.current
-      : formRef.current?.querySelector<HTMLElement>("button:not(:disabled), select:not(:disabled), input:not(:disabled)");
+      : next === "voice"
+        ? document.getElementById(`${uid}-voice`)
+        : formRef.current?.querySelector<HTMLElement>("button:not(:disabled), select:not(:disabled), input:not(:disabled)");
     target?.focus({ preventScroll: true });
     target?.scrollIntoView?.({ block: "center", inline: "nearest" });
-  }, [editing]);
+  }, [editing, uid]);
 
   useLayoutEffect(() => {
     if (state.kind === "error" && document.activeElement === saveRef.current) {
@@ -98,8 +106,15 @@ export function ChannelDnaSection({
 
   const [kit, setKit] = useState<string | null>(dna.styleKitId);
   const [chars, setChars] = useState<string[]>(dna.characterIds);
-  // "" keeps the voice as it is (a custom id the list cannot show, or none).
-  const [voice, setVoice] = useState<string>(knownVoice(dna.voiceId)?.id ?? "");
+  const now = new Date();
+  // A stored voice ElevenLabs has retired is shown as retired, never as a choice: the editor starts on "keep" (null, which
+  // set_channel_dna reads as "leave it"), so Save does not send the retired id again, and the keep option names it.
+  const storedRetired = voiceRetirement(dna.voiceId, now) === "retired" ? (knownVoice(dna.voiceId)?.name ?? null) : null;
+  const startVoice = storedRetired ? "" : (knownVoice(dna.voiceId)?.id ?? "");
+  // The runs' notice; on a channel whose runs read the standard voice this voice is the Studio's only, so it would be false.
+  const notices = standardVoice ? [] : channelVoiceNotices({ elevenlabs_voice_id: dna.voiceId ?? undefined }, now);
+  // "" keeps the voice as it is (a custom id the list cannot show, a retired one, or none).
+  const [voice, setVoice] = useState<string>(startVoice);
   const [language, setLanguage] = useState<DnaLanguage | null>(dna.language);
   const [format, setFormat] = useState<DnaFormat | null>(dna.format);
   const [aspect, setAspect] = useState<DnaAspect | null>(dna.aspect);
@@ -110,15 +125,40 @@ export function ChannelDnaSection({
     const c = characters.find((x) => x.id === id);
     return c ? `@${c.name}` : t.dna.unavailableItem;
   };
-  const voiceName = knownVoice(dna.voiceId)?.name ?? (dna.voiceId ? t.dna.customVoice : t.dna.notSet);
+  const voiceName = storedRetired
+    ? fmt(t.dna.retiredVoiceName, { name: storedRetired })
+    : (knownVoice(dna.voiceId)?.name ?? (dna.voiceId ? t.dna.customVoice : t.dna.notSet));
   const languageText = dna.language ? languageLabel(dna.language) : dna.languageRaw || t.dna.notSet;
   const shownAspect = dnaAspect(dna);
   const styleReady = styleState === "ready";
 
+  // Create's "change the narrator voice" link lands here (/channels#dna-…). A client-side navigation does not scroll to an anchor
+  // thousands of pixels down the page, so the card does it itself: for a person who can fix the voice it opens the editor on the voice
+  // field (as its own button does), for anyone else it scrolls itself into view. Also on a hash change within the page.
+  const fixable = available && !failed && canEdit && !operator && notices.length > 0;
+  const land = useRef<() => void>(() => {});
+  useLayoutEffect(() => {
+    land.current = () => {
+      if (window.location.hash !== `#${dnaAnchor(channelId)}`) return;
+      if (fixable && !editing) {
+        reset();
+        setState({ kind: "idle" });
+        focusAfterRender.current = "voice";
+        setEditing(true);
+      } else document.getElementById(dnaAnchor(channelId))?.scrollIntoView?.({ block: "start" });
+    };
+  });
+  useEffect(() => {
+    const go = () => land.current();
+    go();
+    window.addEventListener("hashchange", go);
+    return () => window.removeEventListener("hashchange", go);
+  }, []);
+
   function reset() {
     setKit(dna.styleKitId);
     setChars(dna.characterIds);
-    setVoice(knownVoice(dna.voiceId)?.id ?? "");
+    setVoice(startVoice);
     setLanguage(dna.language);
     setFormat(dna.format);
     setAspect(dna.aspect);
@@ -200,6 +240,39 @@ export function ChannelDnaSection({
         )}
       </div>
       <p className="g2-note">{t.dna.hint}</p>
+      {available && notices.length > 0 && (
+        <div className="g2-warn">
+          {notices.map((n) => (
+            <p key={n.slot}>
+              {fmt(n.state === "retired" ? t.voice.retireGone : t.voice.retireLeaving, { slot: t.voice.pickNarrator, name: n.name })}
+            </p>
+          ))}
+          {/* Agents → Voice is the operator's console; a customer's place to change the narrator is this editor (set_channel_dna). */}
+          {operator ? (
+            <Link href={channelPath(channelId, "/agents")} className="tap-link text-[var(--color-primary)] underline">
+              {t.create.flow.voiceChange}
+            </Link>
+          ) : canEdit && !failed ? (
+            !editing && (
+              <button
+                type="button"
+                className="tap-link self-start text-[var(--color-primary)] underline"
+                data-testid="dna-voice-fix"
+                onClick={() => {
+                  reset();
+                  setState({ kind: "idle" });
+                  focusAfterRender.current = "voice";
+                  setEditing(true);
+                }}
+              >
+                {t.dna.voiceChooseAnother}
+              </button>
+            )
+          ) : (
+            <p>{t.dna.voiceAskEditor}</p>
+          )}
+        </div>
+      )}
 
       {!available ? (
         <p className="g2-note">{t.dna.notEnabled}</p>
@@ -292,15 +365,32 @@ export function ChannelDnaSection({
               value={voice}
               onChange={(e) => setVoice(e.target.value)}
               className="ns-field w-full"
-              aria-describedby={standardVoice ? `${uid}-voice-note` : undefined}
+              aria-describedby={[standardVoice ? `${uid}-voice-note` : "", storedRetired ? `${uid}-voice-gone` : ""].filter(Boolean).join(" ") || undefined}
             >
-              <option value="">{dna.voiceId ? t.dna.keepVoice : t.dna.notSet}</option>
-              {VOICES.map((v) => (
+              {/* A retired stored voice is not a choice to keep: "" still leaves the stored id untouched on save (null to set_channel_dna),
+                  but it reads as the open question it is, and the retired voice is listed as unavailable, with why. */}
+              <option value="">{storedRetired ? t.dna.pickAnotherVoice : dna.voiceId ? t.dna.keepVoice : t.dna.notSet}</option>
+              {storedRetired && (
+                <option value="" disabled>
+                  {fmt(t.dna.retiredVoiceOption, { name: storedRetired })}
+                </option>
+              )}
+              {/* A retired Default voice is not offered again; the run refuses it (modules/voice_retirement). */}
+              {offeredVoices(VOICES, now).map((v) => (
                 <option key={v.id} value={v.id}>
                   {v.name} — {v.style}
+                  {voiceRetirement(v.id, now) === "leaving" ? ` · ${t.create.flow.voiceLeavingTag}` : ""}
                 </option>
               ))}
             </select>
+            {offeredVoices(VOICES, now).some((v) => voiceRetirement(v.id, now) === "leaving") && (
+              <span className="g2-note">{t.create.flow.voiceLeaves}</span>
+            )}
+            {storedRetired && (
+              <span id={`${uid}-voice-gone`} className="g2-warn">
+                {fmt(t.dna.retiredVoiceOption, { name: storedRetired })}
+              </span>
+            )}
             {standardVoice && (
               <span id={`${uid}-voice-note`} className="g2-note">
                 {t.dna.standardVoiceNote}

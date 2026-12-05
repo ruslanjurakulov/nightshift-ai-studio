@@ -14,6 +14,7 @@
  */
 
 import { extraOffFields } from "@/lib/credits";
+import { voiceRetirement } from "@/lib/voiceRetirement";
 
 export type DbError = { code?: string; message?: string; details?: string | null; hint?: string | null };
 export type DbAnswer = { data: unknown; error: DbError | null };
@@ -610,6 +611,16 @@ export function parseGenerationInput(
   // refusal came after the credits were held: asked here, it comes before the quote and the hold (rule 6).
   if (capability === "tts" && !(typeof params.voice_id === "string" && VOICE_ID_RE.test(params.voice_id)))
     return { ok: false, result: fail(400, "invalid_params", { detail: "voice_id (a voice picked from the account's voice list) is required for tts" }) };
+  // An ElevenLabs Default voice is refused by the worker's adapter from 1 Jan 2027 (lib/voiceRetirement); asked here, the
+  // refusal comes before the quote and the hold, for the Studio and a connected app alike, and no voice is put in its place.
+  // The caller's id is not repeated (see the unknown-field note above).
+  if ((capability === "tts" || capability === "voice_change") && voiceRetirement(params.voice_id, new Date()) === "retired")
+    return {
+      ok: false,
+      result: fail(400, "invalid_params", {
+        detail: "voice_id is an ElevenLabs Default voice, retired on 31 Dec 2026; pick another voice from the account's voice list (none is substituted)",
+      }),
+    };
   if (capability === "dub" && !(DUB_LANGUAGES as readonly unknown[]).includes(params.target_language))
     return { ok: false, result: fail(400, "invalid_params", { detail: `target_language must be one of ${DUB_LANGUAGES.join(", ")}` }) };
   if (capability !== "dub" && params.target_language !== undefined)

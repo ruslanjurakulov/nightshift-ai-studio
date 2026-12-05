@@ -21,6 +21,7 @@ import type {
 import { uploadedOnly } from "@/lib/heldVideos";
 import { getOrgContext } from "@/lib/orgs-server";
 import { isOperator, isPlatformAdmin, resolveCurrentOrgRole } from "@/lib/auth/org-roles";
+import { viewingAsOperator } from "@/lib/server/owner-view";
 import { getChannelSetupAccess } from "@/lib/server/channel-setup-access";
 import { fetchTokenStatuses } from "@/lib/server/channel-tokens";
 import { channelTokenSecret } from "@/lib/server/github-secrets";
@@ -155,6 +156,8 @@ export default async function ChannelsPage({
   // Who may edit a channel is the database's question (0018); this only hides
   // the Edit button from someone it would refuse.
   const canEditDna = atLeast(orgRole, "editor");
+  // Drawing only: whether Agents → Voice (operator console) is a screen this person can open, for a retired voice's remedy.
+  const drawnAsOperator = await viewingAsOperator();
   // The AI-content label settings that lower what is declared (never, own_clone) are the platform team's: the database
   // refuses everyone else (migration 0114), so only a platform administrator is offered them. An unknown reads as no.
   const canLowerAiLabel = await isPlatformAdmin();
@@ -267,6 +270,7 @@ export default async function ChannelsPage({
                       canEdit={canEditDna}
                       standardVoice={channel.agent_config?.tts_provider === "edge"}
                       studioHref={path("/studio/look")}
+                      operator={drawnAsOperator}
                     />
                   }
                 />
