@@ -948,7 +948,9 @@ class FilmOrchestrator:
             raise _TakeFailed("worker_lost", "the worker stopped during the provider call; it is never submitted twice")
         # film_take_job checked the switch when it made the job, but 0124's advance_creative_job('submitting') checks only the
         # model switch: an org switched off in between would still be sent (Probe on #1013). Asked again right before the paid
-        # call; the window left between this read and 'submitting' closes only when the database checks it (BR-0198-01).
+        # call; the window left between this read and 'submitting' is closed by 0287, where 'submitting' itself refuses
+        # film_studio_disabled (BR-0198-01). That refusal reaches this worker as CreativeUnavailable (the claim is left, nothing
+        # sent), and the next claim's take_job ends the take film_studio_off.
         if not self.db.studio_on_for(str(seg["org_id"])):
             raise _TakeFailed("film_studio_off", "Film Studio was switched off before this take was sent")
         if kind == "narration":

@@ -250,8 +250,9 @@ def test_switch_off_after_the_worker_asked_and_before_submitting_sends_nothing_t
     rows = lab.take_rows(seg["id"])
     assert all(not ad.submits for ad in again.values()), rows
     assert (out.result, out.reason) == ("settled", "film_studio_off"), (out, rows)
-    assert ("keyframe", None, 1, "failed") in [r[:4] for r in rows] or any(
-        r[0] == "keyframe" and r[6] == "film_studio_off" for r in rows), rows
+    # The key frame ends with the switch's own word, never as a provider error; its retry and every later take are never begun.
+    assert rows[0][:4] + rows[0][5:7] == ("keyframe", 0, 1, "superseded", "retried_not_charged", "film_studio_off"), rows
+    assert not any(r[3] in ("running", "completed", "planned") for r in rows), rows
     _, captured = settled_money_holds(lab, a, seg["id"], before)
     assert captured == 0
     assert _open_holds(lab, a.org) == []

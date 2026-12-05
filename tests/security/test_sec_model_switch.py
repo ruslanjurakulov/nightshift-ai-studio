@@ -665,6 +665,19 @@ def test_entry_point_the_gate_is_inert_for_an_enabled_model_and_while_dark(db):
     assert job(db, jid)["submit_started_at"] is not None
 
 
+def test_a_studio_job_of_an_org_whose_film_studio_is_off_is_sent_as_before(db):
+    """0287 asks the Film Studio switch at 'submitting' for a film take's job only. A Studio job (no film_take_id) of an organization
+    whose Film Studio is off (every organization here: no org_film_settings row, and the platform switch is off) is sent."""
+    assert db.su("select public.film_studio_on_for(%s)", [ORG_A]) == [(False,)]
+    with psycopg.connect(db.dsn, autocommit=True) as c:
+        assert sec_db.has_0287(c), "0287 is not on this database"
+    jid = queued_job(db, idem="sw-film-off-1")
+    claim_next(db)
+    assert db.su("select film_take_id from public.creative_jobs where id=%s", [jid]) == [(None,)]
+    assert svc(db, "select public.advance_creative_job(%s,'w-sw','submitting')", [jid])[0][0] is True
+    assert job(db, jid)["submit_started_at"] is not None
+
+
 # ═══ THE IN-FLIGHT RULE ══════════════════════════════════════════════════════════════════════════════════════════════════════
 
 def test_inflight_a_queued_job_is_stopped_with_its_credits_returned_after_a_confirmation_that_counts_it(db):
@@ -1031,6 +1044,7 @@ def test_a_replay_changes_nothing_and_never_undoes_what_the_owner_set(db):
     # 0149 sits on 0139's the same way, 0153 on 0149's and 0155 on 0153's: off before it, back after it.
     # 0174 sits on 0124's api_creative_refusal, and 0124's drift guard refuses any other body: off before everything else.
     with psycopg.connect(db.dsn, autocommit=True) as c:
+        sec_db.take_off_0287(c)  # 0287 sits on 0124's advance_creative_job, whose drift guard refuses any other body
         sec_db.take_off_0174(c)
         sec_db.take_off_0188(c)  # 0188 sits on 0125's sellable_models and 0124's api_creative_model_ok
     db.su(sec_db.rollback_0159_body())  # 0159 sits on 0156's creative_price: off first
@@ -1055,6 +1069,7 @@ def test_a_replay_changes_nothing_and_never_undoes_what_the_owner_set(db):
         with psycopg.connect(db.dsn, autocommit=True) as c:
             sec_db.put_back_0188(c)
             sec_db.put_back_0174(c)  # and 0174 last, on 0124's api_creative_refusal again
+            sec_db.put_back_0287(c)  # and 0287 on 0124's advance_creative_job again
     assert db.su("select enforced from public.model_availability_settings") == [(True,)], "the seed row is on conflict do nothing"
     assert db.su("select enabled, reason, note from public.model_availability where target = 'img-z2'") == [(False, "other", "kept")]
 
