@@ -83,8 +83,8 @@ describe("GET /api/brain says the gate's verdict before any press", () => {
     ["age unread", { age: "unknown" }, "age_unavailable", "retry"],
     ["0192 not applied", { age: "absent" }, "age_unavailable", "retry"],
     ["a blocked country", { country: { country: "RU", why: "found" } }, "country_blocked", "not_in_region"],
-    ["an unreadable country", { country: { country: null, why: "no_address" } }, "country_unverified", "contact_support"],
-    ["a country not in the table", { country: { country: null, why: "not_in_table" } }, "country_unverified", "contact_support"],
+    ["an unreadable country", { country: { country: null, why: "no_address" } }, "country_unverified", "check_connection"],
+    ["a country not in the table", { country: { country: null, why: "not_in_table" } }, "country_unverified", "check_connection"],
   ] as const)("%s: the verdict is %s with the remedy %s, and the read spends nothing", async (_n, patch, code, remedy) => {
     Object.assign(state, patch);
     const { status, body } = await read();
