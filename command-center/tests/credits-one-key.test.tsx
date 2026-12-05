@@ -103,3 +103,17 @@ describe("Credits with packs and plans on offer: one filled key", () => {
     expect(renderToStaticMarkup(<PriceButton label="Make" credits={5} tone="quiet" />)).toContain('data-tone="quiet"');
   });
 });
+
+describe("the balance meter", () => {
+  it("is not drawn when the held amount is unknown: a fully lit ladder would claim nothing is held", () => {
+    const html = renderToStaticMarkup(
+      <BalanceHero split={{ ...split, held: null }} rates={null} offers={{ plans: false, packs: false }} />,
+    );
+    expect(html).not.toContain('role="meter"');
+  });
+
+  it("is drawn when every figure is known", () => {
+    const html = renderToStaticMarkup(<BalanceHero split={split} rates={null} offers={{ plans: false, packs: false }} />);
+    expect(html).toContain('role="meter"');
+  });
+});

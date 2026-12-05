@@ -63,6 +63,7 @@
 .g5-form > .g5-field { flex: 1 1 14rem; }
 .g5-form > .g5-field[data-grow="2"] { flex-grow: 2; flex-basis: 18rem; }
 .g5-form > .g5-field[data-fixed] { flex: 0 1 12rem; }
+.g5-form > .btn-primary { min-width: 0; max-width: 100%; overflow-wrap: anywhere; text-align: center; }
 .g5-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 select.ns-field { padding-right: 12px; }
 .g5-link {
@@ -77,7 +78,8 @@ select.ns-field { padding-right: 12px; }
 }
 .g5-link:hover { text-decoration: underline; }
 .g5-check { display: flex; align-items: center; gap: 12px; min-height: 44px; font-size: 0.9375rem; color: var(--color-fg); }
-.g5-check input { width: 20px; height: 20px; accent-color: var(--ns-act); flex: none; }
+/* A ticked box is a person's mark (the selection colour), not the machine's (SYSTEM.md §4). */
+.g5-check input { width: 20px; height: 20px; accent-color: var(--ds-focus); flex: none; }
 
 /* ── Ruled lists: a row has a top rule, the last has a bottom one ─────────── */
 .g5-rows { list-style: none; margin: 0; padding: 0; }
@@ -137,12 +139,26 @@ select.ns-field { padding-right: 12px; }
 .g5-legend dd { margin: 2px 0 0; font-size: 0.9375rem; line-height: 1.5; color: var(--color-muted); }
 
 /* The authenticator: the QR on a white tile (a code reads on white), the secret beside it */
+.g5-security .ns-field {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--ns-rule-strong);
+  border-radius: var(--ns-r-key);
+  background: var(--ns-key);
+  color: var(--color-fg);
+}
+.g5-security .ns-field::placeholder { color: var(--color-muted); }
+.g5-security .ns-field[aria-invalid="true"] { border-color: var(--color-fail); }
+.g5-security .ns-field:focus-visible { outline: 3px solid var(--ns-focus); outline-offset: 2px; }
 .g5-qr { width: 11rem; height: 11rem; padding: 8px; border-radius: var(--ns-r-key); background: #fff; box-shadow: inset 0 0 0 1px var(--ns-rule-strong); flex: none; }
 .g5-secret { display: block; padding: 12px 14px; border-radius: var(--ns-r-key); background: var(--ns-key); box-shadow: inset 0 0 0 1px var(--ns-rule); font-size: 0.9375rem; line-height: 1.5; overflow-wrap: anywhere; color: var(--color-fg); }
 
 /* Providers (billing): a ruled list, not a grid of cards */
+.g5-provider-list { container: provider-list / inline-size; }
 .g5-prov { grid-template-columns: minmax(0, 1fr); align-items: start; gap: 16px 24px; }
 .g5-prov-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 20px; margin: 0; }
+.g5-prov-facts dt { overflow-wrap: anywhere; }
 .g5-prov-facts dd { margin: 4px 0 0; font-size: 1rem; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--color-fg); overflow-wrap: anywhere; }
 .g5-prov-price { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; min-width: 0; }
 .g5-prov-price .g5-field { flex: 1 1 9rem; min-width: 0; }
@@ -157,28 +173,35 @@ select.ns-field { padding-right: 12px; }
 .g5-prov-facts dd[data-source] .g5-k { margin-right: 4px; }
 .g5-prov-act { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; }
 .g5-prov-price { flex: 1 1 14rem; max-width: 26rem; }
-@media (min-width: 720px) {
+@container provider-list (min-width: 42rem) {
   .g5-prov { grid-template-columns: 11rem minmax(0, 1fr); align-items: start; }
   .g5-prov > :first-child { grid-row: span 2; }
 }
 .g5-pay { padding: 16px; margin-top: 4px; border-radius: var(--ns-r-key); background: var(--ns-key); box-shadow: inset 0 0 0 1px var(--ns-rule); display: flex; flex-direction: column; gap: 14px; }
 
 /* The top-up plan: columns of money on a ruled grid; on a phone each provider is a block */
+.g5-plan-container { container: provider-plan / inline-size; overflow-wrap: anywhere; }
 .g5-plan { list-style: none; margin: 0; padding: 0; }
-.g5-plan-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; padding: 14px 0; border-top: 1px solid var(--ns-rule); align-items: baseline; }
-.g5-plan-row[data-off="true"] { opacity: 0.55; }
+.g5-plan-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; padding: 14px 0; border-top: 1px solid var(--ns-rule); align-items: baseline; }
+.g5-plan-row[data-off="true"] { color: var(--color-muted); }
 .g5-plan-row > .g5-plan-name { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; font-weight: 500; font-size: 1rem; }
+.g5-plan-name:has(input:enabled) { cursor: pointer; }
+.g5-plan-name:has(input:focus-visible) { outline: 2px solid var(--color-primary); outline-offset: 2px; border-radius: 4px; }
+.g5-plan-name > span { min-width: 0; overflow-wrap: anywhere; }
+@media (pointer: coarse) {
+  .g5-plan-name { min-height: 44px; }
+}
 .g5-plan-cell { display: flex; flex-direction: column; gap: 2px; font-variant-numeric: tabular-nums; font-size: 1rem; }
 .g5-plan-cell > .g5-k { font-size: 0.875rem; }
 .g5-plan-head { display: none; }
 .g5-plan-total { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px 16px; padding: 16px 0 0; border-top: 2px solid var(--ns-rule-strong); }
-@media (min-width: 720px) {
+@container provider-plan (min-width: 41rem) {
   .g5-plan-head,
   .g5-plan-row { grid-template-columns: 2rem minmax(10rem, 1.4fr) repeat(4, minmax(5.5rem, 1fr)); gap: 8px 16px; }
   .g5-plan-head { display: grid; padding: 0 0 8px; font-size: 0.875rem; font-weight: 500; color: var(--color-muted); }
   .g5-plan-head > span:nth-child(n + 3),
   .g5-plan-cell { text-align: right; }
-  .g5-plan-row > .g5-plan-name { grid-column: auto; display: contents; }
+  .g5-plan-row > .g5-plan-name { grid-column: span 2; display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: 16px; }
   .g5-plan-cell > .g5-k { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 
@@ -203,6 +226,8 @@ select.ns-field { padding-right: 12px; }
 }
 .g5-cc > * { min-width: 0; }
 .g5-cc-main, .g5-cc-side { display: flex; flex-direction: column; gap: 32px; }
+/* The summary can be wider than the status column even on a desktop. */
+.g5-system-status-summary > .ns-lamp-label { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .g5-run-title { margin: 6px 0 0; font-size: clamp(1.5rem, 1.2rem + 1.2vw, 2rem); font-weight: 600; line-height: 1.2; letter-spacing: -0.02em; overflow-wrap: anywhere; text-wrap: balance; }
 .g5-run-lead { margin: 8px 0 0; max-width: 56ch; font-size: 1rem; line-height: 1.55; color: var(--color-muted); }
 .g5-tiles { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
@@ -240,7 +265,7 @@ select.ns-field { padding-right: 12px; }
 .g5-state[data-centered="true"] { align-items: center; text-align: center; }
 .g5-state-head { display: flex; align-items: center; gap: 12px; }
 .g5-state-title { margin: 0; font-size: 1.125rem; font-weight: 600; line-height: 1.3; color: var(--color-fg); }
-.g5-state-body { margin: 0; max-width: 58ch; font-size: 0.9375rem; line-height: 1.55; color: var(--color-muted); }
+.g5-state-body { margin: 0; max-width: 58ch; font-size: 0.9375rem; line-height: 1.55; color: var(--color-muted); overflow-wrap: anywhere; }
 .g5-state-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 4px; }
 .g5-state-code { display: inline-block; padding: 2px 8px; border-radius: 8px; background: var(--ns-key); box-shadow: inset 0 0 0 1px var(--ns-rule); font-size: 0.875rem; overflow-wrap: anywhere; color: var(--color-fg); }
 /* A state that takes over a whole screen (the error boundary, not configured) */
@@ -297,6 +322,24 @@ select.ns-field { padding-right: 12px; }
 .g5-notif-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 16px; }
 .g5-notif-empty p { margin: 0; font-size: 0.9375rem; line-height: 1.5; color: var(--color-muted); }
 
+/* Below a tall sticky toolbar there may only be a few pixels of screen left.
+   On short screens, the tray uses the viewport instead of the space below it. */
+@media (max-width: 1279.98px) and (max-height: 480px) {
+  header:not([data-studio-bar]) .g5-notif {
+    position: fixed;
+    inset: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) auto auto;
+    width: min(440px, calc(100% - max(12px, env(safe-area-inset-left)) - max(12px, env(safe-area-inset-right))));
+    max-height: calc(100dvh - max(8px, env(safe-area-inset-top)) - max(8px, env(safe-area-inset-bottom)));
+    margin: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  header:not([data-studio-bar]) .g5-notif-list {
+    max-height: none;
+    overflow-y: visible;
+  }
+}
+
 /* ── First run: the room, a rail of steps, and the desk ───────────────────── */
 .g5-welcome { position: relative; isolation: isolate; display: flex; min-height: 100dvh; flex-direction: column; background: var(--color-bg); }
 .g5-welcome::before {
@@ -313,11 +356,15 @@ select.ns-field { padding-right: 12px; }
   -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 40%, transparent 100%);
   mask-image: linear-gradient(to bottom, #000 0%, #000 40%, transparent 100%);
 }
+/* Behind the login (mono): no washes and no grid. /welcome itself is public, has no ds-skin and keeps its room. */
+.ds-skin .g5-welcome::before { background: none; }
 .g5-welcome-in { width: 100%; max-width: 64rem; margin: 0 auto; padding: 20px 16px 48px; display: flex; flex-direction: column; gap: 32px; flex: 1; }
 @media (min-width: 768px) { .g5-welcome-in { padding: 28px 32px 64px; gap: 48px; } }
-.g5-welcome-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
-.g5-welcome-grid { display: grid; gap: 28px 64px; align-items: start; }
+.g5-welcome-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+.g5-welcome-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; min-width: 0; margin-inline-start: auto; gap: 8px; }
+.g5-welcome-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px 64px; align-items: start; }
 @media (min-width: 900px) { .g5-welcome-grid { grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); } }
+.g5-welcome-lead, .g5-welcome-desk { overflow-wrap: anywhere; }
 .g5-welcome-lead { display: flex; flex-direction: column; gap: 16px; }
 .g5-welcome-title { margin: 0; font-size: clamp(2rem, 1.55rem + 1.8vw, 2.75rem); font-weight: 600; line-height: 1.1; letter-spacing: -0.025em; text-wrap: balance; }
 .g5-rail { list-style: none; margin: 8px 0 0; padding: 0; display: none; }
@@ -336,6 +383,14 @@ select.ns-field { padding-right: 12px; }
 .g5-state-head[data-bare="true"] { align-items: flex-start; }
 .g5-state-head[data-bare="true"] .ns-lamp { margin-top: 0.5rem; }
 .g5-welcome-desk { padding: 24px 20px; min-width: 0; }
+.g5-welcome-desk :is(.g5-h, button[type="submit"]) { scroll-margin-block: 8px; }
+.g5-welcome-desk :is(.g5-actions > button, .g5-actions > a, .g5-next-step a) {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-align: center;
+}
 @media (min-width: 640px) { .g5-welcome-desk { padding: 32px; } }
 
 /* Page roots wear .g5-page: labels read at 14px here, and a section that holds only ruled rows drops its own rule. */

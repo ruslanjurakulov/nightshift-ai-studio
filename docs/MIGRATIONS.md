@@ -3601,6 +3601,112 @@ Use `set_film_studio_new_orgs_enabled(false)` to pause enrolment for future work
 
 To remove the provisioning code, run the [0258 rollback](sql/rollback_0258_film_new_org_rollout.sql) before 0198 or 0171. Existing workspace decisions and audit events are kept. Reapplying 0258 starts with future-workspace enrolment off.
 
+## A film scene's own sound and its spoken lines (0264)
+
+0264 (`0264_film_scene_dialogue.sql`; filed under the draft number 0241, now 0264, so its Breach ids stay BR-0241-01/02) gives
+in-clip dialogue a saved home. **Order: 0235 -> 0236 -> 0239 -> 0264.** It is
+written on 0239's `film_price` and `film_save_scenes` (PR #981, carrying #970 and #973) and needs 0236's `clip_sound_kept` switch: it
+refuses to apply without them. Main's 0246-0262 and 0265 touch neither body it replaces; 0277 replaces 0235's `film_check_model`,
+which 0264's `film_price` and `film_save_scenes` call and do not replace (0264 applies after it and comes off before it).
+
+- **Columns** on `film_scenes`, both nullable (every existing scene keeps the default role): `sound_role` text, `dialogue` |
+  `ambience` | `muted`; `dialogue` jsonb, 1 to 6 lines `{speaker, line, lang}` with `lang` `uz` | `ru` | `en`, present exactly when
+  `sound_role = 'dialogue'` (`film_scenes_sound_check`). `lang` is explicit per line: the film's language is its narration's, and a
+  character may speak another. No API role reads or writes either column (members read 0166's column list only).
+- **`film_save_scenes`** replaced on 0239's body (`4115ba8800b1b1a702585267d27af17c` -> `420d937da2cb58700bfafb4e76394a12`) with
+  three hunks marked `-- 0264`: the keys are known, `film_dialogue` parses the lines (known keys only, never echoed; speaker ≤ 80
+  and line ≤ 300 characters, S1's caps; no line break, control or invisible character, unusual or repeated space, or ASCII double
+  quote: refused, not cleaned; ≤ 1000 characters as the clip prompt writes them, half of 2000, the smallest prompt limit of an i2v
+  model that makes sound; every check also reads the NFKC form, BR-0241-01; the speaker is a name: letters, marks, digits, spaces,
+  hyphens, periods and ʻ ʼ ’, no colon, not "says in", BR-0241-02), and the merged scene must agree (lines only on a dialogue scene, a dialogue scene has lines and is one
+  shot). `save_film` is inherited.
+- **`film_price`** replaced on 0239's body (`02016cc4a695a54c5693a5066247269b` -> `0a290ff6a655cbd2a930257027926892`) with three
+  hunks (the third is the next item): `film_sound_problem` refuses a dialogue or ambience scene while `clip_sound_kept` is off (`clip_sound_not_kept`), a
+  dialogue scene on a model that makes no sound or that sells its sound apart without the scene's sound option
+  (`dialogue_needs_sound`), ambience whose sound is not bought (`ambience_not_kept`), and a muted scene that buys sound
+  (`sound_option_unused`), and a sound option on a model whose sound is inside its price (`sound_option_not_offered`: "remove the
+  sound option"; a scene with no sound role still gets creative_price's "does not offer a choice of sound"). A dialogue scene on a model that speaks inside one price is priced as today. A dialogue scene's clip
+  line asks `creative_price` about the prompt the worker sends (`film_clip_prompt`), so `prompt_too_long` is said at the quote.
+- **The prompt with its style guide, at the quote (review of live 0239, finding (a), MEDIUM).** *Evidence*:
+  `tests/security/test_sec_film_prompt_limit_0264.py`, run on 0239's `film_price` before this hunk: a style kit described in 119
+  characters on a key-frame model with a 120-character limit was priced (49 credits) while the prompt the worker sends was 62
+  characters over; a described `@character` on a 160-character clip model was priced with the clip 46 over; a spoken clip plus a
+  character 27 over. Each would be held at Start and then refused by `CreativeWorker._style` ("longer than this model takes").
+  *Diagnosis*: the quote asked `creative_price` about the take's own prompt only; the style guide
+  (`creative_style.compose_prompt`: the kit's look and each mentioned character's description) is added by the worker after the
+  hold (named as a residual in 0218 and 0239). *Change*: a third hunk in `film_price`, on any key-frame, clip or extend line
+  `creative_price` priced, asks the new internal `film_prompt_problem`, which composes the prompt exactly as the worker does
+  (whitespace folded as Python's `str.split()`, the undescribed-but-pictured owner's fixed words, the kit only on the key frame,
+  pictures picked in turns in the slots the worker leaves) and counts it in UTF-16 units against `spec.limits.max_prompt_chars`.
+  Over the limit is `prompt_too_long` with the cut in the sentence: "shorten scene 1's prompt or the style kit's description by 62
+  characters" (a spoken clip names "its spoken lines" too). The worker's own check stays as the backstop (a kit edited after Start);
+  nothing is truncated. `film_price` md5 with this hunk: `0a290ff6a655cbd2a930257027926892`.
+  *BR-0264-C1 (Breach, MEDIUM)*: an `@character` with no description none of whose pictures a clip carries (no i2v model in the
+  registry takes reference pictures) was priced, held, its key frame made, and then the clip refused by the worker ("has no
+  description and this model cannot use its pictures"); 0239 refuses that only at the key frame. `film_prompt_problem` now refuses
+  it `style_needs_description` on clip and extend lines ("add a description to the character, or choose a clip model that takes
+  reference pictures"), on every model, with or without a stated prompt limit (`film_price`'s body is unchanged by this: the
+  check lives in the helper). `tests/security/test_sec_breach_0264_style_clip.py`.
+- **The pictures a film is queued with (review of live 0239, finding (b), MEDIUM).** *Evidence*:
+  `tests/security/test_sec_film_ref_snapshot_0264.py`, run on 0198's `film_take_job` and 0239's worker before this change: a
+  reference character priced and started with one picture and given a second after Start had both sent by the key-frame take; a
+  style kit started with three pictures and given a fourth, and a mentioned `@character` started with one and given a second, had
+  the new picture sent by the worker. `save_character` and `save_style_kit` are not locked by a running film. *Diagnosis*:
+  `film_take_job` read `film_refs`' character pictures, and `creative_job_style` the kit's and the characters' pictures, at take
+  time; the quote had counted them at Start (0239 only re-counted the film's references against the model, its B5). *Change*:
+  `films.ref_snapshot` (jsonb, nullable, no API role reads it) is written by a `BEFORE UPDATE OF status` trigger
+  (`films_ref_snapshot`, calling `film_ref_snapshot`) when a film moves to `queued`: `start_film` and `start_film_resume` (0215)
+  both take the hold and then queue the film in the same transaction, right after `film_price` counted the pictures, so neither
+  start body is replaced. `film_take_job` is replaced on 0198's body (`8a28484a7992a4aa2195d78878f3b399` ->
+  `0ed3dd0349a56bb0cd585e53c3e3953a`) with marked hunks: a key frame's references are the snapshot's (still asked to be live
+  and at most 16; recorded on the take as sent), a snapshot without the take's scene refuses `input_missing` ("once the film has
+  stopped, start it again or resume it": nobody can pause a running film; the refused take stops it, back to draft when nothing
+  was made yet, paused otherwise), both answers carry `style_refs`, and a spoken scene's clip records `film_clip_prompt(visual, lines)` as
+  `prompt_final`, the prompt the worker sends (rule 5). `CreativeWorker._style(..., snapshot=)` keeps only those pictures
+  (`creative_style.restrict`); an unreadable snapshot fails the take before the paid call. Each snapshotted character carries
+  its name and description (`{id: {name, description, refs}}`, Lens M1): the worker sends the description that was priced, not
+  one edited after Start, and a take whose `@name` the snapshot gave to a character that no longer answers to it (renamed, or
+  deleted and made again under the same name, a new id) is refused by name ("once the film has stopped, start it again or resume it": either re-prices and
+  re-snapshots), never sent without it. The style kit is kept the same way (`{id, description, refs}`): a key frame sends the
+  kit description that was priced, never one lengthened after Start, and a kit deleted or replaced since is refused by name
+  ("the style kit was deleted or replaced since the film was started", with the same remedy) before the paid call, charged 0;
+  `film_ref_snapshot` is a helper, so no replaced body or md5 changes. An `@name` no character had at Start is left out, as it was then; the snapshot spans
+  every scene, so a snapshotted character a take does not mention is not a problem. A film queued before 0264 has no
+  snapshot and reads the pictures live, as 0198 did: that fallback is about the film's history, not quality. Unit tests:
+  `tests/test_film_ref_snapshot_worker.py`. *Residual (named, not closed)*: a picture or description saved in the instant between
+  `film_price` and the queue `UPDATE` inside one `start_film` (or `start_film_resume`) call is in the snapshot unpriced. It fails
+  closed: the worker's B5 count still refuses more pictures than the model takes, and its prompt-limit check a guide over the
+  limit, before the provider call. Closing it needs row locks on the characters and the kit from `film_price` to the queue update
+  (with `save_character` and `save_style_kit` taking them too).
+  **New live precondition**: `film_take_job` must be 0198's body (md5 above, white space folded); the drift guard refuses anything
+  else. No later file on main replaces it; a pull request that does must be rebased onto this one (or this onto it).
+- **The worker**: `FilmRest.scenes` selects both columns; `film_orchestrator.with_dialogue` puts the lines into the CLIP prompt
+  only (`<speaker> says in <language>: "<line>"`, the same text as `film_dialogue_prompt`), never a key frame's; a single-price
+  model with a sound switch is asked for sound in a dialogue scene and for none elsewhere. `film_timeline` treats a scene as
+  speech only when its saved row says dialogue and carries lines.
+- **Owner step**: none beyond 0236's, but `clip_sound_kept` goes on only once a worker with this pull request's
+  `film_orchestrator.py` is deployed (0236's worker does not read the lines). Deploy the worker (`film_orchestrator.py`,
+  `creative_worker.py`, `creative_style.py`) with the migration: a worker without them ignores `style_refs` and still sends the
+  style pictures live (the key frame's own references come from the snapshot either way).
+- **Overlap**: a later change to 0239's `film_price` or `film_save_scenes` means rebasing these hunks (guard, end state, rollback,
+  lab).
+- **Lab**: `tests/security/test_sec_film_dialogue_0264.py`, `tests/security/test_sec_film_prompt_limit_0264.py`,
+  `tests/security/test_sec_film_ref_snapshot_0264.py`; `sec_db.take_off_0264` / `put_back_0264` ride on `take_off_0239` /
+  `put_back_0239` / `rollback_0239_if_on`, and 0264 follows 0239 in the `ON_*` lists.
+- Rollback: `docs/sql/rollback_0264_film_scene_dialogue.sql` (0239's two bodies and 0198's `film_take_job` back byte for byte,
+  `film_prompt_problem` dropped, so a composed prompt over the limit is again refused only by the worker after the hold;
+  `films.ref_snapshot`, its trigger and `film_ref_snapshot` dropped, so a running film's takes read the pictures live again;
+  refuses while a scene
+  holds a role or lines unless `nightshift.rollback_0264_discard_sound = 'on'`, and while a film under way (queued, running,
+  draining, paused or assembling) holds its `ref_snapshot` unless, separately, `nightshift.rollback_0264_discard_snapshots = 'on'`
+  (each refusal names both flags); check that no film segment is open (queued, running or paused) before using the
+  discard flag).
+- **Database character type**: `film_dialogue`'s speaker class is `[[:alpha:]]`, which reads letters by the database's
+  `LC_CTYPE`. Under `C` no letter outside ASCII is one, so every Cyrillic, Uzbek-apostrophe, accented or Han name would be refused.
+  0264's end-state block refuses the apply on such a database, naming its `datctype`, and the pre-apply check reads it (live is
+  `en_US.UTF-8` and passes). 0117's voice-name check (`0117_voice_profiles.sql`, line 186) and 0202's handle pattern
+  (`0202_channel_research.sql`, line 374) share this class: on a C-ctype database they refuse such names too, which fails closed.
+
 ## 0262 — pg_cron, committed
 
 [0262](../supabase/migrations/0262_enable_pg_cron.sql) is the step that enabled pg_cron on the live project on 27 Nov 2026. That
@@ -3742,7 +3848,8 @@ refuses more requests at the quote, before anything is held, and it picks a Film
       read as "no rule". The worker raises on the same row (`MalformedRegistryRow`).
     Every other refusal answers `invalid_params`. The web route answers `prompt_required` 422, as it already did for minimax-h3;
     the API and MCP answer `invalid_params` with the detail; Film shows it on the scene's line.
-  - `film_price`: two marked hunks on 0239's body.
+  - `film_price`: two marked hunks on 0264's body (0239's plus 0264's three hunks for a scene's sound and lines). They compose:
+    a dialogue scene's clip is priced through the same length choice; only its prompt differs (0264).
     - The clip length is picked from what the clip model makes for an animated picture at the clip's resolution (the clip's, else
       the film's, else the model's default): `limits.durations_s_by_capability.i2v`, else `durations_s`, narrowed by
       `limits.durations_s_by_resolution`. Before, it was picked from the flat list, and a Luma scene's 10 s line was then refused
@@ -3753,7 +3860,7 @@ refuses more requests at the quote, before anything is held, and it picks a Film
   charged 0) after the person pressed Create; two were live failures on minimax-h3. Each was a rule an adapter applied in code that
   the registry did not state. The registry now states each one, and the worker (`ModelEntry.problems`), the quote, Film and the
   Studio form read the same field (the form and the Brain through `lib/creative/clip-lengths.ts` `durationsFor`).
-- **Order (enforced).** Apply after 0228, 0265 and 0239. 0259 and 0260 may be on or off: they patch `creative_params_problem`, which 0272
+- **Order (enforced).** Apply after 0228, 0265 and 0264. 0259 and 0260 may be on or off: they patch `creative_params_problem`, which 0272
   does not read. Then run the registry `--sync` (`python tools/probe_models.py --sync`). The guard reads 0248's fold (comments
   stripped, then white space folded), requires both functions to be owned by `postgres` (BR-0243-02), and accepts only:
 
@@ -3761,11 +3868,11 @@ refuses more requests at the quote, before anything is held, and it picks a Film
   | :-- | :-- | :-- | :-- |
   | `creative_price` | A: 0228 (live on 2026-12-04; raw `aee9d80290ab44eeda846912307c6c0b`) | `1a684c0853ea1851223265336c09cc85` | `14dc7b4af8b57e8f7966c41bab81bcab` |
   | `creative_price` | B: 0228 + 0265 (main's chain) | `41f905d22c0af2b950ad856f8d8d4a7e` | `8ee9d2a9e5bbaf3a38f80a887fbb5a87` |
-  | `film_price` | 0239 (raw `8026e1162dbe2a0715b27333a026bf48`) | `defddb6c87978e7cf6512bf391981401` | `8e803982c393bdbafe98dd953e0770a3` |
+  | `film_price` | 0264, on 0239 (raw `82aa7e3a5b496da35dba661637a5dff3`; white-space fold `0a290ff6a655cbd2a930257027926892`) | `4495ade87717c22ddaa4254dd27947dd` | `e78f4041828ddcd29d835ae59d40aa6a` (raw `466a8bd1c0ec79efe09a578cb943a1b5`; white-space fold `9f3ce11b7701f8ca08b475d3a3716e3f`) |
 
   Its own result on a replay changes nothing. On any other body, or another owner, it refuses and prints the md5 or the owner.
   **Live order: 0265, then 0272** (base B). 0265's own guard reads 0228's exact body, so it never goes on after 0272. 0277 replaces
-  `film_check_model` only; `film_price`'s base is 0239's either way. On base B the white-space fold the lab reads is
+  `film_check_model` only. `film_price`'s only base is 0264's (live since 2026-12-05); 0239's alone is refused. On base B the white-space fold the lab reads is
   `8d0957652bcf8df30fdbb2b7cb81b271` before (raw `f26188fd4071cc9a8991a1160a505706`) and `3557bf00a17b7a52d5bd31da611ef9e9` after
   (raw `2fd93517ff0e9b03cd2f1a7807c912dc`).
 - **Sync and migration, in either order.** Neither order is a silent fallback or a charged failure:
@@ -3779,7 +3886,7 @@ refuses more requests at the quote, before anything is held, and it picks a Film
     refused at once (they need no field). Once the sync runs, the quote refuses each case before the hold.
 - **Rollback.** `docs/sql/rollback_0272_param_parity.sql` (owner-applied, one transaction, backslash-free). Each function is undone
   on its own, only from 0272's body owned by postgres: it removes exactly the text 0272 changed and checks that what remains is the
-  base (A, B, or 0239's `film_price`). A body that is not 0272's is left alone with a notice; another owner is refused. After it,
+  base (A, B, or 0264's `film_price`). A body that is not 0272's is left alone with a notice; another owner is refused. After it,
   the quote is 0228's (or 0265's) again: the cases above are quoted and held, then refused by the worker with nothing charged.
 - **Without the rollback.** The hunks stay. They refuse only what the synced `spec` states, plus white-space words. A sync of a
   registry without these fields makes the field rules inert.
@@ -3789,9 +3896,9 @@ refuses more requests at the quote, before anything is held, and it picks a Film
     count). It also covers apply, replay, drift, owner, a failed end state, base B (main's chain, 0265 in it) and
     base A (0265 taken off with its own rollback), and the rollback on each, byte for byte.
   - `tests/security/test_sec_breach_0272_param_parity.py` (Breach) and `tests/security/test_sec_param_parity_film.py` (Film).
-  - `sec_db.take_off_0272` and `put_back_0272` run inside the 0228 chain and the 0239 chain: `take_off_0228` and `take_off_0239` take
-    0272 off first, `rollback_0228_body` and `rollback_0239_if_on` start with its rollback, and `put_back_0228` and `put_back_0239`
-    put it back once both bases are on. 0272 is last in `ON_0156`, `ON_0139` and `ON_0124`.
-  - Static: `tests/test_param_parity_migration.py` rebuilds 0228's `creative_price` and 0239's `film_price` from their own files,
+  - `sec_db.take_off_0272` and `put_back_0272` run inside the 0228 / 0265 chain and the 0239 / 0264 chain: `take_off_0265` and
+    `take_off_0264` (so `take_off_0228` and `take_off_0239`) take 0272 off first, `rollback_0265_body` and `rollback_0264_if_on`
+    start with its rollback, and `put_back_0265` and `put_back_0264` put it back once both bases are on. 0272 is last in `ON_0156`, `ON_0139` and `ON_0124`.
+  - Static: `tests/test_param_parity_migration.py` rebuilds 0228's `creative_price` and 0264's `film_price` from their own files,
     applies the hunks and checks every md5. `tests/test_param_parity_registry.py` pins the worker's reading.
 - **Verify** (the SQL editor): the query at the end of the file. Every column should read true.

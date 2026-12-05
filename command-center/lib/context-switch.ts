@@ -1,4 +1,5 @@
 import { ALL_CHANNELS_SLUG, CHANNEL_COOKIE, selectionSlug } from "@/lib/channels";
+import { splitPath } from "@/lib/navigation";
 import type { ChannelRow } from "@/lib/types";
 
 /**
@@ -13,13 +14,36 @@ export function rememberChannel(slug: string): void {
 }
 
 /**
- * Choosing a channel navigates: the first URL segment is swapped and the screen stays, so
- * /chronos/analytics becomes /extinct-world/analytics. Returns the address to push.
+ * Carry only options that describe the view on the new channel. A conversation, source
+ * asset or render belongs to the previous view and should not be loaded under the new channel.
  */
-export function channelSwitchHref(next: string, channels: ChannelRow[], pathname: string): string {
+export function channelSwitchHref(next: string, channels: ChannelRow[], pathname: string, search = ""): string {
   const slug = selectionSlug(next, channels);
-  const rest = pathname.split("/").slice(2).join("/");
-  return `/${slug}${rest ? "/" + rest : "/command-center"}`;
+  const { segments } = splitPath(pathname);
+  const section = "/" + (segments.join("/") || "command-center");
+  const source = new URLSearchParams(search);
+  const target = new URLSearchParams();
+  if (section === "/studio") {
+    const shelf = source.get("shelf");
+    const view = source.get("view");
+    if (shelf === "videos" || shelf === "projects") {
+      target.set("shelf", shelf);
+      if (shelf === "projects" && source.get("kind") === "edit") target.set("kind", "edit");
+    } else if (view === "live" || view === "timeline") {
+      target.set("view", view);
+    } else if (source.get("ai") === "new" || source.has("brain")) {
+      target.set("ai", "new");
+    }
+  } else {
+    const keys = section === "/research" ? ["topic"] : section === "/create" ? ["desk", "tool"] : [];
+    for (const key of keys) {
+      const values = source.getAll(key);
+      if (values.length === 1 && values[0]) target.set(key, values[0]);
+    }
+  }
+  if (segments[0] === "videos" && segments.length > 1) return `/${slug}/studio?shelf=videos`;
+  const query = target.toString();
+  return `/${slug}${section}${query ? "?" + query : ""}`;
 }
 
 /**

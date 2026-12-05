@@ -224,11 +224,13 @@ class TheLabAndTheDocs(unittest.TestCase):
         last = 'ON_0124 = (*ON_0124, "0265_preview_price_by_image_size.sql")'
         self.assertIn(last, LAB)
         self.assertLess(LAB.index("ON_0124 = ("), LAB.index(last))
-        # Any later assignment, "=" or "+=", would put something after 0265. The one reviewed exception is 0272 (parameter parity),
-        # which sits on 0265's creative_price and must come after it.
-        later = [m.start() for m in re.finditer(r"^ON_0124 \+?=", LAB, re.M)]
-        self.assertEqual(later[-2], LAB.index(last), "nothing but 0272 is appended to ON_0124 after 0265")
-        self.assertEqual(LAB[later[-1]:].splitlines()[0], "ON_0124 = (*ON_0124, MIGRATION_0272.name)")
+        # Any later assignment, "=" or "+=", would put something after 0265; only 0264 (on 0239's film_price and film_save_scenes,
+        # which names nothing of 0265's) and then 0272 (parameter parity, on 0265's creative_price and 0264's film_price) are appended
+        # after it, so that they apply last and come off first.
+        later = [m.start() for m in re.finditer(r"^ON_0124 \+?=", LAB, re.M) if m.start() > LAB.index(last)]
+        self.assertEqual([LAB[i:LAB.index("\n", i)] for i in later],
+                         ['ON_0124 = (*ON_0124, "0264_film_scene_dialogue.sql")', "ON_0124 = (*ON_0124, MIGRATION_0272.name)"],
+                         "nothing but 0264 and 0272 is appended to ON_0124 after 0265")
         self.assertIn('ON_0139 = (*(f for f in ON_0139 if f != "0265_preview_price_by_image_size.sql"), '
                       '"0265_preview_price_by_image_size.sql")', LAB)
         # Exactly one append per list (ON_0156, ON_0139, ON_0124). Counted on the append form: the bare quoted name also

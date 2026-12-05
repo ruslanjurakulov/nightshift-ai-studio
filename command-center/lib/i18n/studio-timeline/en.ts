@@ -212,7 +212,7 @@ export const studioTimelineEn = {
       style_needs_description: "A scene's style kit or @character has no description, and its key-frame model cannot take their pictures. Add a description to the style kit or character, or choose a key-frame model that takes reference pictures.",
       source_unavailable: "A scene's starting picture is not ready. Make or choose it in the project.",
       scene_too_long_for_model: "A scene is longer than its model can make. Shorten it or choose another model.",
-      prompt_too_long: "A scene's description is longer than its model takes. Shorten it in the project or choose another model.",
+      prompt_too_long: "A scene's description, with its spoken lines and its style kit's and @characters' descriptions, is longer than its model takes. Shorten one of them by the characters the price names, or choose another model.",
       negative_prompt_not_supported: "A scene has an \"avoid\" text that its model cannot take. Remove it or choose another model.",
       prompt_required: "A scene's model needs a description of the motion. Write one in the project or choose another model.",
       seed_not_supported: "A seed cannot be used yet. Remove it from the project.",
@@ -226,6 +226,11 @@ export const studioTimelineEn = {
       voice_language_unknown: "We could not confirm that the voice model speaks this project's language. Choose a voice model whose languages are listed, in the project.",
       // 0236 (BR-SG-01): a scene asks for its clip's own sound, and the server does not yet keep it in the final film.
       clip_sound_not_kept: "Clip sound is not yet kept in the final film. Turn the scene's sound option off in the project, then ask for the price again.",
+      // 0264: a scene's own sound role is sold only where the film can keep it.
+      dialogue_needs_sound: "A scene's lines are heard only from a clip model that makes sound, with the scene's sound option on where the model sells sound apart. Choose such a model, or turn the scene's sound option on, in the project, then ask for the price again.",
+      ambience_not_kept: "A scene's ambience is kept only when its clip's sound was bought. Choose a clip model that sells sound apart and turn the scene's sound option on, or set the scene's sound to muted, in the project, then ask for the price again.",
+      sound_option_unused: "A muted scene would pay for its clip's sound and never play it. Turn the scene's sound option off in the project, then ask for the price again.",
+      sound_option_not_offered: "This clip model's sound is included in its price. Remove the scene's sound option in the project, then ask for the price again.",
       other: "A line of this project could not be priced.",
     },
     // Start-specific words for every refusal the start and quote paths can answer that startFailed does not already say.

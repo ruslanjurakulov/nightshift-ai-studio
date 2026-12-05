@@ -30,10 +30,11 @@ vi.mock("@/lib/i18n/context", async () => {
   const { fmt } = await import("../lib/i18n");
   return { useI18n: () => ({ t: en, locale: "en", fmt, setLocale: () => {} }) };
 });
-vi.mock("@/lib/i18n/public-context", async () => {
+vi.mock(import("@/lib/i18n/public-context"), async (importOriginal) => {
+  const actual = await importOriginal();
   const { en } = await import("../lib/i18n/en");
   const { fmt } = await import("../lib/i18n");
-  return { usePublicI18n: () => ({ t: en, locale: "en", fmt, setLocale: () => {} }) };
+  return { ...actual, usePublicI18n: () => ({ t: en, locale: "en", fmt, setLocale: () => {} }) };
 });
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: () => {} }),
@@ -64,6 +65,7 @@ vi.mock("@/lib/auth/roles", () => ({
   requireRole: async () => s.role,
 }));
 vi.mock("@/lib/server/github-secrets", () => ({ isGithubConfigured: false, listConfiguredSecretNames: async () => [] }));
+vi.mock("@/lib/server/owner-console", () => ({ requireOwnerConsole: async () => {} }));
 vi.mock("@/components/security/SecurityBoard", () => ({ SecurityBoard: () => null }));
 
 const o = en.ownerRpc;
@@ -95,6 +97,7 @@ afterEach(() => {
 
 const billing = async () => renderToStaticMarkup((await (await import("../app/(app)/[channel]/billing/page")).default()) as ReactElement);
 const security = async () => renderToStaticMarkup((await (await import("../app/(app)/[channel]/security/page")).default()) as ReactElement);
+const ownerSettings = async () => renderToStaticMarkup(await (await import("../app/owner/settings/page")).default());
 const members = async () => (await import("../app/(app)/[channel]/members/page")).default();
 
 describe("Billing", () => {
@@ -209,6 +212,33 @@ describe("Security", () => {
     expect(has(html, o.security.eventsFailed)).toBe(true);
     expect(has(html, o.security.gateOff)).toBe(false);
     expect(has(html, o.security.eventsEmpty)).toBe(false);
+  });
+});
+
+describe("Owner Security & Audit charts", () => {
+  it("shows recorded events after the trail and before advanced settings", async () => {
+    vi.stubEnv("NIGHTSHIFT_OWNER_RPC", "on");
+    results.owner_security_get = { data: SECURITY, error: null };
+    results.owner_security_events = { data: [{ id: 1, at: new Date().toISOString(), kind: "credits.grant", severity: "notice" }], error: null };
+    s.client = stub().client;
+
+    const html = await ownerSettings();
+    const charts = html.indexOf('class="oc-dashboard-grid oc-security-charts"');
+    expect(charts).toBeGreaterThan(html.indexOf('class="oc-card oc-audit-card oc-security-trail"'));
+    expect(charts).toBeLessThan(html.indexOf("<details"));
+    expect(has(html, en.ownerConsole.securityDashboard.trend)).toBe(true);
+    expect(has(html, en.ownerConsole.securityDashboard.severityMix)).toBe(true);
+  });
+
+  it.each(["off", "empty", "failed"])("keeps charts out when the feed is %s", async (state) => {
+    vi.stubEnv("NIGHTSHIFT_OWNER_RPC", state === "off" ? "off" : "on");
+    results.owner_security_get = { data: SECURITY, error: null };
+    if (state === "failed") results.owner_security_events = { data: null, error: { code: "XX000", message: "x" } };
+    s.client = stub().client;
+
+    const html = await ownerSettings();
+    expect(html).not.toContain("oc-security-charts");
+    expect(has(html, state === "off" ? en.ownerConsole.securityDashboard.off : state === "empty" ? o.security.eventsEmpty : o.security.eventsFailed)).toBe(true);
   });
 });
 

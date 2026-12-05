@@ -77,9 +77,9 @@ export function AgentNode({ data, selected }: NodeProps<AgentFlowNode>) {
           {ports.input.length === 0 && <span className={styles.portNone}>{copy.noPorts}</span>}
           {ports.input.map(port => (
             <div className={`${styles.portRow} ${styles.portIn}`} key={port}>
-              {/* The id is for drawing a wire on the right port only; whether it may exist is decided by type (lib/agent-flow). */}
-              <Handle type="target" position={Position.Left} id={port} className={styles.handle} aria-label={fmt(copy.inputPort, { port: copy.ports[port] })} />
-              <span>{copy.ports[port]}</span>
+              {/* The graphical port has a name. The connection form covers keyboard input. */}
+              <Handle type="target" position={Position.Left} id={port} className={styles.handle} role="img" aria-label={fmt(copy.inputPort, { port: copy.ports[port] })} />
+              <span aria-hidden="true">{copy.ports[port]}</span>
             </div>
           ))}
         </div>
@@ -88,8 +88,8 @@ export function AgentNode({ data, selected }: NodeProps<AgentFlowNode>) {
           {ports.output.length === 0 && <span className={styles.portNone}>{copy.noPorts}</span>}
           {ports.output.map(port => (
             <div className={`${styles.portRow} ${styles.portOut}`} key={port}>
-              <span>{copy.ports[port]}</span>
-              <Handle type="source" position={Position.Right} id={port} className={styles.handle} aria-label={fmt(copy.outputPort, { port: copy.ports[port] })} />
+              <span aria-hidden="true">{copy.ports[port]}</span>
+              <Handle type="source" position={Position.Right} id={port} className={styles.handle} role="img" aria-label={fmt(copy.outputPort, { port: copy.ports[port] })} />
             </div>
           ))}
         </div>

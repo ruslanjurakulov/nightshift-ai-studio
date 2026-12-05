@@ -6,6 +6,11 @@ import { useI18n } from "@/lib/i18n/context";
 import { isLocale, LOCALES } from "@/lib/i18n/core";
 import { parseEmailPrefs, weeklyFromValue, weeklyValue, type EmailPrefs } from "@/lib/email-prefs";
 
+// The active field stays focusable while save() ignores further changes.
+const preferenceSelect =
+  "ns-field w-full max-w-xs aria-disabled:focus-visible:opacity-100 " +
+  "aria-disabled:focus-visible:[outline:3px_solid_var(--ns-focus)] aria-disabled:focus-visible:outline-offset-2";
+
 /**
  * Settings → E-mail: whether "your video is ready" e-mails come (on until the
  * person turns them off) and how often the weekly summary does (never, until the
@@ -97,12 +102,12 @@ export function EmailNotifications({ initial }: { initial: EmailPrefs }) {
           id={weeklyId}
           aria-describedby={weeklyHintId}
           value={weeklyValue(prefs)}
-          disabled={busy}
+          aria-disabled={busy || undefined}
           onChange={(ev) => {
             const n = weeklyFromValue(ev.target.value);
             if (n !== null) void save({ weekly: n });
           }}
-          className="ns-field w-full max-w-xs"
+          className={preferenceSelect}
         >
           <option value="0">{e.weeklyOff}</option>
           <option value="7">{e.weeklyEvery7}</option>
@@ -121,11 +126,11 @@ export function EmailNotifications({ initial }: { initial: EmailPrefs }) {
           id={languageId}
           aria-describedby={languageHintId}
           value={isLocale(prefs.locale) ? prefs.locale : "en"}
-          disabled={busy}
+          aria-disabled={busy || undefined}
           onChange={(ev) => {
             if (isLocale(ev.target.value)) void save({ language: ev.target.value });
           }}
-          className="ns-field w-full max-w-xs"
+          className={preferenceSelect}
         >
           {LOCALES.map((l) => (
             <option key={l.code} value={l.code}>
@@ -138,8 +143,8 @@ export function EmailNotifications({ initial }: { initial: EmailPrefs }) {
         </p>
       </div>
 
-      <p role="status" className="text-sm text-[var(--color-ok)]" hidden={state !== "saved"}>
-        {state === "saved" ? e.saved : null}
+      <p role="status" className={busy ? "text-sm text-[var(--color-muted)]" : "text-sm text-[var(--color-ok)]"} hidden={!busy && state !== "saved"}>
+        {busy ? e.saving : state === "saved" ? e.saved : null}
       </p>
       <p role="alert" className="text-sm text-[var(--color-fail)]" hidden={state !== "failed"}>
         {state === "failed" ? e.saveFailed : null}

@@ -10,7 +10,7 @@ export type Locale = "en" | "ru" | "uz";
 export const LOCALES: { code: Locale; label: string; short: string }[] = [
   { code: "en", label: "English", short: "EN" },
   { code: "ru", label: "Русский", short: "RU" },
-  { code: "uz", label: "O'zbek", short: "UZ" },
+  { code: "uz", label: "Oʻzbek", short: "UZ" },
 ];
 
 export const DEFAULT_LOCALE: Locale = "en";

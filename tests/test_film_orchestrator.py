@@ -112,6 +112,8 @@ class FakeDb:
             return {"began": True}
         if self.seg["status"] != "running":
             raise fo.FilmRefused("not_running")
+        if not self.on:  # 0198: a planned take never begins while off (a running one is answered above)
+            raise fo.FilmRefused("film_studio_disabled")
         t["status"] = "running"
         return {"began": True}
 
@@ -121,11 +123,15 @@ class FakeDb:
         cap = {"keyframe": "t2i", "clip": "i2v", "extend": "i2v", "narration": "tts"}[t["kind"]]
         if t["job"]:
             j = self.jobs[t["job"]]
+            if not self.on and not (j["submitting"] or j["task"]):
+                raise fo.FilmRefused("film_studio_disabled")
             if j["status"] not in ("completed", "failed", "cancelled", "expired"):
                 j["worker"] = worker  # 0198: a live job follows the segment's lease to the worker that holds it now
             return {"ok": True, "replayed": True, "job_id": j["id"], "job_status": j["status"], "capability": cap,
                     "params": j["params"], "provider_task_id": j["task"], "submit_started": j["submitting"], "job_worker": j["worker"],
                     "inputs": j["inputs"], "narration": j["narration"]}
+        if not self.on:
+            raise fo.FilmRefused("film_studio_disabled")
         params = dict(t["params"])
         inputs = []
         if cap == "i2v":
@@ -564,6 +570,59 @@ class Crash(unittest.TestCase):
 
 
 class Resume(unittest.TestCase):
+    def test_switch_off_still_reconciles_a_paid_task_after_an_unsent_take_is_refused(self):
+        db = FakeDb()
+        db.seg["worker"] = "w-0"
+        unsent, sent = db.takes_[:2]
+        unsent["status"] = sent["status"] = "running"
+        job = db.take_job(sent["id"], "w-0")
+        db.jobs[job["job_id"]].update(submitting=True, task="task-vid-clip-9", status="provider_pending")
+        db.on = False
+
+        h = Harness(db)
+        out = h.run()
+        self.assertEqual((out.result, out.reason), ("settled", "film_studio_off"))
+        self.assertEqual(unsent["status"], "superseded")
+        self.assertEqual(sent["status"], "completed")
+        self.assertEqual(h.adapters["vid-clip"].polls, 1)
+        self.assertTrue(all(adapter.submits == 0 for adapter in h.adapters.values()))
+        self.assertEqual(db.count("begin_assembly"), 0)
+
+    def test_switch_off_never_resubmits_a_take_whose_paid_call_may_have_reached_the_vendor(self):
+        # submit began but no task id was stored: 0198 hands the job back while off, and the worker must not send it again.
+        db = FakeDb()
+        db.seg["worker"] = "w-0"
+        take = db.takes_[0]
+        take["status"] = "running"
+        job = db.take_job(take["id"], "w-0")
+        db.jobs[job["job_id"]].update(submitting=True, status="running")
+        db.on = False
+
+        h = Harness(db)
+        out = h.run()
+        self.assertEqual((out.result, out.reason), ("settled", "film_studio_off"))
+        self.assertTrue(all(adapter.submits == 0 for adapter in h.adapters.values()))
+        self.assertEqual([f[2] for f in db.failed], ["worker_lost"])
+        self.assertEqual(db.count("begin_assembly"), 0)
+
+    def test_switch_off_at_reclaim_begins_no_planned_take(self):
+        db = FakeDb()
+        db.on = False
+        out = Harness(db).run()
+        self.assertEqual((out.result, out.reason), ("settled", "film_studio_off"))
+        self.assertEqual(db.count("begin"), 0)
+        self.assertEqual(db.jobs, {})
+
+    def test_switch_off_after_all_takes_finished_releases_the_unstarted_assembly(self):
+        db = FakeDb()
+        db.on = False
+        for take in db.takes_:
+            take["status"] = "completed"
+
+        out = Harness(db).run()
+        self.assertEqual((out.result, out.reason), ("settled", "film_studio_off"))
+        self.assertEqual(db.count("begin_assembly"), 0)
+
     def test_a_job_left_while_storing_is_stored_again_under_the_same_ids_not_stopped(self):
         db = FakeDb()
         h = Harness(db)
@@ -913,6 +972,24 @@ class SentinelPins(unittest.TestCase):
         self.assertEqual([f[2] for f in clip_fails], ["film_studio_off"])
         self.assertNotIn("provider_error", [f[2] for f in h.db.failed])
         self.assertEqual(h.db.settles, ["film_studio_off"])
+
+    def test_d_takes_left_unbegun_while_switched_off_settle_as_off_not_as_failed(self):
+        # Lens on #1013: a running take reconciled while off can fail for good and end the loop without `stopped` set; the
+        # takes still planned were never tried, so "takes_failed" would tell the person something untrue (rule 5).
+        h = Harness()
+        h.db.on = False
+        h.db.takes_[0]["status"] = "failed"
+        self.assertTrue(any(t["status"] == "planned" for t in h.db.takes_))
+        h.orch._finish(h.db.seg["id"], "org-1", None)
+        self.assertEqual(h.db.settles, ["film_studio_off"])
+
+    def test_d_a_failed_take_with_nothing_left_planned_still_reads_takes_failed_while_off(self):
+        h = Harness()
+        h.db.on = False
+        for t in h.db.takes_:
+            t["status"] = "failed"
+        h.orch._finish(h.db.seg["id"], "org-1", None)
+        self.assertEqual(h.db.settles, ["takes_failed"])
 
 
 class Secrets(unittest.TestCase):

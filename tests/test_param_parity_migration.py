@@ -32,9 +32,9 @@ MARKER = "-- 0272 (parameter parity"
 #: (base, folded md5 before, folded md5 after). Base B is 0228 + 0265 (main's chain), measured in the security lab on 2026-12-04.
 BASES = (("0228", "1a684c0853ea1851223265336c09cc85", "14dc7b4af8b57e8f7966c41bab81bcab"),
          ("0228+0265", "41f905d22c0af2b950ad856f8d8d4a7e", "8ee9d2a9e5bbaf3a38f80a887fbb5a87"))
-#: film_price: 0239's body before, 0272's after (folded).
-FILM = ("defddb6c87978e7cf6512bf391981401", "8e803982c393bdbafe98dd953e0770a3")
-FILM_RAW_0239 = "8026e1162dbe2a0715b27333a026bf48"
+#: film_price: 0264's body before (0239's plus 0264's three hunks, live since 2026-12-05), 0272's after (folded).
+FILM = ("4495ade87717c22ddaa4254dd27947dd", "e78f4041828ddcd29d835ae59d40aa6a")
+FILM_RAW_0264 = "82aa7e3a5b496da35dba661637a5dff3"
 #: Atlas's live reading of main's creative_price, 2026-12-04: folded and raw md5(prosrc).
 LIVE = ("1a684c0853ea1851223265336c09cc85", "aee9d80290ab44eeda846912307c6c0b")
 
@@ -61,11 +61,11 @@ def hunk(text: str) -> str:
     return tagged(text, "hunk")
 
 
-def body_0239() -> str:
-    """film_price's prosrc as 0239 writes it (its one backslash put back, as its chr(92) does)."""
-    t = (MIG / "0239_film_keyframe_refs_quote.sql").read_text(encoding="utf-8")
-    inner = t[t.index("execute replace($fp0239$") + len("execute replace($fp0239$"):t.index("$fp0239$, '@@0239_BACKSLASH@@'")]
-    return inner[inner.index("as $$") + 5:inner.rindex("$$")].replace("@@0239_BACKSLASH@@", chr(92))
+def body_0264() -> str:
+    """film_price's prosrc as 0264 writes it (its one backslash put back, as its chr(92) does)."""
+    t = (MIG / "0264_film_scene_dialogue.sql").read_text(encoding="utf-8")
+    inner = t[t.index("execute replace($fp0264$") + len("execute replace($fp0264$"):t.index("$fp0264$, '@@0264_BACKSLASH@@'")]
+    return inner[inner.index("as $$") + 5:inner.rindex("$$")].replace("@@0264_BACKSLASH@@", chr(92))
 
 
 def code(text: str) -> str:
@@ -82,9 +82,9 @@ class ParamParityMigration(unittest.TestCase):
         self.assertEqual(body.count(ANCHOR), 1, "the anchor is one line of 0155's, kept by 0228 (and by 0265)")
         self.assertEqual(fold(body.replace(ANCHOR, hunk(TEXT) + ANCHOR)), BASES[0][2])
 
-    def test_the_film_hunks_give_exactly_the_end_state_md5_on_0239s_body(self):
-        body = body_0239()
-        self.assertEqual((fold(body), hashlib.md5(body.encode()).hexdigest()), (FILM[0], FILM_RAW_0239))
+    def test_the_film_hunks_give_exactly_the_end_state_md5_on_0264s_body(self):
+        body = body_0264()
+        self.assertEqual((fold(body), hashlib.md5(body.encode()).hexdigest()), (FILM[0], FILM_RAW_0264))
         for tag in ("old1", "anchor2"):
             self.assertEqual(body.count(tagged(TEXT, tag)), 1, tag)
         patched = body.replace(tagged(TEXT, "old1"), tagged(TEXT, "new1")).replace(

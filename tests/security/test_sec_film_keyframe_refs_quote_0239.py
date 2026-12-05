@@ -35,8 +35,6 @@ REPLACED = ("public.film_price(public.films)", "public.film_apply_settings(publi
 AFTER = {"public.film_price(public.films)": sec_db.FILM_PRICE_0239,
          "public.film_apply_settings(public.films, jsonb, text[])": sec_db.FILM_APPLY_SETTINGS_0239,
          "public.film_save_scenes(public.films, jsonb)": sec_db.FILM_SAVE_SCENES_0239}
-#: The lab's chain ends at 0272's hunks on 0239's film_price (0272, parameter parity); 0239's other two bodies are its own.
-AFTER_0272 = {**AFTER, "public.film_price(public.films)": sec_db.FILM_PRICE_0272}
 REMEDY_T2I = "a key frame is made from words; choose a key-frame model that makes a picture from words"
 REMEDY_STYLE = "add a description to the style kit or character, or choose a key-frame model that takes reference pictures"
 
@@ -157,14 +155,17 @@ def _md5s(c):
 
 
 def test_the_bodies_are_0239s_internal_and_carry_their_marks(db):
-    with psycopg.connect(db.dsn, autocommit=True) as c:
-        assert _md5s(c) == AFTER_0272
+    # 0264 sits on this file's film_price and film_save_scenes (its own lab is test_sec_film_dialogue_0264.py), and 0272 on it: off for the look.
+    with psycopg.connect(db.dsn, autocommit=False) as c:
+        sec_db.take_off_0264(c)
+        assert _md5s(c) == AFTER
         for sig in REPLACED:
             for role in ("anon", "authenticated", "service_role"):
                 assert c.execute("select has_function_privilege(%s, %s, 'execute')", [role, sig]).fetchone()[0] is False, (role, sig)
             assert "-- 0239" in c.execute("select prosrc from pg_proc where oid = to_regprocedure(%s)", [sig]).fetchone()[0], sig
         # 0239 replaces neither start_film nor film_take_job (a later file does): 0198's / 0215's bodies stay.
         assert "0239" not in c.execute("select prosrc from pg_proc where oid = 'public.film_take_job(uuid, text)'::regprocedure").fetchone()[0]
+        c.rollback()
     for path in (MIGRATION, ROLLBACK):
         assert "\\" not in path.read_text(encoding="utf-8"), path.name
 
@@ -174,9 +175,9 @@ def scratch():
     admin = sec_db.admin_dsn()
     name = f"ns_m0239_{uuid.uuid4().hex[:8]}"
     dsn = sec_db.build(admin, name)
-    # 0272 sits on 0239's film_price, and 0239's replay and rollback refuse its body: this lab attacks 0239 itself.
+    # 0264 sits on this file's film_price and film_save_scenes (its own lab is test_sec_film_dialogue_0264.py), and 0272 on it: off, so 0239 is the top.
     with psycopg.connect(dsn, autocommit=True) as c:
-        sec_db.take_off_0272(c)
+        sec_db.take_off_0264(c)
     try:
         yield dsn
     finally:
@@ -219,8 +220,10 @@ def test_the_lab_chain_takes_0239_off_before_0235_0218_and_0215_and_puts_it_back
             off(c)
             assert not sec_db.has_0239(c) and not gone(c), off.__name__
             on(c)
-            # Putting the chain back puts 0272 back too, once both of its bases are on.
-            assert gone(c) and sec_db.has_0239(c) and _md5s(c) == AFTER_0272, on.__name__
+            # The put-back chain ends on 0264 (on 0239's bodies): it comes back too, and off again here so 0239 is the top.
+            assert sec_db.has_0264(c), on.__name__
+            sec_db.take_off_0264(c)
+            assert gone(c) and sec_db.has_0239(c) and _md5s(c) == AFTER, on.__name__
         # The text form the money lab runs (rollback_0218_if_on starts with 0235's, which starts with 0239's).
         c.execute(sec_db.rollback_0235_if_on())
         assert not sec_db.has_0239(c) and not sec_db.has_0235(c)

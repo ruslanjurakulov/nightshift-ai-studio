@@ -1,8 +1,8 @@
-import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
-import Link from "next/link";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { fill } from "@/lib/owner-analytics/format";
 import type { PlanLine } from "@/lib/owner-analytics/payment-plan";
 import type { OwnerConsoleDictionary } from "@/lib/i18n/owner-console/en";
+import { OwnerProviderDisclosure } from "./OwnerProviderDisclosure";
 
 export function OwnerProviderPicker({ lines, selectedIndex, href, m }: {
   lines: PlanLine[];
@@ -14,27 +14,25 @@ export function OwnerProviderPicker({ lines, selectedIndex, href, m }: {
   const previous = lines.at(selectedIndex - 1);
   const next = lines[selectedIndex + 1] ?? lines[0];
   if (lines.length < 2 || !selected || !previous || !next) return null;
+  const providerLink = (line: PlanLine) => `${href(line)}#provider-monitor`;
 
   return (
     <div className="oc-provider-controls">
-      <Link href={href(previous)} className="oc-tool" scroll={false} aria-label={fill(m.previousProvider, { name: previous.name })}>
+      <OwnerProviderDisclosure key={selected.provider} label={m.chooseProvider}>
+        {lines.map((line) => (
+          <li key={line.provider}>
+            <a href={providerLink(line)} className="oc-tool" aria-current={line === selected ? "true" : undefined}>
+              <bdi>{line.name}</bdi>
+            </a>
+          </li>
+        ))}
+      </OwnerProviderDisclosure>
+      <a href={providerLink(previous)} className="oc-tool" aria-label={fill(m.previousProvider, { name: previous.name })}>
         <ChevronLeft size={15} aria-hidden />
-      </Link>
-      <details key={selected.provider} className="oc-provider-picker">
-        <summary className="oc-tool">{m.chooseProvider}<ChevronDown size={14} aria-hidden /></summary>
-        <ul>
-          {lines.map((line) => (
-            <li key={line.provider}>
-              <Link href={href(line)} className="oc-tool" scroll={false} aria-current={line === selected ? "true" : undefined}>
-                <bdi>{line.name}</bdi>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </details>
-      <Link href={href(next)} className="oc-tool" scroll={false} aria-label={fill(m.nextProvider, { name: next.name })}>
+      </a>
+      <a href={providerLink(next)} className="oc-tool" aria-label={fill(m.nextProvider, { name: next.name })}>
         <ChevronRight size={15} aria-hidden />
-      </Link>
+      </a>
     </div>
   );
 }

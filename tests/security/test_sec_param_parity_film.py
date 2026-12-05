@@ -81,3 +81,52 @@ def test_film_narration_without_an_account_voice_is_voice_not_set(db, a):
         fid = db.film(a, settings={**fm.SETTINGS, "voice": {**fm.VOICE, "voice_id": "A" * 20}})
         q = db.quote(a.editor, fid)
         assert [ln.get("priced") for ln in q["lines"] if ln["line"] == "narration"] == [True], q["refusals"]
+
+
+# ── 0264's dialogue path: a spoken scene's clip is priced through the same length choice ───────────────────────────────────────
+
+LINE = {"speaker": "Aziz", "line": "Dada, qachon kelasiz?", "lang": "uz"}
+
+
+@contextmanager
+def clip_sound_kept(d):
+    """A spoken scene is sold only while the cut keeps clip sound (0236 / 0264): on for the test, off again after."""
+    d.su("update public.film_studio_settings set clip_sound_kept = true, updated_at = now() where id")
+    try:
+        yield
+    finally:
+        d.su("update public.film_studio_settings set clip_sound_kept = false, updated_at = now() where id")
+
+
+def _spoken(seconds, **more):
+    return {**fm.SCENES[0], "planned_seconds": seconds, "sound_role": "dialogue", "dialogue": [LINE], **more}
+
+
+def test_a_dialogue_scene_on_luma_i2v_gets_5_s_shots_or_is_too_long(db, a):
+    """0264 builds a spoken scene's clip prompt from its lines (film_clip_prompt); the shot length is still the one the clip model
+    makes for an animated picture (Luma: 5 s), never the flat list's 10 s. A spoken scene is one shot (0264), so a 10 s one is
+    scene_too_long_for_model."""
+    with clip_sound_kept(db), spec_of(db, "vid-clip", {"audio_out": True, "limits": {
+            "max_prompt_chars": 2000, "max_concurrent_per_org": 1, "durations_s_by_capability": {"i2v": [5]}}}):
+        fid = db.film(a, scenes=[_spoken(10)])
+        q = db.quote(a.editor, fid)
+        assert fm.reasons(q) == {"scene_too_long_for_model"} and "at most 5 s" in q["refusals"][0]["detail"], q["refusals"]
+        # A spoken scene is one shot (0264: its lines go into that shot's prompt), so the fix here is a scene of 5 s.
+        db.save(a.editor, fid, db.version(fid), {"scenes": [_spoken(5)]})
+        q = db.quote(a.editor, fid)
+        assert [(l, i, d) for l, i, d, _r in _clip_lines(q)] == [("clip", 1, 5)], q["refusals"]
+        assert all(r is None for *_x, r in _clip_lines(q)), _clip_lines(q)
+
+
+def test_a_dialogue_scene_on_ltx_fast_at_4k_gets_no_long_shot(db, a):
+    """LTX Fast makes 12-20 s only at 720p and 1080p: a spoken 12 s scene at 4k is too long for one shot (scene_too_long_for_model,
+    "more shots"), and at 720p it is one 12 s shot."""
+    with clip_sound_kept(db), spec_of(db, "vid-clip", {
+            "audio_out": True, "durations_s": [6, 8, 10, 12], "resolutions": ["720p", "1080p", "4k"], "default_resolution": "720p",
+            "limits": {"max_prompt_chars": 2000, "max_concurrent_per_org": 1, "durations_s_by_resolution": {"4k": [6, 8, 10]}}}):
+        fid = db.film(a, scenes=[_spoken(12, clip_params={"resolution": "4k"})])
+        q = db.quote(a.editor, fid)
+        assert fm.reasons(q) == {"scene_too_long_for_model"} and "at most 10 s" in q["refusals"][0]["detail"], q["refusals"]
+        db.save(a.editor, fid, db.version(fid), {"scenes": [_spoken(12, clip_params={"resolution": "720p"})]})
+        q = db.quote(a.editor, fid)
+        assert [(l, i, d) for l, i, d, _r in _clip_lines(q)] == [("clip", 1, 12)], q["refusals"]

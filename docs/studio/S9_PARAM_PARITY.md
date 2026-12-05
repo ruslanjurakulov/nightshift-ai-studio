@@ -144,6 +144,10 @@ registry data, and every reader uses the same field: the worker's `ModelEntry.pr
 
 Where the refusal word lands: the web route answers `prompt_required` (422). `/v1/creative` and MCP answer 400 `invalid_params` with the database's sentence in `detail` (`api_creative_refusal` maps every NS400 word it does not name to `invalid_params`), the same as 0218's words. The remedy reaches the caller either way.
 
+- **Film, on 0264's `film_price`** (a scene's own sound and its spoken lines, live since 2026-12-05). 0272's two `film_price` hunks
+  sit on 0264's body. A dialogue scene's clip goes through the same length choice (per tool, per resolution), and only its prompt
+  differs (0264's `film_clip_prompt`). So Luma's 5 s and LTX Fast's 4k lengths hold there too, and a narration without a voice of
+  the account is `voice_not_set`. `tests/security/test_sec_param_parity_film.py` pins both, on a dialogue scene too.
 - **A wrongly typed rule field** (present, wrong JSON type) refuses as `model_not_sellable` ("registry row is malformed") and raises
   in the worker. It is never read as "no rule".
 - **G7, data rather than narrowing.** Narrowing LTX Fast to 6, 8 and 10 s would have dropped 12 to 20 s at 720p and 1080p, which
