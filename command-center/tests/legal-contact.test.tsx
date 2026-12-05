@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { localeHref } from "@/lib/i18n/locale-path";
 import { cleanup, render, screen, within } from "@testing-library/react";
 
 /**
@@ -161,7 +162,7 @@ describe("the public footer's Contact link", () => {
       render(<PublicFooter t={t} />);
       const links = screen.getAllByRole("link", { name: t.site.footer.contact });
       expect(links, String(contact)).toHaveLength(1);
-      expect(links[0].getAttribute("href")).toBe(CONTACT_HREF);
+      expect(links[0].getAttribute("href")).toBe(localeHref(locale, CONTACT_HREF));
       expect(links[0].getAttribute("target")).toBeNull();
       cleanup();
     }

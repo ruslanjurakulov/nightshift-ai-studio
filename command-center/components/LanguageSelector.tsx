@@ -11,6 +11,7 @@ export function LanguageSelector() {
   const { locale, setLocale, t } = usePublicI18n();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -18,7 +19,11 @@ export function LanguageSelector() {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     }
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setOpen(false);
+      // Escape hands focus back to the button that opened the list; left on <body>, a keyboard user starts over.
+      if (e.key === "Escape") {
+        setOpen(false);
+        trigger.current?.focus();
+      }
     }
     document.addEventListener("mousedown", onDoc);
     document.addEventListener("keydown", onKey);
@@ -38,6 +43,7 @@ export function LanguageSelector() {
   return (
     <div ref={ref} className="relative">
       <button
+        ref={trigger}
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="listbox"
