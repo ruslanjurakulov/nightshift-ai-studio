@@ -77,6 +77,11 @@ do $$
 declare
   h text;
 begin
+  -- Outside a transaction block the SET LOCAL above is dropped with only a WARNING, and the lock waits below would then have no
+  -- limit: every read of public.channels would queue behind them. So a statement-by-statement apply is refused here.
+  if current_setting('lock_timeout') <> '5s' then
+    raise exception '0279 must run as one transaction (its lock_timeout is not in force): use the SQL editor, apply_migration, or psql -1 -v ON_ERROR_STOP=1 (-1 is single-transaction)';
+  end if;
   if to_regclass('public.channels') is null or to_regprocedure('public.is_org_member(uuid, text)') is null then
     raise exception '0279 needs the organization helpers: apply 0018_organizations.sql first';
   end if;

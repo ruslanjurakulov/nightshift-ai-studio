@@ -25,6 +25,11 @@ do $$
 declare
   h text;
 begin
+  -- Outside a transaction block the SET LOCAL above is dropped with only a WARNING, and the lock waits below would then have no
+  -- limit: every read of public.channels would queue behind them. So a statement-by-statement apply is refused here.
+  if current_setting('lock_timeout') <> '5s' then
+    raise exception 'rollback 0279 must run as one transaction (its lock_timeout is not in force): use the SQL editor, apply_migration, or psql -1 -v ON_ERROR_STOP=1 (-1 is single-transaction)';
+  end if;
   select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) into h from pg_proc p
    where p.oid = to_regprocedure('public.create_channel(text, uuid, text, text, jsonb, jsonb, jsonb, boolean)');
   if h is null or h <> all (array['76242be426c0ffadad2710fda9709e46', 'e40317157a054c8ae467a33772d6add6']) then

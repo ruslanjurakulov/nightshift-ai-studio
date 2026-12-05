@@ -199,5 +199,17 @@ class ReplacesOnlyTheExpectedBody(unittest.TestCase):
                 self.assertIsNone(defines.search(code(f.read_text(encoding="utf-8"))), f.name)
 
 
+class RefusedOutsideOneTransaction(unittest.TestCase):
+    def test_both_files_refuse_when_their_lock_timeout_is_not_in_force_before_any_lock(self):
+        for text, name in ((CODE, "0279"), (code(ROLLBACK), "rollback 0279")):
+            guard = "if current_setting('lock_timeout') <> '5s' then"
+            self.assertIn(guard, text)
+            self.assertIn(f"raise exception '{name} must run as one transaction", text)
+            # "--" would read as a comment to every comment stripper here, so the remedy names psql -1 (its short form).
+            self.assertIn("psql -1 -v ON_ERROR_STOP=1 (-1 is single-transaction)", text)
+            self.assertLess(text.index("set local lock_timeout = '5s';"), text.index(guard))
+            self.assertLess(text.index(guard), text.index("create or replace function"))
+
+
 if __name__ == "__main__":
     unittest.main()
