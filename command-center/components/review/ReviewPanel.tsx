@@ -248,12 +248,12 @@ export function ReviewPanel({
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="stack min-w-0">
           <div className="t-label">{t.review.title}</div>
-          <h2 className="mt-3 max-w-[26ch] text-[22px] font-semibold leading-tight">
+          <h1 className="mt-3 max-w-[26ch] break-words text-[22px] font-semibold leading-tight">
             {video.title ?? video.video_id}
-          </h2>
+          </h1>
         </div>
         <span
-          className="pill shrink-0 border px-4 py-2 text-xs"
+          className="pill max-w-full border px-4 py-2 text-xs [overflow-wrap:anywhere]"
           style={{
             borderColor: autoPublish ? "var(--color-warn)" : "var(--color-border)",
             color: autoPublish ? "var(--color-warn)" : "var(--color-muted)",
@@ -290,7 +290,7 @@ export function ReviewPanel({
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="stack gap-2">
           <div className="t-label">{t.review.uploadTitle}</div>
-          <p className="m-0 text-[15px] leading-snug">{video.title ?? t.common.dash}</p>
+          <p className="m-0 break-words text-[15px] leading-snug">{video.title ?? t.common.dash}</p>
         </div>
         <div className="stack gap-2">
           <div className="t-label">{t.review.privacy}</div>

@@ -282,26 +282,31 @@ describe("the history panel", () => {
     expect(panel().getByRole("alert").textContent).toBe(h.failed);
   });
 
-  it("deletes only after the confirm dialog, through DELETE, and puts the row back when it fails", async () => {
+  it("deletes only after confirmation in the conversation row, through DELETE, and puts the row back when it fails", async () => {
     fetchMock.mockResolvedValueOnce(json(200, LIST)).mockResolvedValueOnce(json(503, { error: "unavailable" })).mockResolvedValueOnce(json(200, { ok: true }));
     mount();
     const askDelete = async () => {
-      fireEvent.click(await panel().findByRole("button", { name: h.options.replace("{title}", "Signups this week") }));
+      const title = "Signups this week";
+      const options = await panel().findByRole("button", { name: h.options.replace("{title}", title) });
+      fireEvent.click(options);
       fireEvent.click(panel().getByRole("menuitem", { name: h.delete }));
-      return panel().getByRole("alertdialog");
+      return within(options.closest("li")!).getByRole("group", {
+        name: h.confirmDelete,
+        description: h.confirmDeleteBody.replace("{title}", title),
+      });
     };
-    let dialog = await askDelete();
-    fireEvent.click(within(dialog).getByRole("button", { name: h.cancel }));
+    let confirmation = await askDelete();
+    fireEvent.click(within(confirmation).getByRole("button", { name: h.cancel }));
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    dialog = await askDelete();
-    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: h.delete })));
+    confirmation = await askDelete();
+    await act(async () => fireEvent.click(within(confirmation).getByRole("button", { name: h.delete })));
     expect(fetchMock.mock.calls[1]).toEqual([`/api/brain/owner/history?session=${S2}`, { method: "DELETE" }]);
     expect(rows()).toEqual(["Which API must I pay?", "Signups this week"]);
     expect(panel().getByRole("alert").textContent).toBe(h.failed);
 
-    dialog = await askDelete();
-    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: h.delete })));
+    confirmation = await askDelete();
+    await act(async () => fireEvent.click(within(confirmation).getByRole("button", { name: h.delete })));
     expect(panel().queryByText("Signups this week")).toBeNull();
   });
 

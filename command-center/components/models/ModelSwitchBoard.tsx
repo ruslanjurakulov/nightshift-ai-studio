@@ -31,15 +31,10 @@ const ENDPOINT = "/api/owner/model-switch";
 const MAX_SWEEP_CALLS = 60;
 
 /**
- * The owner's model switches (migration 0124, docs/MODEL_SWITCH.md): per provider and per model, ON or OFF, with the reason, who changed it
- * last and when, a confirmation that counts the jobs a switch-off touches, the optional alert, and the last changes.
- *
- * What it does NOT do: it decides nothing. Whether a model is hidden comes from the database's own `hidden`; every change is ONE call to
- * /api/owner/model-switch -> owner_set_model_switch as the signed-in owner, which stops the jobs not yet sent, releases their credits and
- * writes the audit in one transaction. There is no "switch all", no timer and no automatic switch-off: the alert only says so.
- * The page never shows a person's reason to anybody but the owner: users are told "temporarily unavailable".
+ * The switch flow itself — ON asks once; OFF counts what it touches (preview), asks with that number, then sends the batched OFF
+ * with confirm:true — shared by the board and the Owner Console's Models hub so a switch is made the same way from both.
  */
-export function ModelSwitchBoard({ doc }: { doc: SwitchDoc }) {
+export function useModelSwitchActions() {
   const { t, locale } = useI18n();
   const s = t.modelSwitch;
   const router = useRouter();
@@ -50,10 +45,6 @@ export function ModelSwitchBoard({ doc }: { doc: SwitchDoc }) {
 
   const refresh = () => startTransition(() => router.refresh());
   const when = (iso: string | null) => ownerStamp(iso, locale);
-  const labelOf = (provider: string) => {
-    const p = doc.providers.find((x) => x.provider === provider);
-    return p ? providerLabel(p) : provider;
-  };
 
   /** Switch ON: one confirmation, then the call. */
   async function switchOn(scope: SwitchScope, target: string, name: string, providerOff: boolean) {
@@ -149,6 +140,26 @@ export function ModelSwitchBoard({ doc }: { doc: SwitchDoc }) {
     }
   }
 
+  return { switchOn, switchOff, dismiss, msg, dialog, when };
+}
+
+/**
+ * The owner's model switches (migration 0124, docs/MODEL_SWITCH.md): per provider and per model, ON or OFF, with the reason, who changed it
+ * last and when, a confirmation that counts the jobs a switch-off touches, the optional alert, and the last changes.
+ *
+ * What it does NOT do: it decides nothing. Whether a model is hidden comes from the database's own `hidden`; every change is ONE call to
+ * /api/owner/model-switch -> owner_set_model_switch as the signed-in owner, which stops the jobs not yet sent, releases their credits and
+ * writes the audit in one transaction. There is no "switch all", no timer and no automatic switch-off: the alert only says so.
+ * The page never shows a person's reason to anybody but the owner: users are told "temporarily unavailable".
+ */
+export function ModelSwitchBoard({ doc }: { doc: SwitchDoc }) {
+  const { t } = useI18n();
+  const s = t.modelSwitch;
+  const { switchOn, switchOff, dismiss, msg, dialog, when } = useModelSwitchActions();
+  const labelOf = (provider: string) => {
+    const p = doc.providers.find((x) => x.provider === provider);
+    return p ? providerLabel(p) : provider;
+  };
   const hiddenCount = (p: SwitchProvider) => p.models.filter((m) => m.hidden).length;
 
   return (
@@ -338,7 +349,7 @@ function saleWord(sale: Record<string, string>, availability: string): string {
   return Object.prototype.hasOwnProperty.call(sale, availability) ? sale[availability] : availability;
 }
 
-function SwitchRow({
+export function SwitchRow({
   headingId,
   heading = false,
   scope,

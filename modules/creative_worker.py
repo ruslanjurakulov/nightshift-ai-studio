@@ -21,6 +21,33 @@ that dies between ``submitting`` and ``submitted`` leaves the provider's state
 unknown; the database fails that job (``submit_interrupted``) and releases the
 customer's hold rather than risk a second paid submit.
 
+Cost rows
+---------
+Every call that reached a vendor (a task id came back) gets exactly one
+``creative_job_costs`` row (0037), whatever the job's outcome: the failed
+ones are spend the platform absorbs. A delivered file writes the vendor's
+usage as soon as the poll returns it, before the job's 'processing' step or
+the storing can be refused or lost; a failed task, a timeout, an answer without a
+file, a refusal after the poll, or a task id that could not be stored writes
+the adapter's usage for what was asked, ``price_source`` 'failed_call' with no
+USD (a picture count NULL): an estimate, never a measurement. A job left with
+its task id stored (the database out of reach, the worker stopping, the job no
+longer ours) before its poll answered writes nothing: the claim that polls
+the task next writes it,
+after asking the database whether the call has a row already
+(``resumed_call``). A step storing the task id that raised writes the
+estimate only once the database says no task id was stored; stored, or not
+readable, it writes nothing (``task_may_be_stored``, which asks twice).
+Recording is reporting only: it never raises and never changes the outcome.
+Not covered: a submit that raised (nothing says whether the vendor took it);
+and a 'submitted' step that raised while the job could not be read twice
+either: if no task id was stored, that paid call has no row at all, and
+nothing in creative_job_costs marks it (a marker row would be read by
+resumed_call as the call's row and hide a delivered one; a separate marker
+needs a migration). The worker's warning ("could not be read ... no cost row
+is written") is the only trace; the job itself fails as submit_interrupted.
+A film take in the same state reads as a not_recorded unknown line.
+
 No silent substitution
 ----------------------
 EXACT mode (the model the person picked, CLAUDE.md #4): the job's adapter is
@@ -430,22 +457,71 @@ FAILED_CALL_PRICE_SOURCE = "failed_call"
 
 class VendorCall:
     """One call that reached a vendor (a task id came back, or a synchronous answer did), so that it gets exactly one cost row
-    whatever happens next. ``recorded``: its row was written (or attempted: a record that raised is not retried as a second row,
-    and a success that reported no usage still owns the call). ``delivered``: the vendor's own usage for an answer that carried a
-    usable file, kept until the result is settled; a later failure records it, never a failed_call estimate in its place."""
+    whatever happens next. ``recorded``: its row was written (or attempted: a record that raised is not retried as a second row).
+    ``delivered``: the vendor answered with a usable file; ``usage`` is what it reported for it (None when it reported nothing).
+    A delivered call's row is the vendor's usage, or no row at all, never a failed_call estimate in its place."""
 
-    __slots__ = ("recorded", "delivered")
+    __slots__ = ("recorded", "delivered", "usage")
 
     def __init__(self, *, recorded: bool = False):
         self.recorded = recorded
-        self.delivered: Optional[ProviderUsage] = None
+        self.delivered = False
+        self.usage: Optional[ProviderUsage] = None
+
+    def deliver(self, usage: Optional[ProviderUsage]) -> None:
+        self.delivered, self.usage = True, usage
+
+
+def resumed_call(sink: Any, job_id: str) -> VendorCall:
+    """The call of a job this claim resumes (its task id stored by a worker that left). That worker may have written the call's
+    row before it left (its delivered answer, or a failure just before it died), so the database is asked; a call that already
+    has a row, or whose row cannot be checked, is never written again here: a missing row reads as unknown, a second one as
+    spend that never happened."""
+    ask = getattr(sink, "has_cost", None)
+    if not callable(ask):
+        return VendorCall(recorded=True)
+    try:
+        return VendorCall(recorded=bool(ask(job_id)))
+    except Exception as e:  # noqa: BLE001 — reporting only
+        logger.warning("job %s: whether its call has a cost row could not be read (%s); none is written", job_id, type(e).__name__)
+        return VendorCall(recorded=True)
+
+
+#: Seconds before the one second read of a job's task id (task_may_be_stored): the database that refused the 'submitted' step
+#: is often back a moment later, and without an answer the call gets no row at all.
+TASK_READ_BACKOFF_S = 2.0
+
+
+def task_may_be_stored(sink: Any, job_id: str, sleep: Optional[Callable[[float], Any]] = None) -> bool:
+    """After the step that stores a task id raised: whether the database may hold it anyway (it stored the id and only its answer
+    was lost). True when the job's row names a task id, and when that cannot be read: a claim may then poll the task and write
+    its delivered row, which a failed_call estimate written here would hide (resumed_call finds a row and writes none). A missing
+    row reads as unknown; an estimate for a call that may deliver reads as spend that may be wrong.
+
+    A read that fails is asked once more after TASK_READ_BACKOFF_S (through the worker's own ``sleep``, so tests do not wait);
+    still unreadable, one warning names the exception's type only, and no row is written (module doc, "Not covered")."""
+    ask = getattr(sink, "job_task", None)
+    if not callable(ask):
+        return True
+    for attempt in (1, 2):
+        try:
+            return ask(job_id) is not None
+        except Exception as e:  # noqa: BLE001 — reporting only
+            if attempt == 1:
+                if sleep is not None:
+                    sleep(TASK_READ_BACKOFF_S)
+                continue
+            logger.warning("job %s: whether its task id was stored could not be read (%s, twice); no cost row is written",
+                           job_id, type(e).__name__)
+    return True
 
 
 def failed_call_usage(adapter: Any, request: GenerationRequest,
                       reported: Optional[ProviderUsage] = None) -> Optional[ProviderUsage]:
     """The usage row for a call that delivered nothing: the adapter's own ``usage(request, 0)`` (the requested seconds, the
-    prompt's characters, 0 pictures), else what the vendor's answer reported, marked failed_call with no USD. None when neither
-    exists; nothing is made up."""
+    prompt's characters), else what the vendor's answer reported, marked failed_call with no USD. A picture's count is not
+    known for a call that returned none (the vendor may bill the pictures it began, or none), so it is NULL, never 0. None when
+    there is no usage at all; nothing is made up."""
     usage = None
     fn = getattr(adapter, "usage", None)
     if callable(fn):
@@ -458,7 +534,8 @@ def failed_call_usage(adapter: Any, request: GenerationRequest,
         usage = reported if isinstance(reported, ProviderUsage) else None
     if usage is None:
         return None
-    return replace(usage, usd=None, price_source=FAILED_CALL_PRICE_SOURCE)
+    quantity = None if usage.unit == "image" else usage.quantity
+    return replace(usage, quantity=quantity, usd=None, price_source=FAILED_CALL_PRICE_SOURCE)
 
 
 def record_call_cost(sink: Any, job_id: str, usage: Optional[ProviderUsage], call: VendorCall) -> None:
@@ -477,10 +554,11 @@ def record_call_cost(sink: Any, job_id: str, usage: Optional[ProviderUsage], cal
 
 def record_unfinished_call(sink: Any, adapter: Any, request: GenerationRequest, call: VendorCall,
                            reported: Optional[ProviderUsage] = None) -> None:
-    """The call ended here without its row: the vendor's own usage if it delivered a file, else a failed_call estimate."""
+    """The call ended here without its row: the vendor's own usage if it delivered a file (or nothing, if it reported none),
+    else a failed_call estimate."""
     if call.recorded:
         return
-    usage = call.delivered if call.delivered is not None else failed_call_usage(adapter, request, reported)
+    usage = call.usage if call.delivered else failed_call_usage(adapter, request, reported)
     record_call_cost(sink, request.job_id, usage, call)
 
 
@@ -639,6 +717,46 @@ class CreativeRest:
             "p_job": job_id, "p_provider": usage.provider, "p_route": usage.route,
             "p_vendor_model": usage.vendor_model, "p_unit": usage.unit,
             "p_quantity": usage.quantity, "p_usd": usage.usd, "p_price_source": usage.price_source})
+
+    def has_cost(self, job_id: str) -> bool:
+        """Whether the job already has a cost row (0037 grants the service role select). Asked only when a claim resumes a call
+        another worker made, so that call is never written twice. Raises CreativeUnavailable when it cannot be read."""
+        try:
+            with self._lock:
+                r = self._http.get(f"{self.url}/rest/v1/creative_job_costs",
+                                   params={"select": "id", "job_id": f"eq.{job_id}", "limit": "1"}, timeout=self._timeout,
+                                   headers={"apikey": self._key, "Authorization": f"Bearer {self._key}"})
+        except Exception as e:
+            raise CreativeUnavailable(f"creative_job_costs: {type(e).__name__}") from None
+        if r.status_code >= 300:
+            raise CreativeUnavailable(f"creative_job_costs: HTTP {r.status_code}")
+        try:
+            rows = r.json()
+        except ValueError:
+            raise CreativeUnavailable("creative_job_costs: unreadable answer") from None
+        return isinstance(rows, list) and len(rows) > 0
+
+    def job_task(self, job_id: str) -> Optional[str]:
+        """The job's stored provider task id, or None when it has none (0036 grants the service role select). Asked only after
+        the step that stores it raised. Raises CreativeUnavailable when the job cannot be read, a missing row included: that is
+        not an answer that no task was stored."""
+        try:
+            with self._lock:
+                r = self._http.get(f"{self.url}/rest/v1/creative_jobs",
+                                   params={"select": "provider_task_id", "id": f"eq.{job_id}"}, timeout=self._timeout,
+                                   headers={"apikey": self._key, "Authorization": f"Bearer {self._key}"})
+        except Exception as e:
+            raise CreativeUnavailable(f"creative_jobs: {type(e).__name__}") from None
+        if r.status_code >= 300:
+            raise CreativeUnavailable(f"creative_jobs: HTTP {r.status_code}")
+        try:
+            rows = r.json()
+        except ValueError:
+            raise CreativeUnavailable("creative_jobs: unreadable answer") from None
+        if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
+            raise CreativeUnavailable("creative_jobs: the job could not be read")
+        task = rows[0].get("provider_task_id")
+        return task if isinstance(task, str) and task else None
 
 
 # ── helpers ─────────────────────────────────────────────────────────────────
@@ -944,9 +1062,9 @@ class CreativeWorker:
             adapter = self.resolve_adapter(model)
             if adapter is None:
                 raise _Refused("adapter_missing", f"this worker has no adapter for {model}")
-            # The worker that submitted it left without the call's row (it leaves a stored task for the next claim to poll): this
-            # claim's outcome is the call's one row.
-            return self._poll(job, request, adapter, str(task_id), beat, VendorCall())
+            # The worker that submitted it left the task stored for this claim to poll, normally without the call's row; this
+            # claim's outcome is that row, unless the database already holds one (resumed_call).
+            return self._poll(job, request, adapter, str(task_id), beat, resumed_call(self.queue, job_id))
 
         if request.capability in SOURCE_CAPABILITIES:
             # Before 'submitting': a refusal here costs nobody anything.
@@ -1008,8 +1126,11 @@ class CreativeWorker:
         try:
             stored = self.queue.advance(job_id, self.worker_id, "submitted", task_id, {"model": model})
         except BaseException:
-            # No task id stored: no later claim polls this call (the stale sweep fails the job), so its row is written here.
-            record_unfinished_call(self.queue, adapter, request, call)
+            # Not stored: no later claim polls this call (the stale sweep fails the job), so its row is written here. Stored
+            # before the answer was lost, or unknown: a claim may poll it and write the delivered row, which an estimate written
+            # here would hide, so nothing is written (task_may_be_stored).
+            if not task_may_be_stored(self.queue, job_id, self.sleep):
+                record_unfinished_call(self.queue, adapter, request, call)
             raise
         if not stored:
             logger.error("job %s: the task id could not be stored; leaving it", job_id)
@@ -1064,6 +1185,14 @@ class CreativeWorker:
             # What the quote priced is what is sent: no tier of this process's own is made up.
             raise _Refused("bad_request", f"this job carries no usable quality tier for {entry.id}, so it cannot be billed as quoted; "
                                           "nothing was charged")
+        image_size = params.get("image_size")
+        image_size = image_size if isinstance(image_size, str) and image_size else None
+        # The same for a model sold by picture size (0208 lets a region edit name one): every region's call is sent the size
+        # the quote priced, never Google's own default (1K) under a 2K or 4K price.
+        from modules.creative_adapters import priced_size_problem  # creative_adapters imports this module
+        size_problem = priced_size_problem(entry, image_size)
+        if size_problem:
+            raise _Refused("bad_request", size_problem)
 
         request = GenerationRequest(job_id=job_id, org_id=str(job.get("org_id") or ""), capability="edit", model=model, params=params)
         info = self._source_answer(request)
@@ -1087,7 +1216,7 @@ class CreativeWorker:
             return "left"
         calls = [0]
         try:
-            return self._run_regions(request, wire, data, entry, inner, quality, feather, beat, calls)
+            return self._run_regions(request, wire, data, entry, inner, quality, image_size, feather, beat, calls)
         finally:
             # The vendor was paid for every call made, whatever happens next (a release path, a lost job, a store that failed): the
             # telemetry is written once, in every case, when at least one call was made. Reporting only; it never changes the outcome.
@@ -1104,7 +1233,7 @@ class CreativeWorker:
                     logger.warning("job %s: provider cost not recorded (%s)", request.job_id, type(e).__name__)
 
     def _run_regions(self, request: GenerationRequest, wire: Sequence[Any], data: bytes, entry, inner, quality: Optional[str],
-                     feather: int, beat: _Heartbeat, calls: List[int]) -> str:
+                     image_size: Optional[str], feather: int, beat: _Heartbeat, calls: List[int]) -> str:
         """The paid part of a region edit: one call per region, the composite, the result stored, the job finished. ``calls`` counts the
         calls made, for the cost record the caller writes in every case."""
         from modules import region_edit as re_  # noqa: PLC0415
@@ -1112,7 +1241,8 @@ class CreativeWorker:
 
         job_id, model = request.job_id, request.model
         end_user = hashlib.sha256(f"nightshift-org:{request.org_id}".encode()).hexdigest()[:32]
-        ask = re_.adapter_edit_fn(inner, entry, work_dir=self.out_dir / job_id / "regions", quality=quality, end_user=end_user)
+        ask = re_.adapter_edit_fn(inner, entry, work_dir=self.out_dir / job_id / "regions", quality=quality,
+                                  image_size=image_size, end_user=end_user)
 
         def edit(call):
             if beat.lost.is_set():
@@ -1412,8 +1542,11 @@ class CreativeWorker:
             # Nothing usable came back: charging for it would be charging for nothing. The call is still the vendor's
             # (a failed_call row, written by _poll).
             raise _Refused("bad_response", "the provider reported success without an output file")
-        # A file came back: the vendor's own usage is this call's row, even if storing or settling it fails below.
-        call.delivered = result.usage
+        # A file came back: the vendor's own usage is this call's row, written now, before 'processing' or the storing can be
+        # refused or lost. Kept for after the settling, a refused step ("left") or a job the sweep ended left a billed call with no
+        # row at all; a claim that resumes the task polls again and finds this one (resumed_call).
+        call.deliver(result.usage)
+        record_call_cost(self.queue, job_id, result.usage, call)
         if request.capability in TEXT_CAPABILITIES:
             return self._store_text(request, files, result, call)
         if request.capability in CAPTION_CAPABILITIES:
@@ -1432,7 +1565,6 @@ class CreativeWorker:
         if asset_ids:
             # The library holds the outputs now; the job folder is scratch.
             shutil.rmtree(self.out_dir / job_id, ignore_errors=True)
-        record_call_cost(self.queue, job_id, result.usage, call)  # reporting only; the job is settled
         status = (done or {}).get("status") if isinstance(done, dict) else None
         return f"completed:{len(described)}" if status in (None, "completed") else str(status)
 
@@ -1456,7 +1588,6 @@ class CreativeWorker:
             out["width"], out["height"] = request.source_size
         done = self.queue.finish(job_id, self.worker_id, True, result=out)
         shutil.rmtree(self.out_dir / job_id, ignore_errors=True)
-        record_call_cost(self.queue, job_id, result.usage, call)  # reporting only; the job is settled
         status = (done or {}).get("status") if isinstance(done, dict) else None
         return "completed:text" if status in (None, "completed") else str(status)
 
@@ -1497,7 +1628,6 @@ class CreativeWorker:
                "storage": "table"}
         done = self.queue.finish(job_id, self.worker_id, True, result=out)
         shutil.rmtree(self.out_dir / job_id, ignore_errors=True)
-        record_call_cost(self.queue, job_id, result.usage, call)  # reporting only; the job is settled
         status = (done or {}).get("status") if isinstance(done, dict) else None
         return "completed:captions" if status in (None, "completed") else str(status)
 

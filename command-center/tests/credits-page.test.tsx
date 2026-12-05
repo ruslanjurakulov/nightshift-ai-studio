@@ -32,7 +32,7 @@ import { pluralForm } from "../components/credits/Equivalents";
 
 vi.mock("server-only", () => ({}));
 
-const state = vi.hoisted(() => ({ client: null as unknown }));
+const state = vi.hoisted(() => ({ client: null as unknown, role: "owner" }));
 
 vi.mock("@/lib/config", () => ({ isSupabaseConfigured: true, SUPABASE_URL: "https://x.supabase.co", SUPABASE_ANON_KEY: "x" }));
 vi.mock("@/lib/i18n/server", async () => {
@@ -61,7 +61,7 @@ vi.mock("@/lib/orgs-server", () => ({
   getOrgContext: async () => ({
     supported: true,
     orgs: [],
-    current: { id: "org-1", name: "Org", is_default: false, role: "owner" },
+    current: { id: "org-1", name: "Org", is_default: false, role: state.role },
   }),
 }));
 
@@ -201,9 +201,35 @@ describe("balanceSplit: what exists, never a made-up 0", () => {
     const s = balanceSplit(null, summary({ subscription: 0, pack: 3, other: 1, held: 7 }), null);
     expect([s.available, s.held, s.total]).toEqual([null, 7, null]);
     expect(s.sources?.map((x) => [x.source, x.credits, x.expiresAt])).toEqual([
-      ["pack", 3, null],
-      ["other", 1, null],
+      ["pack", 3, undefined],
+      ["other", 1, undefined],
     ]);
+  });
+
+  it("keeps expiry unknown for a credit source only partly covered by the returned lots", () => {
+    const s = balanceSplit(account, summary({ subscription: 0, pack: 20, other: 5, held: 0 }), [
+      lot({ id: 1, remaining: 12, held: 2, expiresAt: "2027-06-01T00:00:00Z" }),
+      lot({ id: 2, source: "grant", remaining: 5 }),
+    ]);
+    expect(s.sources).toEqual([
+      { source: "pack", credits: 20, expiresAt: undefined },
+      { source: "other", credits: 5, expiresAt: null },
+    ]);
+  });
+
+  it("identifies non-expiring pack credits when the lots cover the balance", () => {
+    const s = balanceSplit(account, summary({ subscription: 0, pack: 20, other: 0, held: 0 }), [
+      lot({ remaining: 22, held: 2 }),
+    ]);
+    expect(s.sources).toEqual([{ source: "pack", credits: 20, expiresAt: null }]);
+  });
+
+  it("matches fractional lot balances at the database's credit precision", () => {
+    const s = balanceSplit(account, summary({ subscription: 0, pack: 0.3, other: 0, held: 0 }), [
+      lot({ id: 1, remaining: 0.1 }),
+      lot({ id: 2, remaining: 0.2 }),
+    ]);
+    expect(s.sources).toEqual([{ source: "pack", credits: 0.3, expiresAt: null }]);
   });
 
   it("nothing read: everything unknown and no source list at all", () => {
@@ -317,10 +343,18 @@ const TABLES: Record<string, unknown> = {
 const client = () => supabaseStub((name) => (name in TABLES ? { data: TABLES[name], error: null } : EMPTY));
 
 describe("credits page: clear, honest, terms before buying", () => {
+  // The first import of the page module compiles its whole tree; under a parallel full run that alone can pass the default
+  // 5 s, so this test (the first to import it) gets room. The assertion is unchanged.
+  it("names the document after the Credits page", async () => {
+    const { generateMetadata } = await import("../app/(app)/[channel]/credits/page");
+    expect((await generateMetadata()).title).toBe(`${en.credits.title} · ${en.brand.name}`);
+  }, 60_000);
+
   const load = async () => (await import("../app/(app)/[channel]/credits/page")).default() as Promise<ReactElement>;
   const has = (html: string, text: string) => html.includes(esc(text));
 
   beforeEach(() => {
+    state.role = "owner";
     vi.stubEnv("NEXT_PUBLIC_PADDLE_CLIENT_TOKEN", "live_abcdefghijkl");
     vi.stubEnv("NEXT_PUBLIC_PADDLE_ENV", "production");
     vi.stubEnv("NEXT_PUBLIC_PADDLE_PLAN_PRO", "pri_abcdefghij12");
@@ -372,11 +406,45 @@ describe("credits page: clear, honest, terms before buying", () => {
     expect(has(html, en.creditsPage.txn.capture.generation)).toBe(true);
     expect(has(html, en.creditsPage.txn.reserve.video)).toBe(true);
     expect(has(html, en.creditsPage.txn.purchase)).toBe(true);
+    expect(html).toContain('data-activity-balance="true">75</dd>');
+    expect(html).toContain('data-activity-held="true">5</dd>');
+    expect(html).not.toContain("Paddle txn_1");
+    expect(html).not.toContain("cj:1");
     // no payment provider named, no raw ledger note, no operator switch for a customer
     // The payment company is named once, in the legal Merchant-of-Record line, and nowhere else.
     expect(html.match(/Merchant of Record/g)?.length).toBe(1);
     expect(has(html, en.credits.enforcedOff)).toBe(false);
     expect(has(html, en.credits.pricesTitle)).toBe(false);
+  });
+
+  it.each([
+    ["owner", true], ["admin", true], ["editor", false], ["viewer", false],
+  ] as const)("shows the applicable Usage link to a workspace %s", async (role, canChange) => {
+    state.role = role;
+    const html = renderToStaticMarkup(await load());
+    expect(has(html, en.usage.fromCredits.hint)).toBe(canChange);
+    expect(has(html, en.usage.fromCredits.readOnlyHint)).toBe(!canChange);
+  });
+
+  it("shows the recorded spendable amount when top-up credits are switched off", async () => {
+    state.client = supabaseStub((name) => {
+      if (name === "usage_summary") {
+        return {
+          data: {
+            extra_enabled: false,
+            spendable_now: 0,
+            extra_credits: { available: 70 },
+            bonus_credits: { available: 0 },
+          },
+          error: null,
+        };
+      }
+      return name in TABLES ? { data: TABLES[name], error: null } : EMPTY;
+    });
+    const html = renderToStaticMarkup(await load());
+    expect(html).toMatch(/data-balance-available[^>]*>(<[^>]+>)*0</);
+    expect(html).toMatch(/role="meter"[^>]*aria-valuemax="75"[^>]*aria-valuenow="0"/);
+    expect(has(html, en.usage.credits.sourceOff)).toBe(true);
   });
 
   it("models unreadable: no equivalents at all rather than invented ones", async () => {

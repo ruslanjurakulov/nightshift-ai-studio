@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
 import { Check, Copy } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 import { fmt } from "@/lib/i18n";
@@ -13,7 +13,11 @@ import { useToast } from "@/components/feedback/ToastProvider";
  * toast and a brief check mark; says so when the browser refused the copy
  * rather than claiming it worked.
  */
-export function CopyButton({ value, label }: { value: string; label?: string }) {
+export function CopyButton({ value, label, onCopyResult }: {
+  value: string;
+  label?: string;
+  onCopyResult?: (copied: boolean, trigger: HTMLButtonElement) => void;
+}) {
   const { t } = useI18n();
   const toast = useToast();
   const [copied, setCopied] = useState(false);
@@ -24,14 +28,16 @@ export function CopyButton({ value, label }: { value: string; label?: string }) 
     return () => clearTimeout(timer);
   }, [copied]);
 
-  async function onCopy() {
+  async function onCopy(event: MouseEvent<HTMLButtonElement>) {
+    const trigger = event.currentTarget;
     const ok = await copyText(value, typeof navigator !== "undefined" ? navigator.clipboard : null);
     if (ok) {
       setCopied(true);
       toast.success(t.ux.copied);
-    } else {
+    } else if (!onCopyResult) {
       toast.error(t.ux.copyFailed);
     }
+    onCopyResult?.(ok, trigger);
   }
 
   const aria = label ? fmt(t.ux.copyLabel, { label }) : t.ux.copy;

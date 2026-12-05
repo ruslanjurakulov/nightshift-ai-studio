@@ -162,6 +162,7 @@ async function checks() {
           clippedTab,
           sectionsRow: sectionsRow && [...document.querySelectorAll("main nav[aria-label] ol")].some(vis),
           strip: !!document.querySelector("[data-owner-glance]") && vis(document.querySelector("[data-owner-glance]")),
+          ownerNav: [...document.querySelectorAll("[data-owner-tool-nav]")].some(vis),
         };
       });
       let axeLine = "";
@@ -178,7 +179,10 @@ async function checks() {
       const tabletDown = width < 1024;
       if (r.overflow > 0) bad.push(`${route}@${width}: horizontal overflow ${r.overflow}px`);
       if (phone && r.headerH > 76) bad.push(`${route}@${width}: header is ${r.headerH}px (more than one row)`);
-      if (r.barVisible !== tabletDown) bad.push(`${route}@${width}: tab bar visible=${r.barVisible}, expected ${tabletDown}`);
+      // Since #1063 the owner's sections come from its own tool navigation (SideNav's OwnerToolNavigation), not the bottom tab
+      // bar; either one is the navigation a phone needs.
+      if (tabletDown && !r.barVisible && !r.ownerNav) bad.push(`${route}@${width}: no navigation (neither the tab bar nor the owner tool nav)`);
+      if (!tabletDown && r.barVisible) bad.push(`${route}@${width}: tab bar visible on a desktop width`);
       if (r.menuButtons) bad.push(`${route}@${width}: a Menu button is visible`);
       if (r.smallBar.length || (phone && r.smallHeader.length)) bad.push(`${route}@${width}: small targets header=${r.smallHeader.join("|")} bar=${r.smallBar.join("|")}`);
       if (r.clippedTab.length) bad.push(`${route}@${width}: tab label clipped: ${r.clippedTab.join("|")}`);

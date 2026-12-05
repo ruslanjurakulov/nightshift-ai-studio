@@ -1,6 +1,7 @@
 import { ownerToolHref } from "@/lib/owner-console/tool-routes";
 import { ArrowUpRight, Wallet } from "lucide-react";
 import Link from "next/link";
+import { ScrollToHash } from "@/components/navigation/ScrollToHash";
 import type { OwnerConsoleDictionary } from "@/lib/i18n/owner-console/en";
 import { fill, num, usd } from "@/lib/owner-analytics/format";
 import type { PlanLine } from "@/lib/owner-analytics/payment-plan";
@@ -39,7 +40,8 @@ export function OwnerProviderBalance({ providers, c, locale, selected, controls,
     : null;
 
   return (
-    <section className="oc-card oc-provider-watch">
+    <section id="provider-monitor" className="oc-card oc-provider-watch" tabIndex={-1}>
+      <ScrollToHash focusId="provider-monitor" />
       <div className="oc-chart-head"><h2 className="oc-h2"><Wallet size={16} aria-hidden />{title ?? m.balanceWatch}</h2>{controls}</div>
       {providers.state === "unknown" ? <Gap why={providers.why} f={f} /> : current ? (
         <>
