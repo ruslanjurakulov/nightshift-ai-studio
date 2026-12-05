@@ -18,9 +18,10 @@
 -- Unchanged: describe and captions (their own result shapes), film takes (payer 'film', settled by the film worker), api_balance
 -- jobs, every failure path, and rows already terminal. Previously completed jobs are not recalculated.
 -- Replaces 0126's finish_creative_job body and 0036's creative_end_locked body (no later migration redefined either; the guards
--- below refuse any other body) and restates their grants. Rollback: docs/sql/rollback_0268_creative_delivery_settlement.sql. Apply as one transaction.
-begin;
-set local lock_timeout = '5s';
+-- below refuse any other body) and restates their grants. Rollback (owner-run): docs/sql/rollback_0268_creative_delivery_settlement.sql.
+-- Applied by the Supabase integration on merge, as one implicit transaction: no BEGIN/COMMIT here, nothing is applied by hand.
+-- The drift guard runs first; everything after it is idempotent (create or replace, revoke/grant, drop trigger if exists), and
+-- the end-state check before the Verify block rolls the whole file back if anything is not as written.
 
 do $$
 declare
@@ -44,6 +45,8 @@ begin
   end if;
 end
 $$;
+
+set local lock_timeout = '5s';
 
 create or replace function public.finish_creative_job(
   p_job uuid, p_worker text, p_ok boolean,
@@ -270,7 +273,6 @@ begin
 end
 $$;
 
-commit;
 
 -- ───────────────────────────────────────────────────────────────────────────
 -- Verify (read-only; run after applying; every column should read true)

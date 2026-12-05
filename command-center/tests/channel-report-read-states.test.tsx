@@ -10,6 +10,12 @@ vi.mock("@/lib/supabase/server", async () => {
   const { supabaseStub } = await import("./helpers/supabaseStub");
   return { createClient: async () => supabaseStub(read) };
 });
+// The measurement page names the pricing variables to the platform operator only (vendor sweep 3); these read states are a
+// customer's, so the operator check answers no rather than reaching for a session the stub does not have.
+vi.mock("@/lib/auth/org-roles", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/auth/org-roles")>()),
+  isOperator: async () => false,
+}));
 vi.mock("@/lib/channels-server", async () => {
   const { unscopedScope } = await import("@/lib/channels");
   return { getChannelScope: async () => unscopedScope() };
