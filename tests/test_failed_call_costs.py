@@ -523,7 +523,7 @@ class CreativeAdapterWithUsage(tcw.FakeAdapter):
             return cw.ProviderPoll(cw.SUCCEEDED, files=[])
         out_dir.mkdir(parents=True, exist_ok=True)
         f = Path(out_dir) / "output_0.png"
-        f.write_bytes(b"\x89PNG fake image")
+        f.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 64)  # a real PNG signature: the library checks every output (0268)
         return cw.ProviderPoll(cw.SUCCEEDED, files=[f], usage=self.usage(request, 1) if self.poll_usage else None)
 
 
@@ -752,6 +752,17 @@ class CreativeWorkerCosts(tcw.Base):
         q.finish = boom
         self.run_job(["ok"], q=q)
         self.assertEqual(q.finished["error_code"], "worker_error")
+        self.assertEqual(len(q.costs), 1)
+        self.assertIsNone(q.costs[0].price_source)
+
+    def test_a_library_that_cannot_register_fails_delivery_and_keeps_the_vendors_usage_once(self):
+        class UnavailableStore:
+            def register(self, **kwargs):
+                raise cw.ml.StoreUnavailable("the library cannot register the output")
+
+        library = cw.Library(UnavailableStore(), self.library.media_root)
+        q, _ = self.run_job(["ok"], library=library)
+        self.assertEqual(q.finished["error_code"], "delivery_failed")
         self.assertEqual(len(q.costs), 1)
         self.assertIsNone(q.costs[0].price_source)
 
