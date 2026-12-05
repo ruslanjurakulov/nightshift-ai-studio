@@ -424,7 +424,9 @@ RETRYABLE = {"assembly_crashed", "render_failed", "render_timed_out", "render_de
 NOT_RETRYABLE = ["review_copy_too_large", "review_copy_missing", "missing_take", "take_failed", "asset_unavailable",
                  "continuity_broken", "aspect_mismatch", "too_many_audio_clips", "film_too_long", "narration_segments_missing",
                  "caption_overlap", "scene_not_shot", "narration_missing", "film_unavailable", "assembly_not_enabled",
-                 "cancelled", "takes_failed", None]
+                 "cancelled", "takes_failed",
+                 # S4: no word of the narration in its speech; the same file repeats it, so no paid re-run (film_assembly.py).
+                 "captions_no_speech", None]
 # The settle reasons that replace the assembly's own word (the sweep, the last lease, the worker's generic one): an unknown cause.
 WORD_LOST = {"deadline", "worker_lost", "assembly_failed"}
 

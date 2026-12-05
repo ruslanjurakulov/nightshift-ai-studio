@@ -13,7 +13,7 @@ import { logLines, type LogLine } from "@/lib/studio/liveLane";
 import { LiveLane } from "./LiveLane";
 import { FilmRecovery, filmRecoveryKey } from "./FilmRecovery";
 import { parseFilmId } from "@/lib/films";
-import type { RecoveryOffer } from "@/lib/studio/liveLaneRows";
+import { recoveryOfferFor, type RecoveryOffer } from "@/lib/studio/liveLaneRows";
 import { utc } from "@/lib/studio/utc";
 import { type Brief, type BriefHandoff, type LiveGraph, type LiveStatus, type Activity, type ActivityItem } from "@/lib/studio/liveGraph";
 import { useLiveGraph, type LiveTarget } from "./useLiveGraph";
@@ -144,7 +144,9 @@ export function LiveView({
   const recoverySegment = recoveryFilm?.status === "paused" && (lastSegment?.status === "settled" || lastSegment?.status === "released")
     ? parseFilmId(lastSegment.id)
     : null;
-  const recoveryOffer: RecoveryOffer = recoverySegment ? (recoveryViewer ? "offered" : "admin_only") : null;
+  // A settled segment whose id is not one the panel can use mounts no panel: the page cannot say, rather than point at nothing.
+  const settledUnusable = (lastSegment?.status === "settled" || lastSegment?.status === "released") && !recoverySegment;
+  const recoveryOffer: RecoveryOffer = settledUnusable ? null : recoveryOfferFor(recoveryFilm?.status, lastSegment, recoveryViewer, true);
   const [gathered, setGathered] = useState<{ key: string | null; items: ActivityItem[]; total: number | null }>({ key: null, items: [], total: null });
   useEffect(() => {
     if (!reading || !planKey) return;
@@ -314,7 +316,7 @@ export function LiveView({
         <div className={`lv-main${sel ? " has-details" : ""}${activity ? " has-activity" : ""}`}>
           {/* Only the visible cards above VISIBLE_ONLY: the lane's flight falls back to its own start for a card off screen. */}
           <StoryBoard graph={graph} selected={selected} onOpen={(id) => inspectNode(id, open)} lit={lit} visibleOnly />
-          {sel ? <Details node={sel} nodes={graph.nodes} onSelect={(id) => inspectNode(id, setSelected)} run={run} filmId={target?.kind === "film" ? target.id : null} video={graph.video} onClose={close} /> : null}
+          {sel ? <Details node={sel} nodes={graph.nodes} onSelect={(id) => inspectNode(id, setSelected)} run={run} filmId={target?.kind === "film" ? target.id : null} filmStatus={graph.filmStatus} recovery={recoveryOffer} video={graph.video} onClose={close} /> : null}
         </div>
       ) : null}
       {graph && activity ? (

@@ -33,19 +33,16 @@
 --   start_film): moving the check into film_precheck would patch two more bodies; named for a later file.
 -- NO BACKSLASH anywhere in this file (0219's header): film_price's own backslash is carried through pg_get_functiondef unchanged.
 --
--- WHAT TO VERIFY BEFORE YOU APPLY (read-only; the SQL editor on the live project). Expected: one row, both true.
---   select (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc where oid = 'public.film_price(public.films)'::regprocedure)
---            in ('0a290ff6a655cbd2a930257027926892', '85ff1a8832b36d0beee2672c4a7c2229') as film_price_is_0264s_or_0269s,
---          (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc where oid = 'public.save_film(uuid, integer, jsonb)'::regprocedure)
---            in ('f13523910eb7c9084052ba5fdcc899a6', 'ca498dd76517514097b05c6dca758a35') as save_film_is_0166s_or_0269s;
---
--- APPLY AS ONE TRANSACTION (SQL editor, apply_migration, or psql --single-transaction -v ON_ERROR_STOP=1): `set local lock_timeout`
--- assumes it, and the last block asserts the end state. Idempotent: a replay finds this file's bodies and changes nothing.
+-- HOW IT IS APPLIED. Not by hand: once merged, the Supabase integration applies this file on its own, as one implicit transaction
+-- (no BEGIN/COMMIT here). The drift guard runs first and refuses, naming the md5, unless film_price is 0264's
+-- (0a290ff6a655cbd2a930257027926892) or this file's (85ff1a8832b36d0beee2672c4a7c2229) and save_film is 0166's
+-- (f13523910eb7c9084052ba5fdcc899a6) or this file's (ca498dd76517514097b05c6dca758a35); a refusal rolls the whole file back.
+-- Everything after the guard is idempotent: a replay finds this file's bodies and changes nothing. The last block asserts the end
+-- state.
 -- Deploy the worker (modules/film_orchestrator.py, modules/film_timeline.py) with it.
--- Rollback: docs/sql/rollback_0269_film_output_preflight.sql (owner-applied; puts 0264's and 0166's bodies back byte for byte).
+-- Rollback: docs/sql/rollback_0269_film_output_preflight.sql (owner-run, never applied automatically; puts 0264's and 0166's
+--   bodies back byte for byte).
 -- Docs: docs/MIGRATIONS.md, "Film Studio: a film the assembly cannot render is refused at the quote (0269)".
-
-set local lock_timeout = '5s';
 
 -- Each body this file patches must be the one it was written on, or this file's own (a replay). Anything else was changed since,
 -- and patching it would silently undo or misplace that change (the 0064/0103 lesson).
@@ -66,6 +63,9 @@ begin
     end if;
   end loop;
 end $$;
+
+-- Past the guard: wait at most 5 s for a lock on either function rather than queue behind a long transaction.
+set local lock_timeout = '5s';
 
 do $film_output_preflight$
 declare

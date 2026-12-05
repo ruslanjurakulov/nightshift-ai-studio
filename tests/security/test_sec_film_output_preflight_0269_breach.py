@@ -413,3 +413,7 @@ def test_a_resolution_save_racing_a_resume_never_lets_both_through(db):
             assert params == [("1080p",)], params
         else:
             assert res == ("720p", "paused") and got["resume"]["reason"] in ("film_changed", "price_changed"), (res, got)
+        # A resume that won leaves a queued segment; film_claim_segment takes the oldest across organizations, so the next round's
+        # claim would pick it up instead of its own (no_live_segment's rule, applied between rounds as it is between tests).
+        for (sid,) in db.su("select id from public.film_segments where status in ('queued', 'running', 'draining')"):
+            db.svc("select public.film_cancel_segment(%s, 'cancelled')", [sid])
