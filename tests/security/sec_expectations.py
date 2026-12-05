@@ -968,3 +968,8 @@ sec_brain_m1_0275.extend(TABLES, FUNCTIONS)
 import sec_geo_claim_carry_0266  # noqa: E402
 
 sec_geo_claim_carry_0266.extend(TABLES, FUNCTIONS)
+
+# Migration 0279 (a channel id may not be a reserved root URL segment): tests/security/sec_reserved_channel_ids_0279.py
+import sec_reserved_channel_ids_0279  # noqa: E402
+
+sec_reserved_channel_ids_0279.extend(TABLES, FUNCTIONS)

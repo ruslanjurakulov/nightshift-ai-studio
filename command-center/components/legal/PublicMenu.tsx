@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { ChevronDown, Menu, X } from "lucide-react";
 import { useSessionHint } from "@/components/legal/SessionSwap";
 import { APP_HOME } from "@/lib/session-hint";
+import type { Locale } from "@/lib/i18n/core";
 import { isCurrentPage, menuHref } from "@/lib/public-menu-href";
 import type { NavEntry, NavGroupId, PublicSection } from "@/lib/public-nav";
 
@@ -32,6 +33,7 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), selec
 export function PublicMenu({
   entries,
   current,
+  locale,
   label,
   closeLabel,
   signIn,
@@ -41,6 +43,8 @@ export function PublicMenu({
 }: {
   entries: NavEntry[];
   current: PublicSection;
+  /** The page's language (PublicShell), for menuHref. */
+  locale: Locale;
   /** The button's and the dialog's name ("Menu"). */
   label: string;
   closeLabel: string;
@@ -175,7 +179,7 @@ export function PublicMenu({
                 return (
                   <Link
                     key={e.href}
-                    href={menuHref(e.href)}
+                    href={menuHref(locale, e.href)}
                     aria-current={e.section && e.section === current ? "page" : undefined}
                     onClick={() => close(false)}
                   >
@@ -203,7 +207,7 @@ export function PublicMenu({
                       <div key={c.id} className="st-menu-col">
                         {c.href ? (
                           <Link
-                            href={menuHref(c.href)}
+                            href={menuHref(locale, c.href)}
                             className="st-menu-col-title"
                             aria-current={isCurrentPage(c.href, pathname) ? "page" : undefined}
                             onClick={() => close(false)}
@@ -218,7 +222,7 @@ export function PublicMenu({
                           {c.links.map((l) => (
                             <li key={l.href}>
                               <Link
-                                href={menuHref(l.href)}
+                                href={menuHref(locale, l.href)}
                                 aria-current={isCurrentPage(l.href, pathname) ? "page" : undefined}
                                 onClick={() => close(false)}
                               >
@@ -239,7 +243,7 @@ export function PublicMenu({
               (components/legal/SessionSwap); the app opens as a full load (a plain link), never a prefetched app route. */}
           <div className="st-menu-foot">
             {!signedIn && (
-              <Link href={menuHref("/login")} className="st-menu-signin" onClick={() => close(false)}>
+              <Link href={menuHref(locale, "/login")} className="st-menu-signin" onClick={() => close(false)}>
                 {signIn}
               </Link>
             )}
@@ -248,7 +252,7 @@ export function PublicMenu({
                 {openApp}
               </a>
             ) : (
-              <Link href={menuHref("/signup")} className="st-key" data-sheet-key="" data-block="true" onClick={() => close(false)}>
+              <Link href={menuHref(locale, "/signup")} className="st-key" data-sheet-key="" data-block="true" onClick={() => close(false)}>
                 {start}
               </Link>
             )}

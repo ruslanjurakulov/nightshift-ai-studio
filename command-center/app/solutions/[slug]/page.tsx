@@ -30,8 +30,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const title = pillar ? `${pillar.title} · ${t.brand.name}` : `${page.nav} · ${t.site.solutions.meta.title} · ${t.brand.name}`;
   const description = pillar ? pillar.description : page.lead;
   const path = solutionHref(slug);
-  // A self-referencing canonical and no hreflang: one URL serves all three languages (the visitor's cookie, then the browser's
-  // language), so per-language alternates would be three links to one address (docs/LAUNCH_CHECKLIST.md item 14).
+  // The canonical is this language's URL, with the en/ru/uz/x-default hreflang set (shareMetadata; docs/LAUNCH_CHECKLIST.md item 14).
   return {
     title: { absolute: title },
     description,
