@@ -381,8 +381,9 @@ class CreativePromptLimitsMigration(unittest.TestCase):
         # 0218 closes the list, or is followed only by 0219 (which refuses to apply without it), 0224 (on its creative_price), 0228 (on
         # 0224's creative_price and 0218's creative_params_problem) and 0230 (which refuses to apply without 0208, out and back with
         # it), in this order: 0218, 0219, 0224, 0228, 0230;
-        # and 0238 (which refuses to apply without 0230's gate) after 0230; then 0235 (on 0218's film_price), 0236 (on 0235's), 0239 (on 0236's) and 0277 (on 0235's check), last.
-        # 0265 (on 0228's creative_price) is put back after the segment hunks, on its own line after this list.
+        # and 0238 (which refuses to apply without 0230's gate) after 0230; then 0235 (on 0218's film_price), 0236 (on 0235's), 0239
+        # (on 0236's) and 0277 (on 0235's check). 0265 (on 0228's creative_price), 0266 (on 0230's gate) and 0277 again are put back
+        # after the segment hunks, in that order, on their own lines after this list.
         self.assertRegex(on_0124, r'"0218_creative_prompt_limits\.sql"(,\s*(#[^\n]*\s*)*"0219_oauth_creative_operator_models\.sql")?'
                                   r'(,\s*(#[^\n]*\s*)*"0224_dated_credit_price\.sql")?'
                                   r'(,\s*(#[^\n]*\s*)*"0228_music_per_request_price\.sql")?'
