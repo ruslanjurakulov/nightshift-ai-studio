@@ -213,11 +213,14 @@ class Numbering(unittest.TestCase):
         # 0262 installs the pg_cron extension (the live project's enable_pg_cron step) and touches no object pinned here.
         # 0277 replaces 0235's four-argument film_check_model (Film refuses ByteDance models) and touches no object pinned here.
         # 0263 replaces only 0106's owner_provider_spend (a failed call adds no units), and names nothing of 0127's.
+        # 0264 (a film scene's sound role and spoken lines: two film_scenes columns, a films column and trigger, internal film_
+        # helpers, marked hunks in 0239's film_save_scenes and film_price and 0198's film_take_job) was reviewed the same way: it
+        # names nothing these pin.
         # 0274 (music exempt from job_minimum: 0265's creative_price and 0231's create_creative_job with music held at
         # greatest(price, job_minimum) and quoted at its price, and the four readers of that hold (0064's notification, 0063's
         # margin report, 0187's workflow quote, 0226's workflow start); one credit_prices row and Lyria's entitlement; no table or
         # grant) was reviewed the same way: it names nothing these pin.
-        reviewed = ("0128", "0129", "0130", "0131", "0132", "0133", "0134", "0136", "0137", "0138", "0139", "0142", "0143", "0145", "0146", "0147", "0149", "0151", "0152", "0153", "0155", "0156", "0157", "0158", "0159", "0161", "0162", "0164", "0165", "0166", "0167", "0168", "0170", "0171", "0172", "0173", "0174", "0182", "0183", "0184", "0185", "0186", "0187", "0188", "0189", "0190", "0191", "0192", "0193", "0194", "0195", "0196", "0197", "0198", "0199", "0200", "0201", "0202", "0203", "0204", "0205", "0208", "0209", "0222", "0212", "0215", "0218", "0219", "0225", "0214", "0211", "0227", "0230", "0224", "0232", "0231", "0233", "0228", "0234", "0238", "0235", "0236", "0239", "0246", "0247", "0248", "0257", "0258", "0259", "0260", "0261", "0262", "0277", "0265", "0263", "0267", "0274")
+        reviewed = ("0128", "0129", "0130", "0131", "0132", "0133", "0134", "0136", "0137", "0138", "0139", "0142", "0143", "0145", "0146", "0147", "0149", "0151", "0152", "0153", "0155", "0156", "0157", "0158", "0159", "0161", "0162", "0164", "0165", "0166", "0167", "0168", "0170", "0171", "0172", "0173", "0174", "0182", "0183", "0184", "0185", "0186", "0187", "0188", "0189", "0190", "0191", "0192", "0193", "0194", "0195", "0196", "0197", "0198", "0199", "0200", "0201", "0202", "0203", "0204", "0205", "0208", "0209", "0222", "0212", "0215", "0218", "0219", "0225", "0214", "0211", "0227", "0230", "0224", "0232", "0231", "0233", "0228", "0234", "0238", "0235", "0236", "0239", "0246", "0247", "0248", "0257", "0258", "0259", "0260", "0261", "0262", "0277", "0265", "0263", "0264", "0267", "0274")
         # 0199 (Nightshift AI: new ai_chat_* tables and their functions; replaces no body, names nothing these pin) was
         # reviewed the same way.
         # 0203 (the owner AI's turn log: one closed table and two owner-only functions; replaces nothing) was reviewed the same way.

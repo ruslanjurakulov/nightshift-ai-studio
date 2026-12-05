@@ -343,7 +343,9 @@ class EditorSnapshotTest(Base):
 
     def test_the_master_record_uses_the_exact_rendered_sources_and_sidecar_cues(self):
         film = self.film(captions="sidecar")
-        film.scenes[1].update(transition_in="crossfade", sound_role="dialogue")
+        # A saved dialogue scene carries its lines (0264's film_scenes_sound_check); film_timeline refuses one that does not.
+        film.scenes[1].update(transition_in="crossfade", sound_role="dialogue",
+                              dialogue=[{"speaker": "Aziz", "line": "Salom, dada!", "lang": "uz"}])
         db = film.db()
         db.record_editor = mock.Mock(side_effect=lambda *args: self.record_editor(db, *args))
         deps = self.fake_deps(db, has_audio=lambda path, mime: True)
