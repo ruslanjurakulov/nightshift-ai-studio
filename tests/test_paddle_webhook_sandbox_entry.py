@@ -64,6 +64,14 @@ class SetupGuide(unittest.TestCase):
         self.assertIn("avtomatik deploy qilinmaydi", DOCS)
         self.assertIn("supabase functions deploy paddle-webhook --no-verify-jwt", DOCS)
 
+    def test_names_the_live_slip_the_0291_order_and_the_defence_in_depth(self):
+        # "live" is Dodo's word for production; read as unknown, every grant waits, so the log line and its fix are documented.
+        self.assertIn("PADDLE_WEBHOOK_ENV must be exactly `production` or `sandbox`", DOCS)
+        self.assertIn("`live` (Dodo'ning so'zi)", DOCS)
+        self.assertIn("0291_payment_events_sandbox.sql", DOCS)
+        self.assertIn("**internal**", DOCS)
+        self.assertIn("friend invite", DOCS)
+
 
 if __name__ == "__main__":
     unittest.main()

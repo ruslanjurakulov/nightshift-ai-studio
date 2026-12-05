@@ -187,6 +187,12 @@ noto'g'ri Paddle'ni ochmasligi uchun).
 > yetib bormaydi, va ungacha sandbox'dagi test karta har qanday ish maydoniga
 > haqiqiy kredit qo'sha oladi. Tartib muhim:
 >
+> 0. Avval **0291** migratsiyasini qo'llang (`supabase/migrations/0291_payment_events_sandbox.sql`,
+>    `docs/MIGRATIONS.md`). Usiz sandbox to'lovi oddiy to'lov kabi yozilardi:
+>    referal mukofoti, birinchi to'lov va daromad hisobotlariga kirardi. 0291
+>    qo'llanmagan bo'lsa, `PADDLE_WEBHOOK_ENV=sandbox` dagi funksiya event'ni yoza
+>    olmaydi va Paddle uni 0291 qo'llanguncha qayta yuboradi (production esa
+>    kutmaydi).
 > 1. Avval secret'larni qo'ying (pastdagi "Secret'larni Supabase'ga qo'yish"):
 >    sandbox'da `PADDLE_WEBHOOK_ENV=sandbox` va `PADDLE_TEST_ORG_IDS=<test
 >    tashkilot uuid>,…`; live'da `PADDLE_WEBHOOK_ENV=production`.
@@ -197,9 +203,11 @@ noto'g'ri Paddle'ni ochmasligi uchun).
 > `PADDLE_WEBHOOK_ENV` qo'yilmagan (yoki noto'g'ri yozilgan) funksiya hech kimga
 > hech narsa bermaydi va Paddle'ga **503** qaytaradi — shunda Paddle o'sha
 > event'ni keyinroq qayta yuboradi va siz qiymatni qo'ygach u kreditlanadi.
-> Refund va chargeback har doim o'tadi. Obunaning bekor qilinishi, pauzasi va
-> `past_due` holati ham kutmaydi — darhol yoziladi (faqat beradigan holatlar,
-> `active` va `trialing`, 503 bilan kutadi).
+> Refund va chargeback har doim o'tadi. Ish maydonida **allaqachon bor**
+> obunaning bekor qilinishi, pauzasi va `past_due` holati ham kutmaydi — darhol
+> yoziladi. Beradigan holatlar (`active`, `trialing`) va baza hali ko'rmagan
+> obunaning har qanday holati 503 bilan kutadi: yangi `past_due` yozuvi pullik
+> tarif hisoblanadi.
 > Paddle o'z qayta urinishlarini tugatib qo'ygan bo'lsa ham event yo'qolmaydi:
 > uni Paddle dashboard'idagi notification'lar (webhook yetkazishlari) ro'yxatidan
 > qo'lda qayta yuborish (replay) mumkin.
@@ -312,6 +320,13 @@ kelgani yo'q — va test karta (`4242 …`) hammaga ochiq. Command Center ham
 sandbox'da Sotib olish / tarif / API to'ldirish tugmalarini faqat
 `PADDLE_TEST_ORG_IDS` dagi ish maydonlariga ko'rsatadi (`deploy/.env.web.example`);
 ikkala ro'yxat bir xil bo'lishi kerak.
+
+**Himoyani ikki qavat qiling.** `PADDLE_TEST_ORG_IDS` dagi har bir test ish
+maydonini owner analytics hub'ida **internal** deb belgilang (u daromad va
+mijoz raqamlariga kirmaydi), va uning egasini do'st taklifi (friend invite /
+referal) havolalaridan uzoq tuting: test hisobi birovning havolasi orqali
+qo'shilmasin. 0291 sandbox to'lovini baribir hisobga olmaydi; bu — agar biror
+narsa noto'g'ri sozlansa, zaxira.
 
 Price id'lar ikki joyda turadi (Command Center env'ida — tugmalar uchun;
 Supabase secret'larida — kredit hisoblash uchun). Ikkalasi bir xil bo'lishi
@@ -477,6 +492,9 @@ kerak bo'lsa Credits sahifasidan `grant` qiling.
 | Webhook 401 | Secret noto'g'ri yoki `--no-verify-jwt` yo'q | 5-bo'lim |
 | `rejected: sandbox: this organization is not in PADDLE_TEST_ORG_IDS` | Sandbox'da ro'yxatda yo'q ish maydoni to'ladi | Test to‘lovi uchun kutilgan himoya. Ro‘yxat o‘zgarishi faqat yangi event’ga; eski event replay bilan tiklanmaydi. Haqiqiy live to‘lov bo‘lsa 5-bo‘limdagi terminal recovery tartibi |
 | `failed: PADDLE_WEBHOOK_ENV is not set …`, Paddle'da 503 | Funksiyada `PADDLE_WEBHOOK_ENV` yo'q | `supabase secrets set PADDLE_WEBHOOK_ENV=production` (yoki `sandbox`); Paddle qayta yuboradi |
+| Log: ``PADDLE_WEBHOOK_ENV must be exactly `production` or `sandbox` ``, hamma grant 503 | Qiymat noto'g'ri yozilgan — ko'pincha `live` (Dodo'ning so'zi), qo'shtirnoq yoki bo'sh joy | Aynan `production` yoki `sandbox` yozing: `supabase secrets set PADDLE_WEBHOOK_ENV=production`; qayta deploy; Paddle qayta yuboradi |
+| Log: `N entr(y/ies) in PADDLE_TEST_ORG_IDS are not organization uuids and were skipped` | Ro'yxatda xato uuid, yoki `;` bilan ajratilgan (ajratuvchi faqat vergul yoki bo'sh joy) | Har bir uuid'ni vergul bilan ajratib qayta yozing, ikki joyda ham (Supabase secret va GitHub variable) |
+| Sandbox'da yangi obunaning `past_due`/`canceled` holati 503, `PADDLE_WEBHOOK_ENV` qo'yilmagan | Baza ko'rmagan obuna: yangi `past_due` yozuvi pullik tarif bo'lardi | `PADDLE_WEBHOOK_ENV` ni qo'ying; Paddle qayta yuboradi |
 | `rejected: price … is not a credit pack` | Supabase'da `PADDLE_PRICE_*` yo'q yoki boshqa | `supabase secrets set …` |
 | `rejected: organization does not exist` | Tashkilot o'chirilgan / payload qo'lda yasalgan | Paddle'da refund yoki qo'lda `grant` |
 | `failed: purchase not recorded yet` | Refund xariddan oldin keldi | Kutish — Paddle qayta yuboradi |
