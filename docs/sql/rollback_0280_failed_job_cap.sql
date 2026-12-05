@@ -2,7 +2,7 @@
 -- out of the job start path.
 -- OWNER-APPLY: paste into the Supabase SQL editor. Nothing in the app runs it.
 --
--- WHAT COMES BACK: 0231's create_creative_job and workflow_advance_locked, 0226's start_workflow_run and 0192's api_creative_refusal,
+-- WHAT COMES BACK: 0231's create_creative_job, 0266's start_workflow_run and workflow_advance_locked, and 0192's api_creative_refusal,
 --   byte for byte, none of which counts refusals. Applying this re-opens the unbounded loop 0280 closed (a refused job releases its
 --   hold, so a customer pays nothing for it while a vendor may bill us): apply it only to undo a broken 0280, and apply 0280 again
 --   after.
@@ -28,8 +28,8 @@ declare
 begin
   for r in select * from (values
       ('public.create_creative_job(uuid, text, text, jsonb, text, text, numeric)', '4ec51098e77b61fdc03e3b027413eda2'),
-      ('public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)', 'e5a8329f633cb446618259c3f36bc34f'),
-      ('public.workflow_advance_locked(uuid, boolean)', '1f9eb83425828cb20d7061cf2b391efd'),
+      ('public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)', 'fde4420b78c69b63cb147b3447da983d'),
+      ('public.workflow_advance_locked(uuid, boolean)', '1f1d639454eb0b9b682d7fae3677e63d'),
       ('public.api_creative_refusal(text, text, text)', 'bc90eed67f261e1ac33a1b00a212e8b1')) v(sig, want) loop
     select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) into h from pg_proc p where p.oid = to_regprocedure(r.sig);
     if h is distinct from r.want then
@@ -242,7 +242,7 @@ $$;
 revoke all on function public.create_creative_job(uuid, text, text, jsonb, text, text, numeric) from public, anon, authenticated, service_role;
 grant execute on function public.create_creative_job(uuid, text, text, jsonb, text, text, numeric) to authenticated;
 
--- start_workflow_run: 0226's body, verbatim (0226_org_spender_everywhere.sql).
+-- start_workflow_run: 0266's body, verbatim (0266_geo_claim_carry.sql).
 create or replace function public.start_workflow_run(
   p_run uuid,
   p_workflow uuid,
@@ -261,6 +261,9 @@ declare
   total   numeric;
   acc     public.credit_accounts;
   st      record;
+  -- 0266: the starter's country, read once from this request's signed claim, and a step's country refusal.
+  geo_c   text;
+  geo_bad jsonb;
 begin
   if uid is null then
     raise exception 'forbidden' using errcode = '42501';
@@ -323,6 +326,18 @@ begin
   for st in select v, ord from jsonb_array_elements(w.steps) with ordinality as t(v, ord) loop
     perform public.adult_attestation_gate(uid, st.v ->> 'model');
   end loop;
+  -- 0266: a later step is made at an advance, often from no visitor's request (the worker's poll, another member's page), where the
+  -- country gate has no claim of the starter's to read. The country is read HERE, in the starter's own request, from the claim our
+  -- web server signed for this person (geo_claim_country; never a parameter or an input), and every step's model is asked the
+  -- gate's own question (creative_geo_refusal) before the account is read or anything held: a run the gate would refuse at a later
+  -- step is refused now, by name.
+  geo_c := public.geo_claim_country();
+  for st in select v, ord from jsonb_array_elements(w.steps) with ordinality as t(v, ord) loop
+    geo_bad := public.creative_geo_refusal(st.v ->> 'model', geo_c);
+    if geo_bad is not null then
+      perform public.creative_refuse(geo_bad ->> 'reason', format('step %s: %s', st.ord, geo_bad ->> 'detail'));
+    end if;
+  end loop;
   -- 0174: named, before the generic 'unpriced': which steps need the Studio's acknowledgement (workflow_quote_steps).
   if exists (select 1 from jsonb_array_elements(q -> 'steps') e where e.value ->> 'reason' = 'acknowledgement_required') then
     perform public.creative_refuse('acknowledgement_required',
@@ -352,6 +367,11 @@ begin
     (id, org_id, workflow_id, workflow_name, workflow_version, inputs, max_credits, request_hash, started_by)
   values
     (p_run, w.org_id, w.id, w.name, w.version, vals, round(total, 2), hash_, uid);
+  -- 0266: the country this run's steps carry to the gate, until the run's own deadline (created_at + 24 hours, the bound
+  -- workflow_advance_locked ends a run at: confirmation_expired). Written once, for a new run; never updated, never read for another run.
+  if geo_c is not null then
+    insert into public.creative_geo_carry (workflow_run_id, country, recorded_by) values (p_run, geo_c, uid);
+  end if;
   for st in select v, ord from jsonb_array_elements(w.steps) with ordinality as t(v, ord) loop
     insert into public.workflow_run_steps (run_id, step_index, org_id, capability, model, params, quoted_credits)
     values (p_run, st.ord - 1, w.org_id, st.v ->> 'capability', st.v ->> 'model',
@@ -366,7 +386,7 @@ $$;
 revoke all on function public.start_workflow_run(uuid, uuid, integer, jsonb, numeric) from public, anon, authenticated, service_role;
 grant execute on function public.start_workflow_run(uuid, uuid, integer, jsonb, numeric) to authenticated;
 
--- workflow_advance_locked: 0231's body, verbatim (0231_cancel_audit.sql).
+-- workflow_advance_locked: 0266's body, verbatim (0266_geo_claim_carry.sql).
 create or replace function public.workflow_advance_locked(p_run uuid, p_strict boolean default false)
   returns void
   language plpgsql volatile security definer set search_path = public, pg_temp as $$
@@ -520,10 +540,15 @@ begin
         -- 0231 (Breach 0231-R4-1): create_creative_job takes a wf: key only when it is the one named here, for this call only (the
         -- block's rollback puts the setting back on a refusal, and it is cleared right after).
         perform set_config('nightshift.workflow_step_key', 'wf:' || r.id::text || ':' || s.step_index::text, true);
+        -- 0266: and in a row only a definer can write (creative_geo_carry_marks, this transaction's id), the one mark the country
+        -- gate accepts for carrying the run's recorded country to this step's job (a setting any connection can name is not one).
+        insert into public.creative_geo_carry_marks (txid, workflow_run_id, step_index) values (txid_current(), r.id, s.step_index);
         out_ := public.create_creative_job(
           r.org_id, s.capability, s.model, params, 'exact',
           'wf:' || r.id::text || ':' || s.step_index::text, s.quoted_credits);
         perform set_config('nightshift.workflow_step_key', '', true);   -- 0231
+        delete from public.creative_geo_carry_marks
+         where txid = txid_current() and workflow_run_id = r.id and step_index = s.step_index;   -- 0266
         -- 0192: the session is the viewer's again (on a refusal the block's rollback puts the claims back by itself).
         perform set_config('request.jwt.claims', coalesce(saved_c, ''), true);
         perform set_config('request.jwt.claim.sub', coalesce(saved_s, ''), true);
@@ -695,8 +720,8 @@ declare
 begin
   for r in select * from (values
       ('public.create_creative_job(uuid, text, text, jsonb, text, text, numeric)', '88c83aa87050731c96ce8a0a5bb28b0a'),
-      ('public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)', '04d4ac338fbce93ceec279aac3fce89d'),
-      ('public.workflow_advance_locked(uuid, boolean)', '37fda6dc6caf182483f10314d166579c'),
+      ('public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)', 'a365c34a0808569b6326f850503b3c12'),
+      ('public.workflow_advance_locked(uuid, boolean)', '4c76f2001e62087c25816efa1e4de222'),
       ('public.api_creative_refusal(text, text, text)', '2553f7ab2715949762b6fc6fd7cf3300')) v(sig, want) loop
     if (select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc p where p.oid = to_regprocedure(r.sig)) is distinct from r.want then
       raise exception 'rollback 0280 end state: % is not its earlier body', r.sig;

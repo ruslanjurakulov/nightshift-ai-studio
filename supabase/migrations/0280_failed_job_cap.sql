@@ -69,8 +69,8 @@
 --   index creative_jobs_failed_window_idx (org_id, status, finished_at): the count reads only that window.
 --   create_creative_job (0231's body): the gate after the idempotent replay (a job already made is answered, never refused) and
 --     BEFORE the expiry sweep, the routing, the price, the acknowledgement, the ceiling, the hold and the job row. Nothing is held.
---   start_workflow_run (0226's body): the same gate after the run's replay and before the run row; nothing is held.
---   workflow_advance_locked (0231's body): a step whose job is refused by the gate WAITS (like run_limit_reached: the window
+--   start_workflow_run (0266's body): the same gate after the run's replay and before the run row; nothing is held.
+--   workflow_advance_locked (0266's body): a step whose job is refused by the gate WAITS (like run_limit_reached: the window
 --     moves on its own) under its own word 'failed_job_limit', not as "your plan's runs are busy" (CLAUDE.md rule 5).
 --   api_creative_refusal (0192's body): NS429 failed_job_limit answers 429 failed_job_limit with the count, the limit and
 --     retry_at, and the remedy (change the prompt or the input, try after the time, or contact support). The MCP server
@@ -84,8 +84,9 @@
 --   once 5 are recorded, however many race. tests/security/test_sec_failed_job_cap.py measures this.
 --
 -- REPLACES (md5 drift guard: the live body, or this file's own on a replay; whitespace runs folded with [[:space:]]+):
---   create_creative_job 88c83aa87050731c96ce8a0a5bb28b0a (0231), start_workflow_run 04d4ac338fbce93ceec279aac3fce89d (0226),
---   workflow_advance_locked 37fda6dc6caf182483f10314d166579c (0231), api_creative_refusal 2553f7ab2715949762b6fc6fd7cf3300 (0192).
+--   create_creative_job 88c83aa87050731c96ce8a0a5bb28b0a (0231), start_workflow_run a365c34a0808569b6326f850503b3c12 (0266),
+--   workflow_advance_locked 4c76f2001e62087c25816efa1e4de222 (0266), api_creative_refusal 2553f7ab2715949762b6fc6fd7cf3300 (0192). 0266 (a start's country carried,
+--   live) replaced the two workflow bodies after this file was first built on 0226's and 0231's; it is rebuilt on 0266's.
 --   Signatures, SECURITY DEFINER (or not), the pinned search_path and the grants stay as they were (restated below).
 -- NOT CHANGED: workflow_quote_steps (a quote holds nothing and is not refused; start is), quote_creative_job, creative_price,
 --   every price, hold and ledger rule, every model's availability, the worker, Film Studio.
@@ -95,12 +96,12 @@
 --   EXECUTE whose backslashes are a token that replace() turns back into chr(92). Its source, and its md5, is 0192's plus the hunk.
 --
 -- REPLAY. This file replays onto itself (drift guards accept its own bodies; create index if not exists). The EARLIER files do
---   not all protect it: 0192's, 0226's and 0231's guards refuse this file's bodies (loud), but 0083, 0073 and 0036 have none, and
+--   not all protect it: 0192's, 0231's and 0266's guards refuse this file's bodies (loud), but 0083, 0073 and 0036 have none, and
 --   re-running one SILENTLY puts back an older body without the gate. Undo 0280 (its rollback) before re-running any of them, then
 --   apply 0280 again, and run the Verify query below.
 --
 -- NUMBER. 0280, assigned by the coordinator; first written as 0175, then 0177, on bodies (0174's and 0083's) that are no longer the
---   live ones. Needs 0020, 0036, 0083, 0192, 0215, 0226, 0231.
+--   live ones. Needs 0020, 0036, 0083, 0192, 0215, 0226, 0231, 0266.
 --
 -- WHAT TO VERIFY BEFORE YOU APPLY (read-only):
 --   select p.oid::regprocedure, md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc p
@@ -108,7 +109,7 @@
 --                    'public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)'::regprocedure,
 --                    'public.workflow_advance_locked(uuid, boolean)'::regprocedure,
 --                    'public.api_creative_refusal(text, text, text)'::regprocedure);
---   expected BEFORE the four md5s under REPLACES; AFTER 4ec51098e77b61fdc03e3b027413eda2, e5a8329f633cb446618259c3f36bc34f, 1f9eb83425828cb20d7061cf2b391efd, bc90eed67f261e1ac33a1b00a212e8b1 (this file).
+--   expected BEFORE the four md5s under REPLACES; AFTER 4ec51098e77b61fdc03e3b027413eda2, fde4420b78c69b63cb147b3447da983d, 1f1d639454eb0b9b682d7fae3677e63d, bc90eed67f261e1ac33a1b00a212e8b1 (this file).
 -- Undo: docs/sql/rollback_0280_failed_job_cap.sql (owner-applied). It puts the four earlier bodies back and drops the two new
 --   functions and the index. No row is written by this file, so there is nothing else to undo.
 
@@ -129,11 +130,14 @@ begin
   if to_regprocedure('public.is_org_spender(uuid, text)') is null then
     raise exception '0280 is built on 0226''s and 0231''s bodies: apply 0215, 0226 and 0231 first';
   end if;
+  if to_regclass('public.creative_geo_carry') is null then
+    raise exception '0280 is built on 0266''s start_workflow_run and workflow_advance_locked: apply 0266_geo_claim_carry.sql first';
+  end if;
   -- The four bodies this file replaces: the live one it was built on, or this file's own (a replay).
   for r in select * from (values
       ('public.create_creative_job(uuid, text, text, jsonb, text, text, numeric)', '88c83aa87050731c96ce8a0a5bb28b0a', '4ec51098e77b61fdc03e3b027413eda2', '0231'),
-      ('public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)', '04d4ac338fbce93ceec279aac3fce89d', 'e5a8329f633cb446618259c3f36bc34f', '0226'),
-      ('public.workflow_advance_locked(uuid, boolean)', '37fda6dc6caf182483f10314d166579c', '1f9eb83425828cb20d7061cf2b391efd', '0231'),
+      ('public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)', 'a365c34a0808569b6326f850503b3c12', 'fde4420b78c69b63cb147b3447da983d', '0266'),
+      ('public.workflow_advance_locked(uuid, boolean)', '4c76f2001e62087c25816efa1e4de222', '1f1d639454eb0b9b682d7fae3677e63d', '0266'),
       ('public.api_creative_refusal(text, text, text)', '2553f7ab2715949762b6fc6fd7cf3300', 'bc90eed67f261e1ac33a1b00a212e8b1', '0192')) v(sig, was, now_, src) loop
     select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) into h from pg_proc p where p.oid = to_regprocedure(r.sig);
     if h is null or h <> all (array[r.was, r.now_]) then
@@ -444,7 +448,7 @@ revoke all on function public.create_creative_job(uuid, text, text, jsonb, text,
 grant execute on function public.create_creative_job(uuid, text, text, jsonb, text, text, numeric) to authenticated;
 
 -- ───────────────────────────────────────────────────────────────────────────
--- 3. Workflows: 0226's start_workflow_run, one marked hunk
+-- 3. Workflows: 0266's start_workflow_run, one marked hunk
 -- ───────────────────────────────────────────────────────────────────────────
 
 create or replace function public.start_workflow_run(
@@ -465,6 +469,9 @@ declare
   total   numeric;
   acc     public.credit_accounts;
   st      record;
+  -- 0266: the starter's country, read once from this request's signed claim, and a step's country refusal.
+  geo_c   text;
+  geo_bad jsonb;
 begin
   if uid is null then
     raise exception 'forbidden' using errcode = '42501';
@@ -531,6 +538,18 @@ begin
   for st in select v, ord from jsonb_array_elements(w.steps) with ordinality as t(v, ord) loop
     perform public.adult_attestation_gate(uid, st.v ->> 'model');
   end loop;
+  -- 0266: a later step is made at an advance, often from no visitor's request (the worker's poll, another member's page), where the
+  -- country gate has no claim of the starter's to read. The country is read HERE, in the starter's own request, from the claim our
+  -- web server signed for this person (geo_claim_country; never a parameter or an input), and every step's model is asked the
+  -- gate's own question (creative_geo_refusal) before the account is read or anything held: a run the gate would refuse at a later
+  -- step is refused now, by name.
+  geo_c := public.geo_claim_country();
+  for st in select v, ord from jsonb_array_elements(w.steps) with ordinality as t(v, ord) loop
+    geo_bad := public.creative_geo_refusal(st.v ->> 'model', geo_c);
+    if geo_bad is not null then
+      perform public.creative_refuse(geo_bad ->> 'reason', format('step %s: %s', st.ord, geo_bad ->> 'detail'));
+    end if;
+  end loop;
   -- 0174: named, before the generic 'unpriced': which steps need the Studio's acknowledgement (workflow_quote_steps).
   if exists (select 1 from jsonb_array_elements(q -> 'steps') e where e.value ->> 'reason' = 'acknowledgement_required') then
     perform public.creative_refuse('acknowledgement_required',
@@ -560,6 +579,11 @@ begin
     (id, org_id, workflow_id, workflow_name, workflow_version, inputs, max_credits, request_hash, started_by)
   values
     (p_run, w.org_id, w.id, w.name, w.version, vals, round(total, 2), hash_, uid);
+  -- 0266: the country this run's steps carry to the gate, until the run's own deadline (created_at + 24 hours, the bound
+  -- workflow_advance_locked ends a run at: confirmation_expired). Written once, for a new run; never updated, never read for another run.
+  if geo_c is not null then
+    insert into public.creative_geo_carry (workflow_run_id, country, recorded_by) values (p_run, geo_c, uid);
+  end if;
   for st in select v, ord from jsonb_array_elements(w.steps) with ordinality as t(v, ord) loop
     insert into public.workflow_run_steps (run_id, step_index, org_id, capability, model, params, quoted_credits)
     values (p_run, st.ord - 1, w.org_id, st.v ->> 'capability', st.v ->> 'model',
@@ -575,7 +599,7 @@ revoke all on function public.start_workflow_run(uuid, uuid, integer, jsonb, num
 grant execute on function public.start_workflow_run(uuid, uuid, integer, jsonb, numeric) to authenticated;
 
 -- ───────────────────────────────────────────────────────────────────────────
--- 4. A waiting workflow step: 0231's workflow_advance_locked, one marked hunk
+-- 4. A waiting workflow step: 0266's workflow_advance_locked, one marked hunk
 -- ───────────────────────────────────────────────────────────────────────────
 
 create or replace function public.workflow_advance_locked(p_run uuid, p_strict boolean default false)
@@ -731,10 +755,15 @@ begin
         -- 0231 (Breach 0231-R4-1): create_creative_job takes a wf: key only when it is the one named here, for this call only (the
         -- block's rollback puts the setting back on a refusal, and it is cleared right after).
         perform set_config('nightshift.workflow_step_key', 'wf:' || r.id::text || ':' || s.step_index::text, true);
+        -- 0266: and in a row only a definer can write (creative_geo_carry_marks, this transaction's id), the one mark the country
+        -- gate accepts for carrying the run's recorded country to this step's job (a setting any connection can name is not one).
+        insert into public.creative_geo_carry_marks (txid, workflow_run_id, step_index) values (txid_current(), r.id, s.step_index);
         out_ := public.create_creative_job(
           r.org_id, s.capability, s.model, params, 'exact',
           'wf:' || r.id::text || ':' || s.step_index::text, s.quoted_credits);
         perform set_config('nightshift.workflow_step_key', '', true);   -- 0231
+        delete from public.creative_geo_carry_marks
+         where txid = txid_current() and workflow_run_id = r.id and step_index = s.step_index;   -- 0266
         -- 0192: the session is the viewer's again (on a refusal the block's rollback puts the claims back by itself).
         perform set_config('request.jwt.claims', coalesce(saved_c, ''), true);
         perform set_config('request.jwt.claim.sub', coalesce(saved_s, ''), true);
@@ -932,8 +961,8 @@ declare
 begin
   for r in select * from (values
       ('public.create_creative_job(uuid, text, text, jsonb, text, text, numeric)', '4ec51098e77b61fdc03e3b027413eda2'),
-      ('public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)', 'e5a8329f633cb446618259c3f36bc34f'),
-      ('public.workflow_advance_locked(uuid, boolean)', '1f9eb83425828cb20d7061cf2b391efd'),
+      ('public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)', 'fde4420b78c69b63cb147b3447da983d'),
+      ('public.workflow_advance_locked(uuid, boolean)', '1f1d639454eb0b9b682d7fae3677e63d'),
       ('public.api_creative_refusal(text, text, text)', 'bc90eed67f261e1ac33a1b00a212e8b1'),
       ('public.creative_failed_job_codes()', 'd677baf7f22b8d239252159aaf3e09ca'),
       ('public.creative_failed_job_gate(uuid)', '7c3d2a96ef9fdceea374acbc42a14a48')) v(sig, want) loop
@@ -977,9 +1006,9 @@ end $$;
 --   (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc
 --     where oid = 'public.create_creative_job(uuid,text,text,jsonb,text,text,numeric)'::regprocedure) = '4ec51098e77b61fdc03e3b027413eda2' as job_gate,
 --   (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc
---     where oid = 'public.start_workflow_run(uuid,uuid,integer,jsonb,numeric)'::regprocedure) = 'e5a8329f633cb446618259c3f36bc34f'         as workflow_start_gate,
+--     where oid = 'public.start_workflow_run(uuid,uuid,integer,jsonb,numeric)'::regprocedure) = 'fde4420b78c69b63cb147b3447da983d'         as workflow_start_gate,
 --   (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc
---     where oid = 'public.workflow_advance_locked(uuid,boolean)'::regprocedure) = '1f9eb83425828cb20d7061cf2b391efd'                        as workflow_wait_word,
+--     where oid = 'public.workflow_advance_locked(uuid,boolean)'::regprocedure) = '1f1d639454eb0b9b682d7fae3677e63d'                        as workflow_wait_word,
 --   (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc
 --     where oid = 'public.api_creative_refusal(text,text,text)'::regprocedure) = 'bc90eed67f261e1ac33a1b00a212e8b1'                         as api_answer,
 --   public.creative_failed_job_codes() = array['policy','source_too_large']                                         as counted_codes,

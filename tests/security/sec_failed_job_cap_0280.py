@@ -20,9 +20,9 @@ from typing import Dict
 BODIES = (
     ("public.create_creative_job(uuid, text, text, jsonb, text, text, numeric)", "0231",
      "88c83aa87050731c96ce8a0a5bb28b0a", "4ec51098e77b61fdc03e3b027413eda2"),
-    ("public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)", "0226",
-     "04d4ac338fbce93ceec279aac3fce89d", "e5a8329f633cb446618259c3f36bc34f"),
-    ("public.workflow_advance_locked(uuid, boolean)", "0231", "37fda6dc6caf182483f10314d166579c", "1f9eb83425828cb20d7061cf2b391efd"),
+    ("public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)", "0266",
+     "a365c34a0808569b6326f850503b3c12", "fde4420b78c69b63cb147b3447da983d"),
+    ("public.workflow_advance_locked(uuid, boolean)", "0266", "4c76f2001e62087c25816efa1e4de222", "1f1d639454eb0b9b682d7fae3677e63d"),
     ("public.api_creative_refusal(text, text, text)", "0192", "2553f7ab2715949762b6fc6fd7cf3300", "bc90eed67f261e1ac33a1b00a212e8b1"),
 )
 

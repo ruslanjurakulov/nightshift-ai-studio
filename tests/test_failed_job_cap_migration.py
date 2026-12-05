@@ -37,8 +37,8 @@ TOKEN = "<0280:backslash>"
 # name -> (the file it was built on, md5 before (the live body), md5 after)
 REPLACED = {
     "create_creative_job": ("0231_cancel_audit.sql", "88c83aa87050731c96ce8a0a5bb28b0a", "4ec51098e77b61fdc03e3b027413eda2"),
-    "start_workflow_run": ("0226_org_spender_everywhere.sql", "04d4ac338fbce93ceec279aac3fce89d", "e5a8329f633cb446618259c3f36bc34f"),
-    "workflow_advance_locked": ("0231_cancel_audit.sql", "37fda6dc6caf182483f10314d166579c", "1f9eb83425828cb20d7061cf2b391efd"),
+    "start_workflow_run": ("0266_geo_claim_carry.sql", "a365c34a0808569b6326f850503b3c12", "fde4420b78c69b63cb147b3447da983d"),
+    "workflow_advance_locked": ("0266_geo_claim_carry.sql", "4c76f2001e62087c25816efa1e4de222", "1f1d639454eb0b9b682d7fae3677e63d"),
     "api_creative_refusal": ("0192_adult_attestation.sql", "2553f7ab2715949762b6fc6fd7cf3300", "bc90eed67f261e1ac33a1b00a212e8b1"),
 }
 NEW_FUNCTIONS = {
