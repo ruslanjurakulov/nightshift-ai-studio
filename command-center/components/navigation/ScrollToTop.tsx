@@ -1,20 +1,20 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
 import { ArrowUp } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 
 /** Past two screens, the header is far enough away to want a shortcut back. */
 const SHOW_AFTER = 2;
-/** ...and only once the person has scrolled back UP this far (px): going down, the button would sit on the end of the content. */
+/** The floating shortcut appears after scrolling back up by this many pixels. */
 const UP_BY = 24;
 
 /**
  * Back to the top of a long page (logs, the audit trail, a video's detail).
  *
- * It shows itself when you scroll back up on a long page and steps away while
- * you read downwards, so it is never parked over the colour hint, a "Cancel" at
- * the right edge or the last line of a page you are still reading.
+ * The floating shortcut shows after scrolling back up. On ordinary phone
+ * pages the docked shortcut sits at the foot of the page and can be used
+ * when the reader reaches it.
  *
  * Hidden means invisible and unclickable, not gone: it stays in the tab order
  * and the accessibility tree, so Tab or End at the bottom of a page still reaches
@@ -25,7 +25,7 @@ const UP_BY = 24;
  */
 export function ScrollToTop({ dock = false }: { dock?: boolean }) {
   const { t } = useI18n();
-  const [visible, setVisible] = useState(false);
+  const [position, setPosition] = useState<"near-top" | "reading" | "returning">("near-top");
 
   useEffect(() => {
     let frame = 0;
@@ -37,7 +37,7 @@ export function ScrollToTop({ dock = false }: { dock?: boolean }) {
       if (y < last) up += last - y;
       else if (y > last) up = 0;
       last = y;
-      setVisible(y > window.innerHeight * SHOW_AFTER && up >= UP_BY);
+      setPosition(y <= window.innerHeight * SHOW_AFTER ? "near-top" : up >= UP_BY ? "returning" : "reading");
     }
     function onScroll() {
       if (!frame) frame = window.requestAnimationFrame(update);
@@ -52,7 +52,10 @@ export function ScrollToTop({ dock = false }: { dock?: boolean }) {
     };
   }, []);
 
-  function toTop() {
+  function toTop(event: MouseEvent<HTMLButtonElement>) {
+    if (getComputedStyle(event.currentTarget).position === "absolute") {
+      document.getElementById("main")?.focus({ preventScroll: true });
+    }
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
   }
@@ -63,7 +66,8 @@ export function ScrollToTop({ dock = false }: { dock?: boolean }) {
       onClick={toTop}
       aria-label={t.navigation.scrollTop}
       title={t.navigation.scrollTop}
-      data-hidden={visible ? undefined : "true"}
+      data-hidden={position === "returning" ? undefined : "true"}
+      data-deep={position === "near-top" ? undefined : "true"}
       data-dock={dock ? "true" : undefined}
       className="scroll-top"
     >

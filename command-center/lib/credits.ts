@@ -82,8 +82,8 @@ export interface CreditTransaction {
   id: number;
   kind: CreditTxnKind;
   amount: number;
-  balanceAfter: number;
-  reservedAfter: number;
+  balanceAfter: number | null;
+  reservedAfter: number | null;
   jobId: string | null;
   note: string | null;
   createdAt: string;
@@ -454,8 +454,8 @@ export function coerceTransactions(rows: unknown): CreditTransaction[] {
         id,
         kind: r.kind as CreditTxnKind,
         amount,
-        balanceAfter: finite(r.balance_after) ?? 0,
-        reservedAfter: finite(r.reserved_after) ?? 0,
+        balanceAfter: finite(r.balance_after),
+        reservedAfter: finite(r.reserved_after),
         jobId: typeof r.job_id === "string" && r.job_id ? r.job_id : null,
         note: typeof r.note === "string" && r.note ? r.note : null,
         createdAt: typeof r.created_at === "string" ? r.created_at : "",

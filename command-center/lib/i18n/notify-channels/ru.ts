@@ -4,6 +4,7 @@ export const notifyChannelsRu: NotifyChannelsDictionary = {
   title: "Уведомления",
   sub: "Получайте короткое сообщение в Telegram, когда что-то требует вашего внимания. В сообщении одна фраза и ссылка обратно сюда: никаких названий, промптов и файлов.",
   telegram: "Telegram",
+  readFailed: "Не удалось загрузить настройки Telegram.",
   connect: "Подключить Telegram",
   connectAnother: "Подключить ещё один чат",
   opening: "Открываем…",
@@ -35,6 +36,7 @@ export const notifyChannelsRu: NotifyChannelsDictionary = {
   disconnect: "Отключить",
   disconnectAsk: "Отключить этот чат? Сообщения там приходить перестанут.",
   disconnectYes: "Отключить",
+  disconnected: "Чат отключён. Nightshift больше не отправляет в него сообщения.",
   keep: "Оставить",
   eventsTitle: "Присылать сообщение, когда",
   events: {

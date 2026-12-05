@@ -105,6 +105,7 @@ export function PayPanel({ p, suggested, onDone }: { p: ProviderView; suggested:
       message: t.ownerSafety.topupBody,
       confirmLabel: t.ownerSafety.topupConfirm,
       tone: "primary",
+      focusTitleWhenCancelClipped: true,
       details: [
         { label: t.ownerSafety.dProvider, value: p.name },
         { label: t.ownerSafety.dAmount, value: shown },
@@ -192,6 +193,7 @@ export function BulkPay({ providers, onDone }: { providers: ProviderView[]; onDo
   const toast = useToast();
   const { confirm, dialog } = useConfirm();
   const lock = useRef(false);
+  const selectionSaves = useRef(new Map<string, { confirmed: boolean; desired: boolean }>());
   const [days, setDays] = useState(30);
   const [cap, setCap] = useState("");
   const [selected, setSelected] = useState<Set<string>>(
@@ -229,10 +231,29 @@ export function BulkPay({ providers, onDone }: { providers: ProviderView[]; onDo
 
   async function toggle(id: string, next: boolean) {
     setIn(id, next);
-    const out = await saveSetting(id, { include_in_bulk: next });
-    if (!out.ok) {
-      setIn(id, !next);
-      toast.error(operatorFailureText(t, out, t.ownerSafety.settingFailed), { title: providers.find((p) => p.id === id)?.name });
+    const active = selectionSaves.current.get(id);
+    if (active) {
+      active.desired = next;
+      return;
+    }
+
+    // A slow earlier write must finish before the latest selection for this provider is sent.
+    const save = { confirmed: !next, desired: next };
+    selectionSaves.current.set(id, save);
+    try {
+      let desired: boolean;
+      do {
+        desired = save.desired;
+        const out = await saveSetting(id, { include_in_bulk: desired });
+        if (out.ok) {
+          save.confirmed = desired;
+        } else if (save.desired === desired) {
+          setIn(id, save.confirmed);
+          toast.error(operatorFailureText(t, out, t.ownerSafety.settingFailed), { title: providers.find((p) => p.id === id)?.name });
+        }
+      } while (save.desired !== desired);
+    } finally {
+      selectionSaves.current.delete(id);
     }
   }
 
@@ -248,6 +269,7 @@ export function BulkPay({ providers, onDone }: { providers: ProviderView[]; onDo
       message: t.ownerSafety.topupBody,
       confirmLabel: t.ownerSafety.topupConfirm,
       tone: "primary",
+      focusTitleWhenCancelClipped: true,
       details: [
         { label: t.ownerSafety.dProvider, value: item.name },
         { label: t.ownerSafety.dAmount, value: shown },
@@ -305,7 +327,7 @@ export function BulkPay({ providers, onDone }: { providers: ProviderView[]; onDo
         </label>
       </div>
 
-      <div>
+      <div className="g5-plan-container">
         <div aria-hidden className="g5-plan-head">
           <span />
           <span>{t.billing.colProvider}</span>
@@ -320,17 +342,16 @@ export function BulkPay({ providers, onDone }: { providers: ProviderView[]; onDo
             const line = lineOf.get(p.id);
             return (
               <li key={p.id} className="g5-plan-row" data-off={on ? undefined : "true"}>
-                <div className="g5-plan-name">
+                <label className="g5-plan-name">
                   <input
                     type="checkbox"
                     checked={on}
                     onChange={(e) => toggle(p.id, e.target.checked)}
-                    aria-label={p.name}
                     className="size-5 shrink-0"
                     style={{ accentColor: "var(--ns-act)" }}
                   />
                   <span>{p.name}</span>
-                </div>
+                </label>
                 <div className="g5-plan-cell">
                   <span className="g5-k">{t.billing.colBurn}</span>
                   {p.usdPerDay === null ? t.billing.needUnpriced : money(p.usdPerDay)}

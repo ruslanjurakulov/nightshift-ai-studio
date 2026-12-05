@@ -13,6 +13,10 @@ alert ``film:spend:*`` (modules/operator_bot/sources.py ``film_spend_for``, anal
 * "estimated (highest variant)": the same for a model priced in variants (pricing.variants.prices: resolution, image
   size, quality, audio), at the dearest variant that states a figure: which one the vendor billed is not read, and a cap
   watcher must not guess low. A variant table with no figure is unknown, never the base figure;
+* "failed call(s) kept apart": a call that delivered nothing (price_source failed_call), at what was asked times the
+  registry figure, the most it costs if the vendor bills it at all. Never added into the known cost and never changing its
+  label (Billing reads such a call as billing unknown); the lines are judged on the known cost plus this, because a cap
+  watcher must not guess low. A failed call with no or a 0 quantity (a picture) is an unknown line, never USD 0;
 * "unknown": no quantity, no figure for the model, another unit, or a finished take with no cost row at all. NEVER
   counted as 0: the total is the known sum plus the unknown lines, and for those the vendor's billing page is the
   only measure.
@@ -37,6 +41,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from modules import log_redaction  # noqa: E402
+from modules.operator_bot import analysis  # noqa: E402
 from modules.operator_bot.config import FilmSpendConfigError, OperatorConfig, parse_film_spend_thresholds  # noqa: E402
 from modules.operator_bot.sources import OperatorSources  # noqa: E402
 
@@ -51,6 +56,10 @@ STATE = {"not_recorded": "not recorded", "unknown": "unknown", "pending": "in fl
          "no_job": "no vendor call"}
 
 
+def _failed(n, usd) -> str:
+    return f"{n} failed call(s) kept apart: up to {_usd(usd)} if the vendor bills what was asked"
+
+
 def _usd(value) -> str:
     return f"USD {float(value):,.2f}"
 
@@ -60,22 +69,34 @@ def render(film: dict, warn, stop) -> list[str]:
     out = [f"Film {film['film_id']} (org {str(film.get('org_id') or '?')[:8]})",
            f"Lines: warn {_usd(warn)}, stop {_usd(stop)} (NIGHTSHIFT_FILM_SPEND_WARN_USD / NIGHTSHIFT_FILM_SPEND_STOP_USD)",
            f"Known vendor cost: {_usd(film['usd'])}, {BASIS.get(film.get('basis'), BASIS[None])}"
-           + (f"; plus {film['unknown']} unknown line(s), NOT counted" if film.get("unknown") else ""),
-           "Takes (kind, attempt, status, vendor cost):"]
+           + (f"; plus {_failed(film.get('failed_calls') or 0, film['failed_estimate_usd'])}, NOT in the known cost"
+              if film.get("failed_estimate_usd") is not None else "")
+           + (f"; plus {film['unknown']} unknown line(s), NOT counted" if film.get("unknown") else "")]
+    watched = analysis.film_spend_watched(film)
+    if film.get("failed_estimate_usd") is not None:
+        out.append(f"Judged against the lines: {_usd(watched)} (the known cost plus the failed calls)")
+    out.append("Takes (kind, attempt, status, vendor cost):")
     for t in film.get("takes") or []:
         if t["state"] in STATE:
             cost = STATE[t["state"]]
+            if t.get("failed_estimate_usd") is not None:
+                # A take of failed and unknown lines only: its failed calls are in the film's judged total, so said here too.
+                cost += f", plus {_failed(t.get('failed_calls') or 0, t['failed_estimate_usd'])}"
+        elif t["state"] == "failed_call":
+            cost = _failed(t.get("failed_calls") or 0, t["failed_estimate_usd"])
         else:
             cost = f"{_usd(t['usd'])} {BASIS.get(t.get('basis'), '')}".rstrip()
+            if t.get("failed_estimate_usd") is not None:
+                cost += f", plus {_failed(t.get('failed_calls') or 0, t['failed_estimate_usd'])}"
             if t.get("unknown"):
                 cost += f", plus {t['unknown']} unknown line(s)"
         out.append(f"  {t.get('kind') or '?':<10} {t.get('attempt') or '?'!s:<3} {t.get('status') or '?':<11} {cost}")
     if not film.get("takes"):
         out.append("  (no takes yet)")
-    if film["usd"] >= stop:
+    if watched >= stop:
         out.append("AT OR ABOVE THE STOP LINE: stop the film by hand now (runbook step 6): the workspace switch off, then "
                    "film_cancel_segment, then NIGHTSHIFT_FILM_WORKER empty and redeploy.")
-    elif film["usd"] >= warn:
+    elif watched >= warn:
         out.append("At or above the warn line: check again after the next take.")
     else:
         out.append("Below the warn line.")

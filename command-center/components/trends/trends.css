@@ -62,9 +62,8 @@
   text-align: center;
   font-size: 0.8rem;
   color: var(--color-fg);
-  background:
-    radial-gradient(120% 80% at 20% 0%, color-mix(in srgb, var(--tr-hue) 55%, transparent), transparent 70%),
-    linear-gradient(160deg, color-mix(in srgb, var(--tr-hue) 30%, var(--color-panel-2)), var(--color-panel-2));
+  /* Flat in mono: a trend with no picture is a grey tile with its words, no wash in the kind's hue. */
+  background: var(--color-panel-2);
 }
 .tr-card { --tr-hue: var(--ns-amber, var(--color-primary)); }
 .tr-card[data-kind="image"] { --tr-hue: var(--color-info, var(--color-secondary)); }

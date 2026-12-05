@@ -121,6 +121,51 @@ export function runwayProvidersTable(d: D, rows: ProviderRunway[], asOf: number,
   };
 }
 
+/** How each column's numbers are shown, beside the columns they format (the page maps a kind to a locale formatter). One list
+ *  per table, the same length as its columns (a test holds them to it): a column added without its entry once printed a
+ *  failed-call count as dollars and the 7-day spend without its $. */
+export type RunwayColumnFormat = "usd" | "count" | "units" | "days" | undefined;
+
+export const RUNWAY_PROVIDER_FORMATS: readonly RunwayColumnFormat[] = [
+  undefined, // provider
+  undefined, // status
+  "usd", // left
+  undefined, // left basis
+  "usd", // bought
+  "usd", // used since the first top-up
+  "usd", // 24 h
+  "usd", // 7 days
+  "usd", // burn per day
+  "days", // runs out
+  undefined, // runs out range (text)
+  undefined, // notes
+];
+
+export const RUNWAY_MODEL_FORMATS: readonly RunwayColumnFormat[] = [
+  undefined, // provider
+  undefined, // model
+  "count", // jobs 24 h
+  "count", // jobs 7 days
+  "units", // units 7 days
+  undefined, // unit
+  "count", // probes 7 days
+  "count", // failed calls 7 days
+  "usd", // spent 7 days
+  undefined, // spend basis
+  undefined, // last job
+  undefined, // last outcome
+];
+
+/** The 7-day spend's basis, only where something was measured or estimated: a model whose Studio rows are failed calls only, or
+ *  whose cost rows could not be read, has no figure behind its unknown spend, so no "vendor's bill" is claimed for it. */
+function spendBasis(d: D, m: ProviderRunway["models"][number]): string {
+  if (m.failedCalls7d === null) return "";
+  if (m.usd7dPriced > 0) return m.usd7dEstimate ? d.runwayIsEstimate : d.runwayBilled;
+  if (m.usd7d !== null) return "";
+  if (m.usd7dEstimate) return d.runwayIsEstimate;
+  return m.probes7d > 0 ? d.runwayBilled : "";
+}
+
 export function runwayModelsTable(d: D, rows: ProviderRunway[], asOf: number, present = false): Table {
   return {
     name: d.runwayModels,
@@ -133,6 +178,7 @@ export function runwayModelsTable(d: D, rows: ProviderRunway[], asOf: number, pr
       d.runwayUnits7d,
       d.unit,
       d.runwayProbes7d,
+      d.runwayFailedCalls7d,
       `${d.runwaySpent7d}, ${d.usd}`,
       d.runwaySpendBasis,
       d.runwayLastAt,
@@ -147,8 +193,9 @@ export function runwayModelsTable(d: D, rows: ProviderRunway[], asOf: number, pr
         m.units7d === null ? null : r2(m.units7d),
         m.unit === null ? "" : m.unitsFloor ? `${unitText(d, m.unit)} (${d.runwayAtLeast})` : unitText(d, m.unit),
         m.probes7d,
+        m.failedCalls7d,
         r2(m.usd7d),
-        m.usd7dPriced > 0 || m.usd7d === null ? (m.usd7dEstimate ? d.runwayIsEstimate : d.runwayBilled) : "",
+        spendBasis(d, m),
         m.lastAt ? tashkentDateTime(m.lastAt) : null,
         m.lastStatus === null ? null : m.lastErrorCode ? `${outcomeText(d, m.lastStatus)}: ${m.lastErrorCode}` : outcomeText(d, m.lastStatus),
       ]),

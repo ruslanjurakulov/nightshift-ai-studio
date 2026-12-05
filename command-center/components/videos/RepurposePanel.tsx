@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { ErrorState } from "@/components/ReadError";
 import type { Dictionary } from "@/lib/i18n";
 import { fmt } from "@/lib/i18n";
 import { isExtraOffRefusal } from "@/lib/credits";
@@ -25,6 +26,12 @@ import {
   type RequestRow,
 } from "@/lib/repurpose";
 
+const HISTORY_HEADING = "repurpose-request-history";
+
+function clipKey(clip: ClipProposal): string {
+  return `${clip.first}:${clip.last}:${clip.startS}:${clip.endS}`;
+}
+
 /**
  * "Repurpose into clips" on a video's page (migration 0080, lib/repurpose).
  *
@@ -37,14 +44,15 @@ import {
  *     with one idempotency key for this selection. A changed price comes back
  *     as price_changed with the new number, and nothing is held.
  *
- * The proposals say whether retention was measured; with none, they say so and
- * show "Retention not measured" per clip — never a number. The clips are made
+ * The proposals explain when their ranking only has scene structure to use.
+ * The clips are made
  * by the queue worker from the full-quality master, charged only for the clips
  * that exist, and each one is a private, held video of its own.
  */
 export function RepurposePanel({
   videoId,
   proposals,
+  retentionReadFailed = false,
   queue,
   requests,
   hrefs,
@@ -53,6 +61,7 @@ export function RepurposePanel({
 }: {
   videoId: string;
   proposals: Proposals;
+  retentionReadFailed?: boolean;
   /** Clips are made on the queue backend only (the worker holds the master). */
   queue: boolean;
   /** This video's requests, newest first. */
@@ -64,31 +73,36 @@ export function RepurposePanel({
   extraOffNote?: string;
 }) {
   const router = useRouter();
-  const [picked, setPicked] = useState<number[]>([]); // proposal ranks
-  const [quote, setQuote] = useState<RepurposeQuote | null>(null);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [selectionChanged, setSelectionChanged] = useState(false);
+  const [quoted, setQuoted] = useState<{ clips: string; quote: RepurposeQuote } | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [quoteFailed, setQuoteFailed] = useState(false);
   // One key per intended press: a press that never reached the server is
   // retried with the same key; anything that changes the request gets a new one.
-  const keyRef = useRef<string | null>(null);
+  const keyRef = useRef<{ clips: string; key: string } | null>(null);
   // Latest request wins: a slower answer for an earlier selection must never
   // put its price on the button.
   const seqRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
 
   const latest = requests[0] ?? null;
+  const recent = requests.slice(0, 3);
+  const detailsMissing = recent.some((request) => request.clips.length !== request.clipCount);
   const inProgress = latest?.status === "queued" || latest?.status === "running";
   const base = `/api/videos/${encodeURIComponent(videoId)}/repurpose`;
 
-  const chosen: ClipProposal[] = useMemo(
-    () => proposals.clips.filter((c) => picked.includes(c.rank)).sort((a, b) => a.startS - b.startS),
+  // A retention refresh can reorder or replace proposals. Rank cannot identify a picked window.
+  const chosen = useMemo(
+    () => proposals.clips.filter((c) => picked.includes(clipKey(c))).sort((a, b) => a.startS - b.startS),
     [proposals.clips, picked],
   );
   const overlap = pickedOverlap(chosen);
   const refs = useMemo(() => chosen.map((c) => ({ first: c.first, last: c.last })), [chosen]);
   const refsKey = encodeClips(refs);
+  const quote = quoted?.clips === refsKey ? quoted.quote : null;
 
   const loadQuote = useCallback(
     async (key: string) => {
@@ -97,14 +111,15 @@ export function RepurposePanel({
       const ctrl = new AbortController();
       abortRef.current = ctrl;
       setLoading(true);
-      setQuote(null);
+      setQuoted(null);
       setQuoteFailed(false);
       try {
         const res = await fetch(`${base}?clips=${encodeURIComponent(key)}`, { cache: "no-store", signal: ctrl.signal });
         const body = (await res.json().catch(() => null)) as { quote?: unknown } | null;
         if (seq !== seqRef.current) return;
-        if (!res.ok || !body) setQuoteFailed(true);
-        else setQuote(parseQuote(body.quote));
+        const parsed = res.ok && body ? parseQuote(body.quote) : null;
+        if (parsed) setQuoted({ clips: key, quote: parsed });
+        else setQuoteFailed(true);
       } catch {
         if (seq !== seqRef.current) return;
         setQuoteFailed(true);
@@ -121,22 +136,28 @@ export function RepurposePanel({
     } else {
       seqRef.current += 1;
       abortRef.current?.abort();
-      setQuote(null);
+      setQuoted(null);
       setLoading(false);
       setQuoteFailed(false);
     }
   }, [refsKey, overlap, inProgress, loadQuote]);
   useEffect(() => () => abortRef.current?.abort(), []);
+  useEffect(() => {
+    if (picked.length === chosen.length) return;
+    setPicked(chosen.map(clipKey));
+    setSelectionChanged(true);
+  }, [chosen, picked.length]);
 
-  function toggle(rank: number) {
+  function toggle(key: string) {
     setError(null);
-    keyRef.current = newIdempotencyKey();
-    setPicked((cur) => (cur.includes(rank) ? cur.filter((r) => r !== rank) : cur.length >= MAX_CLIPS ? cur : [...cur, rank]));
+    setSelectionChanged(false);
+    keyRef.current = null;
+    setPicked((cur) => (cur.includes(key) ? cur.filter((value) => value !== key) : cur.length >= MAX_CLIPS ? cur : [...cur, key]));
   }
 
   async function press() {
     if (!quote || !canPress(quote) || busy || loading || overlap) return;
-    if (!keyRef.current) keyRef.current = newIdempotencyKey();
+    if (keyRef.current?.clips !== refsKey) keyRef.current = { clips: refsKey, key: newIdempotencyKey() };
     setBusy(true);
     setError(null);
     let reached = false;
@@ -147,7 +168,7 @@ export function RepurposePanel({
         body: JSON.stringify({
           clips: refs,
           max_credits: quote.status === "priced" ? quote.credits : null,
-          idempotency_key: keyRef.current,
+          idempotency_key: keyRef.current.key,
         }),
       });
       reached = true;
@@ -155,7 +176,7 @@ export function RepurposePanel({
       if (!res.ok) {
         setError(isExtraOffRefusal(body) && extraOffNote ? `${repurposeErrorText(body, labels)} ${extraOffNote}` : repurposeErrorText(body, labels));
         // A refusal held nothing; the next press is a new one.
-        keyRef.current = newIdempotencyKey();
+        keyRef.current = null;
         if (body?.error === "price_changed") void loadQuote(refsKey);
         return;
       }
@@ -194,25 +215,34 @@ export function RepurposePanel({
         </p>
       )}
 
+      {selectionChanged && (
+        <p className="m-0 text-xs leading-relaxed text-[var(--color-warn)]" role="status">
+          {labels.selectionChanged}
+        </p>
+      )}
+
       {proposals.clips.length === 0 ? (
         <p className="m-0 text-xs text-[var(--color-muted)]">{labels.noProposals}</p>
       ) : (
         <>
           <p className="m-0 text-xs text-[var(--color-muted)]">
-            {proposals.retention === "measured" ? labels.retentionMeasured : labels.retentionNotMeasured}
+            {retentionReadFailed
+              ? labels.retentionReadFailed
+              : proposals.retention === "measured" ? labels.retentionMeasured : labels.retentionNotMeasured}
           </p>
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
             {proposals.clips.map((c) => {
-              const on = picked.includes(c.rank);
-              const full = !on && picked.length >= MAX_CLIPS;
+              const key = clipKey(c);
+              const on = picked.includes(key);
+              const full = !on && chosen.length >= MAX_CLIPS;
               return (
-                <li key={c.rank}>
+                <li key={key}>
                   <label className="flex cursor-pointer items-start gap-2 rounded-[var(--ns-r-chip)] border border-[var(--color-border)] p-2 text-xs">
                     <input
                       type="checkbox"
                       checked={on}
                       disabled={busy || inProgress || full}
-                      onChange={() => toggle(c.rank)}
+                      onChange={() => toggle(key)}
                       aria-label={fmt(labels.rank, { rank: String(c.rank) })}
                     />
                     <span className="flex min-w-0 flex-col gap-0.5">
@@ -224,7 +254,7 @@ export function RepurposePanel({
                       <span className="tnum text-xs text-[var(--color-muted)]">
                         {fmt(labels.scenes, { first: c.first, last: c.last })}
                       </span>
-                      <span className="text-xs text-[var(--color-muted)]">{scoreText(c, labels)}</span>
+                      {!retentionReadFailed && <span className="text-xs text-[var(--color-muted)]">{scoreText(c, labels)}</span>}
                     </span>
                   </label>
                 </li>
@@ -235,7 +265,7 @@ export function RepurposePanel({
           {!inProgress && (
             <div className="flex flex-col gap-2 rounded-[var(--ns-r-panel)] border border-[var(--color-border)] p-3">
               <p className="m-0 text-xs text-[var(--color-muted)]">
-                {picked.length === 0 ? labels.pickHint : fmt(labels.selected, { n: String(picked.length) })}
+                {chosen.length === 0 ? labels.pickHint : fmt(labels.selected, { n: String(chosen.length) })}
               </p>
               {overlap && (
                 <p className="m-0 text-xs leading-relaxed text-[var(--color-warn)]" role="alert">
@@ -289,11 +319,22 @@ export function RepurposePanel({
         </>
       )}
 
-      {requests.length > 0 && (
-        <div className="flex flex-col gap-2">
-          <div className="text-xs text-[var(--color-muted)]">{labels.requestsTitle}</div>
+      <section className="flex flex-col gap-2" aria-labelledby={HISTORY_HEADING}>
+        <h3 id={HISTORY_HEADING} tabIndex={-1} className="text-sm font-semibold text-[var(--color-fg)]">
+          {labels.requestsTitle}
+        </h3>
+        {detailsMissing && (
+          <ErrorState
+            compact
+            message={labels.clipDetailsReadFailed}
+            retryFocusId={HISTORY_HEADING}
+            reloadIfStalled
+            reloadWarning={picked.length > 0 ? labels.reloadClearsSelection : undefined}
+          />
+        )}
+        {recent.length > 0 ? (
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
-            {requests.slice(0, 3).map((r) => (
+            {recent.map((r) => (
               <li key={r.id} className="flex flex-col gap-1 rounded-[var(--ns-r-chip)] border border-[var(--color-border)] p-2 text-xs">
                 <span className="text-[var(--color-muted)]">{requestText(r, labels)}</span>
                 {r.clips.map((c) => (
@@ -318,8 +359,10 @@ export function RepurposePanel({
               </li>
             ))}
           </ul>
-        </div>
-      )}
+        ) : (
+          <p className="m-0 text-xs text-[var(--color-muted)]">{labels.noRequests}</p>
+        )}
+      </section>
     </div>
   );
 }

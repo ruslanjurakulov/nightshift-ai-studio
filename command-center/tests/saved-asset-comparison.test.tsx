@@ -76,7 +76,7 @@ describe("props-only saved image comparison", () => {
   it("uses caller-provided labels for unnamed images and never groups by matching version numbers", () => {
     const local = { ...labels, title: "Saqlangan rasmlar", unnamed: "Nomsiz rasm", unavailable: "Oldindan ko‘rish mavjud emas", version: (n: number) => `Versiya ${n}` };
     render(<SavedAssetComparison left={{ ...left, name: null, previewUrl: null }} right={{ ...right, name: " ", version: 1 }} labels={local} onDismiss={vi.fn()} />);
-    expect(screen.getByRole("region", { name: local.title })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: local.title })).toBeTruthy();
     expect(screen.getAllByRole("figure")).toHaveLength(2);
     expect(screen.getAllByText("Versiya 1")).toHaveLength(2);
     expect(screen.getAllByText(local.unnamed)).toHaveLength(2);

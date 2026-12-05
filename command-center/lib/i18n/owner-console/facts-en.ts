@@ -1,5 +1,6 @@
 /** The Owner Console's pages drawn from the owner's facts (overview, users, revenue, providers, health). */
 export const ownerFactsEn = {
+  tableScrollHint: "Scroll sideways to see more columns.",
   tag: { measured: "measured", estimated: "estimated", unknown: "unknown" },
   why: {
     migration: "Needs a database migration that isn't applied yet.",
@@ -20,6 +21,7 @@ export const ownerFactsEn = {
   verify: "Verify",
   retry: "Try again",
   moreTools: "More detail",
+  openingTool: "Opening page…",
   none: "—",
   kpi: {
     signups7d: "Signups, 7 days",

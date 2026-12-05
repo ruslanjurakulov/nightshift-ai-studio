@@ -373,13 +373,19 @@ can go on, paying only for what it has not made yet. Contract approved by the co
 - **Archive** (0215's `archive_film`) takes a draft, planned, paused or cancelled film, never while one of its segments is open
   (`segment_open`) or a refund waits to collect from one of its holds (`refund_pending`). It moves no money and deletes no take or
   result.
-- **Browser routes** for the resume calls (and the archive of a paused film in the canvas) are a follow-up; nothing in the Command
-  Center calls them yet.
+- **Browser routes** (#1008): `POST /api/films/[id]/resume/quote` calls `quote_film_resume` and `POST /api/films/[id]/resume/start`
+  calls `start_film_resume`, or `rerun_film_assembly` for an assembly-only quote, in the member's own session (anon key, never the
+  service key), same-origin only, rate limited, and only for a film of the workspace that is open. The browser sends the quote id
+  and an idempotency key, never a price; the Live view's recovery panel (owners and admins of the open workspace, paused films)
+  shows the quote's total and carried takes, and keeps the key in the tab's sessionStorage until a definite answer, so a lost
+  answer is retried with the same key (a replay, never a second hold). Until a signed country reaches regenerated takes, the route
+  refuses a general resume of a film with a country-listed model (`regional_recovery_unavailable`); an assembly-only re-run and an
+  exact replay still pass. The archive of a paused film in the canvas is still a follow-up.
 
 **Open for later phases.**
 - A person's cancel and the organization's settings have no browser function yet.
 - ~~A paused film cannot be resumed until a resume quote exists (P7).~~ Resume exists since 0215 ("Resume", below); its browser
-  routes are a follow-up.
+  routes since #1008.
 
 **Number.** 0166's header names "0167" for this phase. That was the plan's number; the file is **0171**, and a merged migration is
 never edited.

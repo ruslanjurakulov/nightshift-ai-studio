@@ -415,6 +415,9 @@ ON_0156 = (*ON_0156, *SEGMENT_MIGRATIONS)
 #: 0265 (operator preview priced by picture size) sits on 0228's creative_price and refuses any other body: after 0228; listed last
 #: (it names nothing of 0230's or 0238's), wherever 0228 goes.
 ON_0156 = (*ON_0156, "0265_preview_price_by_image_size.sql")
+#: 0264 (a scene's own sound and its lines; filed as draft 0241) replaces 0239's film_price and film_save_scenes and refuses any other
+#: body: after 0239 and everything main put back after it, last.
+ON_0156 = (*ON_0156, "0264_film_scene_dialogue.sql")
 ON_0155 = (MIGRATION_0156.name, *ON_0156)
 #: Migrations written on 0153's creative_price (or on one that is), which refuse to apply without it: a sequence that leaves 0153 out
 #: leaves these out too, in this order.
@@ -482,6 +485,8 @@ ON_0139 = (*ON_0139, MIGRATION_0247.name, MIGRATION_0257.name, MIGRATION_0258.na
 ON_0139 = (*(f for f in ON_0139 if f not in SEGMENT_MIGRATIONS), *SEGMENT_MIGRATIONS)
 #: 0265 sits on 0228's creative_price: after it, last (ON_0156's copy moved here).
 ON_0139 = (*(f for f in ON_0139 if f != "0265_preview_price_by_image_size.sql"), "0265_preview_price_by_image_size.sql")
+#: 0264 sits on 0239's film_price and film_save_scenes: after 0239 and after main's 0247/0257/0258/0259/0260, last.
+ON_0139 = (*(f for f in ON_0139 if f != "0264_film_scene_dialogue.sql"), "0264_film_scene_dialogue.sql")
 #: Migrations written on 0125's bodies (or on one that is), which refuse to apply without it: a sequence that leaves 0125 out leaves
 #: these out too, in this order.
 ON_0125 = (MIGRATION_0139.name, *ON_0139)
@@ -525,6 +530,8 @@ ON_0124 = ("0151_model_probe_seconds.sql", "0162_api_creative_models.sql", "0164
 ON_0124 = (*ON_0124, MIGRATION_0247.name, MIGRATION_0257.name, MIGRATION_0258.name, *SEGMENT_MIGRATIONS)
 #: 0265 sits on 0228's creative_price (and refuses any other body): out and back with it, last.
 ON_0124 = (*ON_0124, "0265_preview_price_by_image_size.sql")
+#: 0264 replaces 0239's film_price and film_save_scenes and refuses to apply without them: after everything above, last.
+ON_0124 = (*ON_0124, "0264_film_scene_dialogue.sql")
 
 #: 0165 (the referral programme) replaces friend_invite_pay_locked() and my_friend_invite() on 0092's bodies; its guard accepts
 #: 0092's body or its own, so a test that replays 0092 puts 0165 back on afterwards (test_sec_friend_invites.py). It names
@@ -1062,7 +1069,7 @@ FILM_ASSEMBLY_RETRYABLE_0236 = "88a312d28e63be043796bcc86f024164"
 def has_0236(conn_or_session) -> bool:
     """0236's film_price is live, by itself or under 0239 (whose film_price is 0236's plus its own hunks)."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
-    return _md5_of(conn, "public.film_price(public.films)") in (FILM_PRICE_0236, FILM_PRICE_0239)
+    return _md5_of(conn, "public.film_price(public.films)") in (FILM_PRICE_0236, FILM_PRICE_0239, FILM_PRICE_0264)
 
 
 def take_off_0236(conn_or_session) -> None:
@@ -1899,7 +1906,7 @@ _BEFORE_0239 = {"public.film_price(public.films)": FILM_PRICE_0236,
 def has_0239(conn_or_session) -> bool:
     """0239 replaces its three bodies in one transaction: film_price holding 0239's body is the file."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
-    return _md5_of(conn, "public.film_price(public.films)") == FILM_PRICE_0239
+    return _md5_of(conn, "public.film_price(public.films)") in (FILM_PRICE_0239, FILM_PRICE_0264)
 
 
 def take_off_0239(conn_or_session) -> None:
@@ -1908,6 +1915,7 @@ def take_off_0239(conn_or_session) -> None:
     and take_off_0139 reach) takes it off first with its own rollback, and put_back_0236 puts it back once every body it is written on
     is there again."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
+    take_off_0264(conn)  # 0264 replaces 0239's film_price and film_save_scenes, which 0239's rollback refuses: off first
     if has_0239(conn):
         text = ROLLBACK_0239.read_text(encoding="utf-8")
         conn.execute("\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;")))
@@ -1919,7 +1927,8 @@ def rollback_0239_if_on() -> str:
     text = ROLLBACK_0239.read_text(encoding="utf-8")
     body = "\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;"))
     assert "$rb0239$" not in body and "$if0239$" not in body
-    return (f"do $if0239$ begin if (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc "
+    # 0264 sits on 0239's film_price (0239's rollback refuses its body): off first, where it is on.
+    return rollback_0264_if_on() + "\n" + (f"do $if0239$ begin if (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc "
             f"where oid = to_regprocedure('public.film_price(public.films)')) = '{FILM_PRICE_0239}' then "
             f"execute $rb0239${body}$rb0239$; end if; end $if0239$;")
 
@@ -1927,10 +1936,55 @@ def rollback_0239_if_on() -> str:
 def put_back_0239(conn_or_session) -> None:
     """0239 again, once 0236's film_price and 0235's two save bodies are on, and only when it is not on already."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
-    if has_0239(conn):
-        return
-    if {sig: _md5_of(conn, sig) for sig in _BEFORE_0239} == _BEFORE_0239:
+    if not has_0239(conn) and {sig: _md5_of(conn, sig) for sig in _BEFORE_0239} == _BEFORE_0239:
         conn.execute(MIGRATION_0239.read_text(encoding="utf-8"))
+    put_back_0264(conn)
+
+
+MIGRATION_0264 = MIGRATIONS / "0264_film_scene_dialogue.sql"
+ROLLBACK_0264 = REPO / "docs" / "sql" / "rollback_0264_film_scene_dialogue.sql"
+#: md5 of 0264's two bodies (white space folded), the way its drift guard and end state read them; it is written on 0239's.
+FILM_SAVE_SCENES_0264 = "420d937da2cb58700bfafb4e76394a12"
+FILM_PRICE_0264 = "0a290ff6a655cbd2a930257027926892"
+#: The rollback's own switch, for a lab whose scenes it may empty (the rollback refuses while a scene holds a sound role or lines).
+_DISCARD_0264 = ("set local nightshift.rollback_0264_discard_sound = 'on'; "
+                 "set local nightshift.rollback_0264_discard_snapshots = 'on';")
+
+
+def has_0264(conn_or_session) -> bool:
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    return _md5_of(conn, "public.film_price(public.films)") == FILM_PRICE_0264
+
+
+def rollback_0264_body() -> str:
+    text = ROLLBACK_0264.read_text(encoding="utf-8")
+    return _DISCARD_0264 + "\n" + "\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;"))
+
+
+def take_off_0264(conn_or_session) -> None:
+    """0264 (a scene's own sound and its spoken lines) replaces 0239's film_price and film_save_scenes (and 0198's film_take_job, which
+    take_off_0198 reaches through take_off_0215 -> take_off_0236 -> take_off_0239), and 0239's replay and rollback
+    refuse any other body: take_off_0239 (so take_off_0236, take_off_0235 and everything that reaches them) takes it off first with its
+    own rollback, told to discard the lab's lines, and put_back_0239 puts it back once 0239's bodies are there again."""
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    if has_0264(conn):
+        conn.execute(rollback_0264_body())
+
+
+def rollback_0264_if_on() -> str:
+    """0264's rollback as one statement that runs only where 0264's film_price is live: rollback_0239_if_on starts with it."""
+    body = rollback_0264_body()
+    assert "$rb0264$" not in body and "$if0264$" not in body
+    return (f"do $if0264$ begin if (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc "
+            f"where oid = to_regprocedure('public.film_price(public.films)')) = '{FILM_PRICE_0264}' then "
+            f"execute $rb0264${body}$rb0264$; end if; end $if0264$;")
+
+
+def put_back_0264(conn_or_session) -> None:
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    if not has_0264(conn) and _md5_of(conn, "public.film_price(public.films)") == FILM_PRICE_0239 \
+            and _md5_of(conn, "public.film_save_scenes(public.films, jsonb)") == FILM_SAVE_SCENES_0239:
+        conn.execute(MIGRATION_0264.read_text(encoding="utf-8"))
 
 
 def migration_files() -> list[Path]:

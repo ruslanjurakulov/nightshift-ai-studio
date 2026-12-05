@@ -2,7 +2,7 @@ import "server-only";
 import { getChannelContext } from "@/lib/channels-server";
 import { fetchTokenStatuses } from "@/lib/server/channel-tokens";
 import type { ChannelTokenStatus } from "@/lib/channel-tokens";
-import { listConnectedSocialAccounts } from "@/lib/server/social-accounts";
+import { readConnectedSocialAccounts } from "@/lib/server/social-accounts";
 import type { ChannelCredentialRow, ChannelRow } from "@/lib/types";
 
 /**
@@ -79,13 +79,43 @@ export function youtubeAccounts(
 
 /** Every connected (or connectable) account of the workspace being viewed. */
 export async function readConnectedAccounts(): Promise<ConnectedAccount[]> {
-  const [youtube, social] = await Promise.all([readYoutubeAccounts(), listConnectedSocialAccounts().catch(() => [])]);
-  return [...youtube, ...social];
+  return (await readConnectedAccountDetails()).accounts;
 }
 
-async function readYoutubeAccounts(): Promise<ConnectedAccount[]> {
-  const { channels, credentials } = await getChannelContext();
-  if (channels.length === 0) return [];
+export async function readConnectedAccountDetails() {
+  const [youtube, social] = await Promise.all([
+    readYoutubeAccounts(),
+    readConnectedSocialAccounts().catch(() => ({ available: false, accounts: [] })),
+  ]);
+  return {
+    accounts: [...youtube.accounts, ...social.accounts],
+    socialAccountsUnavailable: !social.available,
+    unavailableYoutubeChannelIds: youtube.unavailableChannelIds,
+    youtubeUnavailable: youtube.unavailable,
+  };
+}
+
+async function readYoutubeAccounts(): Promise<{
+  accounts: ConnectedAccount[];
+  unavailableChannelIds: string[];
+  /** The channel list itself could not be read: "no YouTube channel" would be a guess. */
+  unavailable: boolean;
+}> {
+  const { channels, credentials, credentialsReadFailed, channelListFailed } = await getChannelContext();
+  if (channelListFailed) return { accounts: [], unavailableChannelIds: [], unavailable: true };
+  if (channels.length === 0) return { accounts: [], unavailableChannelIds: [], unavailable: false };
   const tokens = await fetchTokenStatuses();
-  return youtubeAccounts(channels, credentials, tokens.available ? tokens.rows : null);
+  const tokenRows = tokens.available ? tokens.rows : null;
+  const verifiedChannels = new Set(tokenRows?.map((token) => token.channel_id));
+  // A Vault row is conclusive. A channel without one relies on the legacy credential read. When either read failed the
+  // answer is unknown, never "not connected": a failed channel_token_status read leaves no Vault row to trust, and a
+  // health row cannot stand in for it (a customer channel's Vault row overrides whatever its health row says).
+  const unavailableChannelIds = credentialsReadFailed || tokens.readFailed
+    ? channels.filter((channel) => !verifiedChannels.has(channel.channel_id)).map((channel) => channel.channel_id)
+    : [];
+  return {
+    accounts: youtubeAccounts(channels, credentials, tokenRows),
+    unavailableChannelIds,
+    unavailable: false,
+  };
 }

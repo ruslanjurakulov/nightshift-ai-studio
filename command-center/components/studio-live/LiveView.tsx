@@ -9,7 +9,11 @@ import { fmt } from "@/lib/i18n";
 import { useChannelPath } from "@/lib/channels-client";
 import { useBrainBrief, handoffTarget } from "./useBrainBrief";
 import { ActivityPanel } from "./ActivityPanel";
+import { logLines, type LogLine } from "@/lib/studio/liveLane";
 import { LiveLane } from "./LiveLane";
+import { FilmRecovery, filmRecoveryKey } from "./FilmRecovery";
+import { parseFilmId } from "@/lib/films";
+import type { RecoveryOffer } from "@/lib/studio/liveLaneRows";
 import { utc } from "@/lib/studio/utc";
 import { type Brief, type BriefHandoff, type LiveGraph, type LiveStatus, type Activity, type ActivityItem } from "@/lib/studio/liveGraph";
 import { useLiveGraph, type LiveTarget } from "./useLiveGraph";
@@ -69,8 +73,10 @@ function RunFacts({ graph }: { graph: LiveGraph }) {
 
 /**
  * The Studio's live view of one plan (item 5): a short film or a channel video, its steps drawn as nodes whose lamps follow the real
- * rows as they change. There is no key that starts, repeats or charges production (CLAUDE.md rule 3); a failed
- * step shows its reason and remedy only. At phone width the board becomes a list of the same steps.
+ * rows as they change. The board itself has no key that starts, repeats or charges production (CLAUDE.md rule 3); a failed step
+ * shows its reason and remedy. A paused film gets one separate recovery panel: it asks the database for a resume quote, and only
+ * a person's confirmation of that exact quote calls the audited SQL (start_film_resume / rerun_film_assembly). At phone width the
+ * board becomes a list of the same steps.
  */
 export function LiveView({
   filmStudio,
@@ -128,7 +134,17 @@ export function LiveView({
   // run's routes answer the whole window, so its lines are replaced. Only a reading of THIS plan counts: for one render after a
   // switch the previous plan's reading is still on screen, and its lines must never land under the new plan (Lens HIGH).
   const planKey = target ? (target.kind === "window" ? `window:${target.channel}:${target.since}` : `${target.kind}:${target.id}`) : null;
-  const reading = !draft && load.state === "ready" && load.key === planKey ? load.graph.activity ?? null : null;
+  const current = !draft && load.state === "ready" && load.key === planKey ? load : null;
+  const reading = current?.graph.activity ?? null;
+  // Recovery is offered only for a paused film whose newest segment has settled or released its hold (nothing still running), and
+  // only to a reader the route named as the open workspace's owner or admin; the database decides everything else at quote time.
+  const recoveryFilm = current?.film?.film.view.film;
+  const recoveryViewer = current?.film?.viewerId;
+  const lastSegment = current?.film?.segments?.[0];
+  const recoverySegment = recoveryFilm?.status === "paused" && (lastSegment?.status === "settled" || lastSegment?.status === "released")
+    ? parseFilmId(lastSegment.id)
+    : null;
+  const recoveryOffer: RecoveryOffer = recoverySegment ? (recoveryViewer ? "offered" : "admin_only") : null;
   const [gathered, setGathered] = useState<{ key: string | null; items: ActivityItem[]; total: number | null }>({ key: null, items: [], total: null });
   useEffect(() => {
     if (!reading || !planKey) return;
@@ -140,8 +156,22 @@ export function LiveView({
       return { key: planKey, items, total: reading.total };
     });
   }, [reading, planKey, run]);
-  const activity: Activity | null =
-    reading && gathered.key === planKey ? { items: gathered.items, total: gathered.total, cut: reading.cut } : null;
+  const activity: Activity | null = useMemo(
+    () => (reading && gathered.key === planKey ? { items: gathered.items, total: gathered.total, cut: reading.cut } : null),
+    [reading, gathered, planKey],
+  );
+  // A project's log in the reference style: one line per recorded film_events row, tagged from the row (lib/studio/liveLane.ts).
+  // `activity` is non-null only for a reading of THIS plan, so load.film is that plan's reading too.
+  const filmReading = target?.kind === "film" && activity && load.state === "ready" ? load.film : null;
+  // The previous lines of this plan go back in: a line built from its row keeps its tag (clip-02.2) once the row leaves the window.
+  const prevLogs = useRef<{ key: string | null; lines: LogLine[] } | null>(null);
+  const logs = useMemo(
+    () => (filmReading && activity ? logLines(filmReading, activity, prevLogs.current?.key === planKey ? prevLogs.current.lines : null) : null),
+    [filmReading, activity, planKey],
+  );
+  useEffect(() => {
+    if (logs) prevLogs.current = { key: planKey, lines: logs };
+  }, [logs, planKey]);
   // Closing the details gives focus back to the step it was opened from, not to the page (Pixel M2). The card is focused before the
   // panel unmounts: focusing it after, the browser has already dropped focus to <body>.
   const close = () => {
@@ -270,12 +300,16 @@ export function LiveView({
         {graph?.settled ? <p className="lv-muted" data-testid="live-settled">{c.settled}</p> : null}
       </header>
       {body}
+      {recoveryFilm && recoveryViewer && recoverySegment ? (
+        <FilmRecovery key={filmRecoveryKey(recoveryFilm, recoveryViewer, recoverySegment)} film={recoveryFilm} viewer={recoveryViewer}
+          segment={recoverySegment} stale={stale} onQueued={retry} />
+      ) : null}
       {deadEnd ? (
         <Link className="cv-kbtn self-start" href={studioPath("/studio")} data-testid="live-back">
           {c.backToStudio}
         </Link>
       ) : null}
-      {target?.kind === "film" && shown && !draft ? <LiveLane initialSceneId={routedFilm ? handoffScene : null} load={load} planKey={planKey} stale={stale} selected={selected} onOpen={(id) => inspectNode(id, open)} retry={retry} editorScope={editorScope} /> : null}
+      {target?.kind === "film" && shown && !draft ? <LiveLane initialSceneId={routedFilm ? handoffScene : null} load={load} planKey={planKey} stale={stale} selected={selected} onOpen={(id) => inspectNode(id, open)} retry={retry} editorScope={editorScope} recovery={recoveryOffer} /> : null}
       {graph ? (
         <div className={`lv-main${sel ? " has-details" : ""}${activity ? " has-activity" : ""}`}>
           {/* Only the visible cards above VISIBLE_ONLY: the lane's flight falls back to its own start for a card off screen. */}
@@ -285,7 +319,7 @@ export function LiveView({
       ) : null}
       {graph && activity ? (
         // Below the board, never beside it: a side column narrows the board until its ends fall outside at 1280-1440 (Pixel HIGH).
-        <ActivityPanel activity={activity} run={run} />
+        <ActivityPanel activity={activity} run={run} lines={logs} plan={planKey} stale={stale} />
       ) : null}
     </div>
   );
