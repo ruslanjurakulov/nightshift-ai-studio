@@ -109,6 +109,8 @@ export interface StartContext {
   path: (section: string) => string;
   /** The verified channel a channel video is made for, or null when there is none (rule 7). */
   channel: string | null;
+  /** Whether Home can offer channel setup when this workspace has no verified channel. */
+  canSetUpChannel?: boolean;
   language: HomeLanguage;
 }
 
@@ -119,8 +121,8 @@ export type StartRoute =
   | { via: "idea"; href: string; fallback: string | null }
   /** The channel run form, topic in the address (a topic is short: TOPIC_MAX); `cut` when the words were longer. */
   | { via: "topic"; href: string; cut: boolean }
-  /** No verified channel: the way to connect one. */
-  | { via: "connect"; href: string };
+  /** Open channel setup, or the readable channel list if this user cannot set up a channel. */
+  | { via: "connect" | "channels"; href: string };
 
 /** A channel topic as the run form keeps it: one line, spaces folded (lib/home runPrefillFromQuery). */
 export function topicWords(words: string): string {
@@ -139,7 +141,9 @@ export function startRoute(c: StartChoice, words: string, ctx: StartContext): St
     return { via: "idea", href: ctx.path(`/studio?${q.toString()}`), fallback: null };
   }
   if (c.format === "channel") {
-    if (!ctx.channel) return { via: "connect", href: ctx.path("/channels/new") };
+    if (!ctx.channel) return ctx.canSetUpChannel === false
+      ? { via: "channels", href: ctx.path("/channels") }
+      : { via: "connect", href: ctx.path("/channels/new") };
     const topic = topicWords(words);
     return {
       via: "topic",

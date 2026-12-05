@@ -2,6 +2,7 @@
 export const ownerAssistantEn = {
   greeting: "Hello, {name}",
   greetingNoName: "Hello",
+  greetingSub: "What would you like to know?",
   noActions: "Answers and drafts only: nothing here pays, changes a price or a plan, edits a user or publishes.",
   modelPicker: {
     label: "Chat model",

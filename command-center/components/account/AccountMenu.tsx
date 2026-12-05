@@ -14,7 +14,7 @@ import { useChannelPath } from "@/lib/channels-client";
 import { formatCredits } from "@/lib/credits";
 import { planName, type AccountPlan } from "@/lib/account";
 import { Avatar } from "@/components/account/Avatar";
-import { ConnectedAccountsList, planDetail, planLabel, useAccountSummary, useSignOut } from "@/components/account/AccountParts";
+import { AccountSummaryRefresh, ConnectedAccountsList, planDetail, planLabel, useAccountSummary, useSignOut } from "@/components/account/AccountParts";
 
 /**
  * The account panel and the button that opens it: the sidebar's user card
@@ -56,6 +56,7 @@ export function AccountMenu({
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const titleId = useId();
   const panelId = useId();
 
@@ -65,13 +66,17 @@ export function AccountMenu({
   }, []);
 
   // Fresh numbers on every open: a purchase or a finished run changes them.
-  const { data, state } = useAccountSummary(open);
+  const { data, state, refresh } = useAccountSummary(open);
+  const pending = state === "idle" || state === "loading";
 
-  // Focus into the panel on open; Escape, outside clicks and Tab wrapping.
+  // Focus into the panel on open; Escape, outside clicks and Tab wrapping. Focus lands on the panel's heading, not the
+  // panel: the keyboard's ring round the whole sheet was a heavy frame (Pixel, light theme), and the heading is where a
+  // screen reader should start reading anyway. The panel itself stays focusable for a click on its empty space.
   useEffect(() => {
     if (!open) return;
     const panel = panelRef.current;
-    panel?.focus();
+    const heading = headingRef.current;
+    (heading ?? panel)?.focus();
     function focusables(): HTMLElement[] {
       return panel
         ? Array.from(
@@ -91,7 +96,7 @@ export function AccountMenu({
       const first = items[0];
       const last = items[items.length - 1];
       const active = document.activeElement;
-      if (e.shiftKey && (active === first || active === panel)) {
+      if (e.shiftKey && (active === first || active === panel || active === heading)) {
         e.preventDefault();
         last.focus();
       } else if (!e.shiftKey && active === last) {
@@ -119,7 +124,7 @@ export function AccountMenu({
 
   const shownEmail = data?.email ?? email;
   const dash = t.common.dash;
-  const credits = data?.credits ?? null;
+  const credits = state === "ready" ? data?.credits ?? null : null;
   // The operator's own organization is never charged, so it has no credit
   // numbers to show; neither does an account whose plan could not be read and
   // that has no credit account. Anything else shows its numbers, or "—".
@@ -174,13 +179,15 @@ export function AccountMenu({
           role="dialog"
           aria-modal="false"
           aria-labelledby={titleId}
+          data-topbar-popup="account"
           tabIndex={-1}
-          className={`${card ? "sheet-enter" : "drawer-enter"} absolute z-50 flex ${card ? "bottom-full left-0 mb-2 max-h-[calc(100dvh-96px)]" : `right-0 top-full mt-3 ${operatorFrame ? "max-h-[calc(100dvh-110px)]" : "max-h-[calc(100dvh-200px)]"}`} w-[min(360px,calc(100vw-24px))] flex-col gap-4 overflow-y-auto rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] p-4 shadow-[var(--shadow-elevated)] outline-none`}
+          data-account-sheet=""
+          className={`${card ? "sheet-enter" : "drawer-enter"} absolute z-50 flex ${card ? "bottom-full left-0 mb-2 max-h-[calc(100dvh-96px-var(--ns-shell-h,4rem))]" : `right-0 top-full mt-3 ${operatorFrame ? "max-h-[calc(100dvh-110px)]" : "max-h-[calc(100dvh-200px)]"}`} w-[min(360px,calc(100vw-24px))] flex-col gap-4 overflow-y-auto rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] p-4 shadow-[var(--shadow-elevated)] outline-none`}
         >
           <header className="flex items-start gap-3">
             <Avatar email={shownEmail} version={avatarV} size={40} ring />
             <div className="min-w-0 flex-1">
-              <h2 id={titleId} className="text-xs text-[var(--color-muted)]">
+              <h2 id={titleId} ref={headingRef} tabIndex={-1} data-reading-focus="" className="text-xs text-[var(--color-muted)]">
                 {t.account.title}
               </h2>
               <p className="truncate text-sm text-[var(--color-fg)]" title={shownEmail ?? undefined}>
@@ -192,7 +199,7 @@ export function AccountMenu({
               type="button"
               onClick={() => close()}
               aria-label={t.account.close}
-              className="btn-sky is-quiet pill inline-flex size-10 shrink-0 items-center justify-center p-0"
+              className="btn-sky is-quiet pill inline-flex size-11 shrink-0 items-center justify-center p-0"
             >
               <X aria-hidden className="size-4" />
             </button>
@@ -201,15 +208,11 @@ export function AccountMenu({
           {/* The platform owner's two accounts, first in the menu as a messenger lists them (decided on the server: ownerSwitch). */}
           {ownerSwitch && <AccountSwitcher current={operatorFrame ? "owner" : "user"} onDone={() => close(false)} inMenu />}
 
-          {state === "failed" && (
-            <p role="status" className="text-xs text-[var(--color-warn)]">
-              {t.account.loadFailed}
-            </p>
-          )}
+          <AccountSummaryRefresh state={state} refresh={refresh} data={data} />
 
-          <dl className="grid grid-cols-2 gap-2" aria-busy={state === "loading"}>
+          <dl className="grid grid-cols-2 gap-2" aria-busy={pending}>
             <Stat label={t.account.plan} wide>
-              {state === "ready" && data ? planLabel(data.plan, t) : state === "loading" ? t.account.loading : dash}
+              {state === "ready" && data ? planLabel(data.plan, t) : pending ? t.account.loading : dash}
               {state === "ready" && data && planDetail(data.plan, t, locale) && (
                 <span className="mt-0.5 block text-xs font-normal text-[var(--color-muted)]">
                   {planDetail(data.plan, t, locale)}
@@ -243,7 +246,7 @@ export function AccountMenu({
             )}
           </dl>
 
-          <section aria-label={t.account.accounts} className="flex flex-col gap-1.5">
+          <section aria-label={t.account.accounts} data-account-connections="" className="flex flex-col gap-1.5" aria-busy={pending}>
             <h3 className="text-xs text-[var(--color-muted)]">{t.account.accounts}</h3>
             <ConnectedAccountsList data={data} state={state} onNavigate={() => close(false)} />
           </section>

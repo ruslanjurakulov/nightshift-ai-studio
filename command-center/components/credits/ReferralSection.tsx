@@ -38,7 +38,7 @@ export async function ReferralSection({ orgId, legacy }: { orgId: string; legacy
 function ClosedLine({ title, body }: { title: string; body: string }) {
   return (
     <section id="invite" className="flex scroll-mt-7 flex-col gap-1" aria-labelledby="invite-title" data-invite-closed>
-      <h2 id="invite-title" className="t-section">
+      <h2 id="invite-title" className="t-section" tabIndex={-1}>
         {title}
       </h2>
       <p className="text-sm text-[var(--color-muted)]">{body}</p>
@@ -49,10 +49,10 @@ function ClosedLine({ title, body }: { title: string; body: string }) {
 function Failed({ title, message }: { title: string; message: string }) {
   return (
     <section id="invite" className="panel flex scroll-mt-7 flex-col gap-2 p-5 sm:p-6" aria-labelledby="invite-title" data-referral-failed>
-      <h2 id="invite-title" className="t-section">
+      <h2 id="invite-title" className="t-section" tabIndex={-1}>
         {title}
       </h2>
-      <ErrorState compact message={message} />
+      <ErrorState compact message={message} retryFocusId="invite-title" />
     </section>
   );
 }

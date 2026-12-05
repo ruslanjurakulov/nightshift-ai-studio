@@ -158,8 +158,12 @@ describe("the rail", () => {
 });
 
 describe("creating, renaming and deleting a folder", () => {
-  it("New folder: a named dialog, one POST, then that folder is open", async () => {
+  it("New folder stays selected while its first folder read is pending", async () => {
+    let deliverFolder!: (response: Response) => void;
     routes.push((url, init) => (url === "/api/media/folders" && init?.method === "POST" ? json({ id: NEW, name: "Shorts" }, 201) : undefined));
+    routes.push((url) => url === `/api/media?org=${ORG}&folder=${NEW}`
+      ? new Promise<Response>((resolve) => { deliverFolder = resolve; })
+      : undefined);
     render(withI18n(<MediaLibrary orgId={ORG} initial={lib([asset("x.png", null)])} />));
     fireEvent.click(within(rail()).getByRole("button", { name: tf.newFolder }));
     const dialog = screen.getByRole("dialog", { name: tf.createTitle });
@@ -174,21 +178,36 @@ describe("creating, renaming and deleting a folder", () => {
     expect(bodyOf(calls("POST", "/api/media/folders")[0])).toEqual({ org_id: ORG, name: "Shorts" });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByText(fmt(tf.created, { name: "Shorts" }))).toBeTruthy();
-    await waitFor(() => expect(calls("GET", "/api/media?").map(([u]) => u)).toContain(`/api/media?org=${ORG}&folder=${NEW}`));
+    expect(calls("GET", "/api/media?").map(([u]) => u)).toEqual([`/api/media?org=${ORG}&folder=${NEW}`]);
+    await act(async () => deliverFolder(new Response(JSON.stringify(lib([], { folder: NEW }, [...FOLDERS, { id: NEW, name: "Shorts", count: 0 }])))));
+    expect(within(rail()).getByRole("button", { name: "Shorts, 0 files" }).getAttribute("aria-current")).toBe("true");
   });
 
-  it("a refusal is a sentence in the dialog, which stays open with what was typed; Escape returns focus", async () => {
-    routes.push((url, init) => (url === "/api/media/folders" && init?.method === "POST" ? json({ error: "name_taken" }, 409) : undefined));
+  it("keeps the create action focused during the request and returns to the field on refusal", async () => {
+    let rejectName!: (response: Response) => void;
+    routes.push((url, init) => url === "/api/media/folders" && init?.method === "POST"
+      ? new Promise<Response>((resolve) => { rejectName = resolve; })
+      : undefined);
     render(withI18n(<MediaLibrary orgId={ORG} initial={lib([asset("x.png", null)])} />));
     const opener = within(rail()).getByRole("button", { name: tf.newFolder });
     opener.focus();
     fireEvent.click(opener);
     const dialog = screen.getByRole("dialog", { name: tf.createTitle });
-    fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "Brand" } });
-    await act(async () => {
-      fireEvent.submit(within(dialog).getByRole("textbox").closest("form")!);
-    });
+    const field = within(dialog).getByRole("textbox") as HTMLInputElement;
+    fireEvent.change(field, { target: { value: "Brand" } });
+    const create = within(dialog).getByRole("button", { name: tf.create });
+    create.focus();
+    fireEvent.click(create);
+    fireEvent.submit(field.closest("form")!);
+    expect(calls("POST", "/api/media/folders")).toHaveLength(1);
+    expect(document.activeElement).toBe(create);
+    expect(create.getAttribute("aria-busy")).toBe("true");
+    expect(field.readOnly).toBe(true);
+
+    await act(async () => rejectName(new Response(JSON.stringify({ error: "name_taken" }), { status: 409 })));
     expect(within(dialog).getByRole("alert").textContent).toBe(tf.errors.name_taken);
+    expect(document.activeElement).toBe(field);
+    expect(field.readOnly).toBe(false);
     expect((within(dialog).getByRole("textbox") as HTMLInputElement).value).toBe("Brand");
 
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });
@@ -355,6 +374,49 @@ describe("select → Move to…", () => {
     });
     expect(bodyOf(calls("POST", "/api/media/folders")[0])).toEqual({ org_id: ORG, name: "Picks" });
     expect(bodyOf(calls("POST", "/api/media/move")[0])).toEqual({ org_id: ORG, folder_id: NEW, asset_ids: [b.id] });
+    expect(screen.getByText("1 file moved to “Picks”.")).toBeTruthy();
+  });
+
+  it("retries a failed move using the folder already created and keeps action focus", async () => {
+    routes.push((url, init) => {
+      if (url !== "/api/media/folders" || init?.method !== "POST") return;
+      return calls("POST", "/api/media/folders").length === 1
+        ? json({ id: NEW, name: "Picks" }, 201)
+        : json({ error: "name_taken" }, 409);
+    });
+    let rejectFirstMove!: (response: Response) => void;
+    const firstMove = new Promise<Response>((resolve) => { rejectFirstMove = resolve; });
+    routes.push((url) => {
+      if (url !== "/api/media/move") return;
+      return calls("POST", "/api/media/move").length === 1 ? firstMove : json({ moved: 1 });
+    });
+    render(withI18n(<MediaLibrary orgId={ORG} initial={lib([a, b, c])} />));
+    pick("b.png");
+    fireEvent.click(screen.getByRole("button", { name: tf.moveTo }));
+    const sheet = screen.getByRole("dialog");
+    fireEvent.click(within(sheet).getByRole("button", { name: tf.newAndMove }));
+    fireEvent.change(within(sheet).getByRole("textbox", { name: tf.nameLabel }), { target: { value: "Picks" } });
+    const submit = within(sheet).getByRole("button", { name: tf.createAndMove });
+    submit.focus();
+    fireEvent.click(submit);
+    await waitFor(() => expect(calls("POST", "/api/media/move")).toHaveLength(1));
+    expect(document.activeElement).toBe(submit);
+    expect(submit.getAttribute("aria-busy")).toBe("true");
+    fireEvent.submit(submit.closest("form")!);
+
+    await act(async () => { rejectFirstMove(await json({ error: "failed" }, 503)); });
+    const alert = within(sheet).getByRole("alert");
+    expect(alert.textContent).toContain(tf.errors.failed);
+    expect(alert.textContent).toContain("Folder “Picks” created.");
+    expect(within(sheet).getByRole("button", { name: tf.retryMove })).toBe(submit);
+    expect(document.activeElement).toBe(submit);
+    await act(async () => { fireEvent.click(submit); });
+
+    expect(calls("POST", "/api/media/folders")).toHaveLength(1);
+    expect(calls("POST", "/api/media/move").map(bodyOf)).toEqual([
+      { org_id: ORG, folder_id: NEW, asset_ids: [b.id] },
+      { org_id: ORG, folder_id: NEW, asset_ids: [b.id] },
+    ]);
     expect(screen.getByText("1 file moved to “Picks”.")).toBeTruthy();
   });
 

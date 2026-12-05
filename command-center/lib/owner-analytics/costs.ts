@@ -250,3 +250,15 @@ export function monthlyResults(
     return { month, partial, net, spend, internalSpend, entered, operating };
   });
 }
+
+/**
+ * What a cost read that did not succeed should say. Every failed read being "missing" (0184's functions not there) is a
+ * deployment that has not applied the migration: the remedy is to apply it, and a Retry would fail the same way forever. Any
+ * other failure is a read failure, offered a retry only when it was a plain error (a session or permission refusal is not
+ * fixed by asking again). `reasons` lists the failed reads' reasons; an empty list means nothing failed.
+ */
+export function costReadNotice(reasons: readonly string[]): null | { kind: "not_enabled" } | { kind: "failed"; retryable: boolean } {
+  if (reasons.length === 0) return null;
+  if (reasons.every((r) => r === "missing")) return { kind: "not_enabled" };
+  return { kind: "failed", retryable: reasons.includes("error") };
+}

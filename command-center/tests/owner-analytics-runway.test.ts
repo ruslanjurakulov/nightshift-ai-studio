@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { registryPrices } from "@/lib/billing";
 import { providerRunways, runsOutAt, type ModelActivity, type RunwayData } from "@/lib/owner-analytics/runway";
 import { paymentPlan } from "@/lib/owner-analytics/payment-plan";
-import { runwayProvidersTable } from "@/lib/owner-analytics/runway-tables";
+import { RUNWAY_MODEL_FORMATS, RUNWAY_PROVIDER_FORMATS, runwayModelsTable, runwayProvidersTable } from "@/lib/owner-analytics/runway-tables";
 import { ownerAnalyticsEn as d } from "@/lib/i18n/owner-analytics/en";
 
 // Synthetic fixtures only: no real price, top-up or balance.
@@ -68,6 +68,16 @@ describe("provider runway", () => {
     expect(r.ledger.remaining).toMatchObject({ kind: "reported", usd: 20 });
     expect(r.leftUsd).toBe(20);
     expect(r.left).toBe(20);
+    // Whose reading it is reaches the Models hub, which says it in words (rule 5).
+    expect(r.leftSource).toBe("api");
+    const typed = minimax(data({ balances: [{ provider: "minimax", metric: "usd", remaining: 20, total: null, unit: "usd", tier: null, resets_at: null, source: "manual", checked_at: at }] }));
+    expect(typed.leftSource).toBe("manual");
+  });
+
+  it("names top-ups minus spend as the ledger's estimate, never as a reading", () => {
+    const r = minimax(data({ topups: [{ provider: "minimax", amount_usd: 45, paid_at: iso(NOW - 10 * DAY) }] }));
+    expect(r.ledger.remaining.kind).toBe("estimate");
+    expect(r.leftSource).toBe("ledger");
   });
 
   it("leaves the runway unknown when a cost has no price, instead of counting it as free", () => {
@@ -77,6 +87,50 @@ describe("provider runway", () => {
     expect(r.usd7d).toBeNull();
     expect(r.runsOut).toBeNull();
     expect(r.status).toBe("unknown");
+  });
+
+  it("a failed call (asked 5 s, delivered nothing) is never priced as spend: the model counts it apart and its 7 days stay unknown", () => {
+    const x = data();
+    x.studioRows = [...x.studioRows, { ...studio(1, null), price_source: "failed_call" }, { ...studio(1, null), quantity: null, price_source: "failed_call" }];
+    const r = minimax(x);
+    expect(r.usd7d).toBeNull(); // not 35 + 5 s at the rate card, and not 35 as though they were free
+    expect(r.runsOut).toBeNull();
+    expect(r.models[0]).toMatchObject({ model: "lab-video", failedCalls7d: 2, usd7d: null });
+    expect(r.models[0].usd7dPriced).toBeCloseTo(35);
+    const t = runwayModelsTable(d, [r], NOW);
+    expect(t.rows[0][t.columns.indexOf(d.runwayFailedCalls7d)]).toBe(2);
+    expect(minimax(data()).models[0].failedCalls7d).toBe(0);
+  });
+
+  it("formats every column of both tables, and never the failed-call count as dollars (Pixel: 'Failed calls $1.00')", () => {
+    const r = minimax(data());
+    const models = runwayModelsTable(d, [r], NOW);
+    const providers = runwayProvidersTable(d, [r], NOW);
+    expect(RUNWAY_MODEL_FORMATS).toHaveLength(models.columns.length);
+    expect(RUNWAY_PROVIDER_FORMATS).toHaveLength(providers.columns.length);
+    expect(RUNWAY_MODEL_FORMATS[models.columns.indexOf(d.runwayFailedCalls7d)]).toBe("count");
+    expect(RUNWAY_MODEL_FORMATS[models.columns.indexOf(`${d.runwaySpent7d}, ${d.usd}`)]).toBe("usd");
+    expect(RUNWAY_MODEL_FORMATS[models.columns.indexOf(d.runwayProbes7d)]).toBe("count");
+  });
+
+  it("a model whose only Studio rows are failed calls claims no vendor's bill for its unknown 7 days", () => {
+    const x = data();
+    x.studioRows = [{ ...studio(1, null), price_source: "failed_call" }];
+    const r = minimax(x);
+    expect(r.models[0]).toMatchObject({ failedCalls7d: 1, usd7d: null, usd7dPriced: 0 });
+    const t = runwayModelsTable(d, [r], NOW);
+    const basis = t.rows[0][t.columns.indexOf(d.runwaySpendBasis)];
+    expect(basis).not.toBe(d.runwayBilled);
+    expect(basis).toBe("");
+  });
+
+  it("a Studio cost read that failed leaves the model's failed calls and 7-day spend unknown, never 0", () => {
+    const r = minimax(data({ studioRows: [], studioUnread: true }));
+    expect(r.models[0]).toMatchObject({ model: "lab-video", failedCalls7d: null, usd7d: null });
+    const t = runwayModelsTable(d, [r], NOW);
+    expect(t.rows[0][t.columns.indexOf(d.runwayFailedCalls7d)]).toBeNull(); // DataTable shows d.unknown for null
+    expect(t.rows[0][t.columns.indexOf(`${d.runwaySpent7d}, ${d.usd}`)]).toBeNull();
+    expect(t.rows[0][t.columns.indexOf(d.runwaySpendBasis)]).toBe("");
   });
 
   it("says the balance before tracking is unknown when spend predates the first top-up", () => {

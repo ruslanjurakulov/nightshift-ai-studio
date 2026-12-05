@@ -1,10 +1,10 @@
-# Site, round 2: toward Krea
+# Site, round 2: toward Leader B
 
 > **Superseded in part (round 7b and after).** The pictures this document describes as AI-generated stills, the clips made from them and the drawn light over them are gone: the public pages now show credited Pexels stock photos and footage, labelled as examples (`SITE_ENGAGE_7B.md`, `SITE_ENGAGE_8.md`, `MEDIA_CREDITS.md`). Read what follows as history; the layout, type, motion and honesty rules it records still apply unless a later round says otherwise.
 
 
 Status: 2026-10-05. Builds on `SITE_ENGAGE.md` (round 1, merged as #400). An independent scorer put round 1 at 62 to 74
-out of 100 against the owner's bar of 95 ("Krea-level"). This round is the reviewer's ranked list. Everything the
+out of 100 against the owner's bar of 95 (Leader B's level; letters as in `S5_BENCHMARK.md`). This round is the reviewer's ranked list. Everything the
 earlier rounds promised still holds: no invented proof, no provider names, every picture labelled as an example, the
 publish story unchanged, no new dependency, origin or font. Pinned by `tests/site-engage.test.tsx`,
 `tests/site-next-css.test.ts`, `tests/public-pages.test.tsx`.
@@ -14,7 +14,7 @@ publish story unchanged, no new dependency, origin or font. Pinned by `tests/sit
 | # | Reviewer's point | What was done |
 | :-- | :-- | :-- |
 | 2 | A real frame on the first screen, not an empty black stage | The four-tab drawn stage (`PressStage`) is gone. The hero is a very large, left-aligned headline beside a chat card (`HeroCard`): the ask, an "example reply", one of the example stills, the private/check/waiting lamps and the drawn "Approve and publish" key, with the AI-still note printed under it. It uses the page's own theme, so it works on paper and on the console |
-| 3 | An examples rail like Krea's art carousel | `Gallery` (`#examples`): the six stills on the same keyboard-operable snap carousel `/mcp` uses, each with "Example frame" and its one-line ask under it. Nothing moves by itself, so there is nothing to pause |
+| 3 | An examples rail like Leader B's art carousel | `Gallery` (`#examples`): the six stills on the same keyboard-operable snap carousel `/mcp` uses, each with "Example frame" and its one-line ask under it. Nothing moves by itself, so there is nothing to pause |
 | 5 | The Try idle state was ~1,100 px of grey skeletons | It opens filled with the first sample topic's plan, tagged Example, with a line saying so; typing a topic of your own replays it. The ghosts and the shimmer are deleted |
 | 6 | Larger, tighter display type; fewer 13-14 px labels | Hero 46 to 96 px, section headings 34 to 64 px at -0.036em with a 17ch measure; the labels and kickers moved to 15 px, the pill to 15, the hero notes to 15; the compare and tab copy to 16 |
 | 7 | Frames on Pricing and Solutions, the price check on Pricing, a richer sign-in stage | Each Solutions row has an example frame; Pricing has one above the promises and the price check from the published rate (absent when none is published); the sign-in and sign-up stage is the moon frame under the three rules, with the note printed |
@@ -89,7 +89,7 @@ Read this honestly:
 ## 5. Weak spots, in my own order
 
 1. **The page is still mostly stills and text.** There is no video and nothing animates except the hero light, so the
-   "cinematic" gap to Krea is imagery: six frames, one of them reused four times across the site.
+   "cinematic" gap to Leader B is imagery: six frames, one of them reused four times across the site.
 2. **The wide landing is long** (about 14,500 px). Capabilities are still five alternating rows on a desktop.
 3. **ru and uz headlines are four lines at 390** in Uzbek.
 4. **`/mcp` got the least**: outlined buttons, frames and the pointer light; its "How it works" tab loop still produces

@@ -4,6 +4,7 @@ import type { ownerAssistantEn } from "./assistant-en";
 export const ownerAssistantRu: typeof ownerAssistantEn = {
   greeting: "Здравствуйте, {name}",
   greetingNoName: "Здравствуйте",
+  greetingSub: "Что вы хотите узнать?",
   noActions: "Только ответы и черновики: здесь ничего не оплачивается, не меняются цены и тарифы, не правятся пользователи и ничего не публикуется.",
   modelPicker: {
     label: "Модель чата",

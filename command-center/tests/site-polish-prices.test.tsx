@@ -68,7 +68,7 @@ function panel(locale: Locale, summary: BillingSummary | null = freeSummary) {
   );
 }
 
-const cardPrices = (root: HTMLElement) => [...root.querySelectorAll("li .ns-tc.text-\\[28px\\]")].map((el) => el.textContent);
+const cardPrices = (root: HTMLElement) => [...root.querySelectorAll("li .plan-card-price")].map((el) => el.textContent);
 
 describe("the Credits page's plan cards", () => {
   it("write Paddle's preview and the owner's display prices as /pricing does, in the page's language", async () => {

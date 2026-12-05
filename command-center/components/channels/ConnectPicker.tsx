@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
@@ -16,6 +16,9 @@ import {
   type PickView,
   type YoutubeCandidateView,
 } from "@/lib/connect-picker";
+
+type Operation = { kind: "confirm"; key: string } | { kind: "cancel" };
+type Feedback = { source: HTMLButtonElement; target: "error" | "channels" | "another" };
 
 /**
  * The screen after the platform's own sign-in: choose the account to add.
@@ -34,15 +37,34 @@ export function ConnectPicker({ view }: { view: PickView | null }) {
   const tp = tc.pick;
   const router = useRouter();
   const path = useChannelPath();
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<ConfirmResult | null>(null);
-  const [cancelling, setCancelling] = useState(false);
+  const [operation, setOperation] = useState<Operation | null>(null);
+  const locked = useRef(false);
+  const [routing, navigate] = useTransition();
+  const [error, setError] = useState<{ key: string; result: ConfirmResult } | null>(null);
   // The channel exists but its connection was not saved: nothing more to pick.
   const [done, setDone] = useState(false);
   // One account of a several-account sign-in was added; the rest of the list stays to pick from.
   const [addedOne, setAddedOne] = useState(false);
+  const alert = useRef<HTMLParagraphElement>(null);
+  const channelsLink = useRef<HTMLAnchorElement>(null);
+  const addedMessage = useRef<HTMLParagraphElement>(null);
+  const feedback = useRef<Feedback | null>(null);
+  const pending = operation !== null || routing;
+  const busyKey = operation?.kind === "confirm" ? operation.key : null;
 
   const addPath = path("/channels/new");
+
+  useEffect(() => {
+    const next = feedback.current;
+    if (!next) return;
+    feedback.current = null;
+    const active = document.activeElement;
+    if (next.target === "error") {
+      if (active === next.source) alert.current?.scrollIntoView?.({ block: "nearest" });
+    } else if (active === next.source || active === document.body) {
+      (next.target === "channels" ? channelsLink.current : addedMessage.current)?.focus();
+    }
+  }, [error, done, addedOne, operation]);
 
   if (!view) {
     return (
@@ -58,9 +80,27 @@ export function ConnectPicker({ view }: { view: PickView | null }) {
     );
   }
 
-  async function confirm(key: string, body: Record<string, string>) {
-    if (busy) return;
-    setBusy(key);
+  function begin(next: Operation) {
+    if (locked.current || routing) return false;
+    locked.current = true;
+    setOperation(next);
+    return true;
+  }
+
+  function finish() {
+    locked.current = false;
+    setOperation(null);
+  }
+
+  function showError(key: string, result: ConfirmResult, source: HTMLButtonElement) {
+    if (document.activeElement === source) {
+      feedback.current = { source, target: result === "created_not_connected" ? "channels" : "error" };
+    }
+    setError({ key, result });
+  }
+
+  async function confirm(key: string, body: Record<string, string>, source: HTMLButtonElement) {
+    if (done || !begin({ kind: "confirm", key })) return;
     setError(null);
     try {
       const res = await fetch("/api/connect/pending", {
@@ -71,34 +111,35 @@ export function ConnectPicker({ view }: { view: PickView | null }) {
       const data = (await res.json().catch(() => ({}))) as { result?: ConfirmResult; remaining?: unknown };
       const result = data.result;
       if (result === "connected" && body.platform !== "youtube" && typeof data.remaining === "number" && data.remaining > 0) {
+        if (document.activeElement === source) feedback.current = { source, target: "another" };
         setAddedOne(true);
-        router.refresh();
+        navigate(() => router.refresh());
         return;
       }
       if (result === "connected") {
-        router.push(
+        navigate(() => router.push(
           body.platform === "youtube"
             ? `${path("/channels")}?yt=connected`
             : `${path("/channels")}?social=connected&platform=${encodeURIComponent(body.platform ?? "")}`,
-        );
+        ));
         return;
       }
       if (result === "created_not_connected") {
         // The channel exists, so a second press must not create another.
-        setError(result);
+        showError(key, result, source);
         setDone(true);
         return;
       }
-      setError(result ?? "failed");
+      showError(key, result ?? "failed", source);
     } catch {
-      setError("failed");
+      showError(key, "failed", source);
     } finally {
-      setBusy(null);
+      finish();
     }
   }
 
   async function cancel() {
-    setCancelling(true);
+    if (!begin({ kind: "cancel" })) return;
     try {
       await fetch("/api/connect/pending", {
         method: "POST",
@@ -108,28 +149,34 @@ export function ConnectPicker({ view }: { view: PickView | null }) {
     } catch {
       /* the record expires by itself */
     }
-    router.push(addPath);
+    navigate(() => router.push(addPath));
+    finish();
   }
 
-  const errorLine = error ? (
+  const errorText = error ? tp.errors[error.result as keyof typeof tp.errors] ?? tp.errors.failed : null;
+  const rowError = (key: string) => !done && error?.key === key ? (
+    <p ref={alert} className="g2-fail col-span-full [overflow-wrap:anywhere]" role="alert">{errorText}</p>
+  ) : null;
+  const errorLine = done ? (
     <div className="flex flex-col items-start gap-3">
-      <p className="g2-fail" role="alert">
-        {tp.errors[error as keyof typeof tp.errors] ?? tp.errors.failed}
-      </p>
-      {done && (
-        <Link href={path("/channels")} className="btn-primary">
-          {tp.openChannels}
-        </Link>
-      )}
+      <p className="g2-fail" role="alert">{errorText}</p>
+      <Link ref={channelsLink} href={path("/channels")} className="btn-primary">
+        {tp.openChannels}
+      </Link>
     </div>
   ) : null;
   const actions = (platform: "youtube" | "instagram" | "tiktok", again: string) => (
     <div className="g2-actions">
-      <a href={`/api/oauth/${platform}/start?${PICK_FLAG}=1`} className="btn-quiet">
+      <a
+        href={`/api/oauth/${platform}/start?${PICK_FLAG}=1`}
+        aria-disabled={pending || undefined}
+        onClick={(event) => { if (locked.current || routing) event.preventDefault(); }}
+        className="btn-quiet aria-disabled:opacity-50"
+      >
         {again}
       </a>
-      <button type="button" onClick={cancel} disabled={cancelling || busy !== null} className="btn-quiet disabled:opacity-50">
-        {cancelling ? tp.cancelling : tp.cancel}
+      <button type="button" onClick={cancel} aria-disabled={pending || undefined} className="btn-quiet aria-disabled:opacity-50 aria-disabled:focus-visible:opacity-100">
+        {operation?.kind === "cancel" ? tp.cancelling : tp.cancel}
       </button>
     </div>
   );
@@ -150,9 +197,11 @@ export function ConnectPicker({ view }: { view: PickView | null }) {
               key={c.id}
               c={c}
               locale={locale}
-              busy={busy}
-              disabled={busy !== null || done}
-              onPick={() => confirm(c.id, { platform: "youtube", channel_id: c.id })}
+              connecting={busyKey === c.id}
+              pending={pending}
+              disabled={done}
+              error={rowError(c.id)}
+              onPick={(source) => confirm(c.id, { platform: "youtube", channel_id: c.id }, source)}
               managePath={path("/channels")}
             />
           ))}
@@ -193,19 +242,21 @@ export function ConnectPicker({ view }: { view: PickView | null }) {
             </div>
             <button
               type="button"
-              className="btn-primary g2-pick-btn"
-              disabled={busy !== null || done}
-              onClick={() => confirm(a.externalId, { platform, external_id: a.externalId })}
+              className="btn-primary g2-pick-btn aria-disabled:opacity-50 aria-disabled:focus-visible:opacity-100"
+              disabled={done}
+              aria-disabled={pending || undefined}
+              onClick={(event) => confirm(a.externalId, { platform, external_id: a.externalId }, event.currentTarget)}
             >
-              {busy === a.externalId ? tp.connecting : a.connected ? tp.reconnect : tp.confirm}
+              {busyKey === a.externalId ? tp.connecting : a.connected ? tp.reconnect : tp.confirm}
             </button>
+            {rowError(a.externalId)}
           </li>
         ))}
       </ul>
 
       {addedOne && (
         <div className="flex flex-col items-start gap-2">
-          <p className="g2-ok" role="status">
+          <p ref={addedMessage} className="g2-ok" role="status" tabIndex={-1}>
             {tp.addedOne}
           </p>
           <Link href={`${path("/channels")}?social=connected&platform=${encodeURIComponent(platform)}`} className="btn-quiet">
@@ -227,16 +278,20 @@ export function ConnectPicker({ view }: { view: PickView | null }) {
 function CandidateRow({
   c,
   locale,
-  busy,
+  connecting,
+  pending,
   disabled,
+  error,
   onPick,
   managePath,
 }: {
   c: YoutubeCandidateView;
   locale: string;
-  busy: string | null;
+  connecting: boolean;
+  pending: boolean;
   disabled: boolean;
-  onPick: () => void;
+  error: ReactNode;
+  onPick: (source: HTMLButtonElement) => void;
   managePath: string;
 }) {
   const { t } = useI18n();
@@ -263,10 +318,17 @@ function CandidateRow({
       ) : state === "other" ? (
         <p className="g2-note g2-pick-btn">{tp.notSelectable}</p>
       ) : (
-        <button type="button" className="btn-primary g2-pick-btn" disabled={disabled} onClick={onPick}>
-          {busy === c.id ? tp.connecting : tp.useChannel}
+        <button
+          type="button"
+          className="btn-primary g2-pick-btn aria-disabled:opacity-50 aria-disabled:focus-visible:opacity-100"
+          disabled={disabled}
+          aria-disabled={pending || undefined}
+          onClick={(event) => onPick(event.currentTarget)}
+        >
+          {connecting ? tp.connecting : tp.useChannel}
         </button>
       )}
+      {error}
     </li>
   );
 }

@@ -12,7 +12,7 @@ and `tests/test_fonts.py`.
 The owner, on an iPhone, annoyed: "You know about many sites' designs. Make the
 design convenient and as simple as them. You still can't make the site's design
 good; the fonts look like a robot wrote them." The reference they hold up is
-Claude's own Settings → Usage page and the Krea / Higgsfield MCP pages.
+Claude's own Settings → Usage page and the MCP pages of Leaders B and A (letters as in `S5_BENCHMARK.md`).
 
 What the screenshots showed, and what I measured on the live product before
 changing anything (390px wide, `/`, `/pricing`, `/login`, counted over rendered
@@ -50,8 +50,8 @@ type family and tokens.
 | Notion | Inter (+ a serif accent) | 16 / 24, lead 20 / 28 | 54–96 | 600–700, −0.05em at 96px | 30px, 4px radius | 16px, no border | 0 caps, 0 mono |
 | Stripe | Söhne (neutral grotesque) | 16 | 32–48 | **300**, −0.02em | 40px, 4px | – | 0 caps, 0 mono |
 | Vercel | Geist Sans (mono for code) | 16 / 24 | 56–64 | 400–450, −0.06em at 64px | 32px | – | 0 caps, 3 mono of 65 |
-| Krea | Suisse Intl | 16 / 24, app UI 14 / 20 | 18–60 | 450, normal | 36px, 10px | 16px, no border (tone only) | 0 caps, 0 mono |
-| Higgsfield | Inter + Space Grotesk headline | 16 / 24, UI 14 / 20 | 56 caps (the exception) | 700, −0.04em | 36px, 10px | 8px | 37 caps of 182, none tracked, 0 mono |
+| Leader B | a neutral grotesque | 16 / 24, app UI 14 / 20 | 18–60 | 450, normal | 36px, 10px | 16px, no border (tone only) | 0 caps, 0 mono |
+| Leader A | a neo-grotesque + a geometric grotesque headline | 16 / 24, UI 14 / 20 | 56 caps (the exception) | 700, −0.04em | 36px, 10px | 8px | 37 caps of 182, none tracked, 0 mono |
 | Airbnb | Cereal (rounded humanist) | 14 / 20 | 28 / 40 | 700 | 40–48px, 8–20px | 32px | 0 caps |
 | Duolingo (counter-example) | duolingo-sans | 17 / 20, weight 500 | 32–48 | 700 | 50px, 12px | – | 48 caps in buttons, tracked: playful, with a mascot |
 
@@ -63,11 +63,11 @@ What they share, and what I took from it:
 2. **Normal tracking for text**; negative tracking only on large headings.
    Positive tracking appears only in all-caps labels, and the humane references
    have none of those.
-3. **Weights 400 / 500 / 600** in the product UI (Linear 510, Krea 450, Notion
+3. **Weights 400 / 500 / 600** in the product UI (Linear 510, Leader B 450, Notion
    600, Claude 500–600). Hairline weights (Stripe 300) belong to big marketing
    headlines only, and we do not use them.
-4. **Body 16 with a 1.5–1.6 line**; dense app UI at 14 / 20 (Krea, Higgsfield),
-   never below 13 for anything a person reads. Krea's 11px nodes are badges.
+4. **Body 16 with a 1.5–1.6 line**; dense app UI at 14 / 20 (Leaders B and A),
+   never below 13 for anything a person reads. Leader B's 11px nodes are badges.
 5. **Sentence case** everywhere.
 6. **Soft cards**: 12–24px radius, a 1px low-contrast border or none, a tonal
    surface instead of a line; buttons 36–50px high with 8–12px radius; Claude's

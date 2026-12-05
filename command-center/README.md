@@ -101,3 +101,21 @@ report "not available on this host" there.
   anon key alone reads nothing — a signed-in user is required.
 - The service-role key never appears in this app; only the bot (server-side, in
   GitHub Actions secrets) holds it.
+
+## Anonymous browser smoke
+
+Run `npx playwright install chromium` once, then `npm run e2e:live`. Set
+`BASE_URL` to check another origin, such as a local app backed by fixtures.
+The local app needs public Supabase settings that point to a fixture so
+the signed-out redirect is active.
+
+The smoke asserts the destination and page identity as well as status.
+`/models` must redirect to sign-in for an anonymous visitor. The suite
+fulfils the exact same-origin page-view POST with a local 204 and blocks
+unexpected non-read HTTP requests before sending them to any origin.
+Service workers are disabled for the smoke.
+
+Sign-in, billing, credit reservations, and paid jobs have a separate
+staging verification path with test accounts, a disposable workspace, and
+sandbox billing or stub providers. The anonymous smoke uses no credentials
+and does not exercise those paths.
