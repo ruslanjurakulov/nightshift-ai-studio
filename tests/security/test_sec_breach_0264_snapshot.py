@@ -166,6 +166,9 @@ def _md5(c, sig):
 
 def test_the_drift_guard_and_the_rollback_refuse_a_foreign_film_take_job(db):
     with psycopg.connect(db.dsn, autocommit=False) as c:
+        # 0272 sits on 0269's film_price and 0269 on 0264's; 0264's replay and rollback refuse both: off for this transaction only.
+        sec_db.take_off_0272(c)
+        sec_db.take_off_0269(c)  # 0269 sits on 0264's film_price (its own lab: test_sec_film_output_preflight_0269.py); rolled back below
         src = c.execute("select prosrc from pg_proc where oid = %s::regprocedure", [TAKE_SIG]).fetchone()[0]
         changed = src.replace("'style_refs', f.ref_snapshot -> 'style')", "'style_refs', null)", 1)
         assert changed != src
@@ -217,8 +220,10 @@ def test_the_rollback_refuses_while_a_film_under_way_holds_its_start_pictures_un
     fid = started(db, a)
     text = "\n".join(ln for ln in sec_db.ROLLBACK_0264.read_text(encoding="utf-8").splitlines() if ln.strip() not in ("begin;", "commit;"))
     with psycopg.connect(db.dsn, autocommit=False) as c:
+        sec_db.take_off_0269(c)  # 0269 sits on 0264's film_price; rolled back with the rest below
         # Only this film counts here (the module's other tests leave their own films behind).
         c.execute("update public.films set ref_snapshot = null where id <> %s", [fid])
+        sec_db.take_off_0272(c)  # 0264's rollback refuses 0272's film_price; off for this transaction only.
         sec_db.take_off_0266(c)  # 0266 sits on 0264's film_take_job, which 0264's rollback refuses: off first (rolled back below)
         c.execute("savepoint s")
         with pytest.raises(psycopg.Error) as e:
@@ -239,7 +244,9 @@ def test_the_rollback_refuses_while_a_film_under_way_holds_its_start_pictures_un
         assert _md5(c, TAKE_SIG) == TAKE_0198
         c.rollback()
     with psycopg.connect(db.dsn, autocommit=False) as c:
+        sec_db.take_off_0269(c)  # 0269 sits on 0264's film_price; rolled back with the rest below
         c.execute("update public.films set ref_snapshot = null where id <> %s", [fid])
+        sec_db.take_off_0272(c)  # 0264's rollback refuses 0272's film_price; off for this transaction only.
         # And the lab's take-off, which sets both flags (0266 off first: it sits on 0264's film_take_job).
         sec_db.take_off_0266(c)
         c.execute(sec_db.rollback_0264_body())
@@ -247,7 +254,9 @@ def test_the_rollback_refuses_while_a_film_under_way_holds_its_start_pictures_un
         c.rollback()
     with psycopg.connect(db.dsn, autocommit=False) as c:
         # The same film no longer under way (its segment cancelled: back to draft) keeps its snapshot and does not stop the rollback.
+        sec_db.take_off_0269(c)
         c.execute("update public.films set ref_snapshot = null where id <> %s", [fid])
+        sec_db.take_off_0272(c)  # 0264's rollback refuses 0272's film_price; off for this transaction only.
         c.execute("update public.films set status = 'draft' where id = %s", [fid])
         assert c.execute("select ref_snapshot is not null from public.films where id = %s", [fid]).fetchone()[0] is True
         sec_db.take_off_0266(c)

@@ -19,3 +19,9 @@ requests>=2.33.0  # same floor as requirements.txt
 # test_sec_deploy_gate_ref.py reads deploy_web.yml's job guards the way GitHub does (a YAML parser, not a regex), so a
 # guard moved to another job or quoted differently cannot pass unseen.
 PyYAML>=6.0.2
+# test_sec_breach_s6_vocal_check.py measures sung bursts and hostile containers with tools/vocal_activity, which needs
+# numpy. The product itself must import without it; tests/test_vocal_check.py proves that in a subprocess with numpy
+# blocked, so installing it here does not hide a top-level import.
+numpy>=1.24.0  # same floor as requirements.txt
+# test_sec_breach_s6_vocal_check.py's Money class drives the worker suite's own fixtures (tests/test_creative_worker.py),
+# which read deploy/docker-compose.yml with PyYAML (installed above for test_sec_deploy_gate_ref.py).

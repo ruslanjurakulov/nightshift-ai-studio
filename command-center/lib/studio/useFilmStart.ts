@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FILM_ERRORS, filmErrorFromResponse, filmsApi, newIdempotencyKey, type FilmError } from "@/lib/films";
+import { FILM_ERRORS, FILM_MAX_RENDER_SECONDS, clock, filmErrorFromResponse, filmsApi, newIdempotencyKey, type FilmError } from "@/lib/films";
+import { fmt } from "@/lib/i18n/core";
 import { coerceQuote, startOnce, type FilmQuote, type QuoteBlock } from "@/lib/studio/timeline";
 import { nsMarkOnce } from "@/lib/studio/nsMark";
 
@@ -81,11 +82,20 @@ export const START_REMEDIES: Readonly<Record<string, StartRemedy>> = {
   style_needs_description: "fix_and_requote",
   source_unavailable: "fix_and_requote",
   scene_too_long_for_model: "fix_and_requote",
+  // 0272 (film_price): a spoken scene that its clip model cannot make in one shot. Only the person shortens it or picks another
+  // model; it is never split or cut to fit (rule 4).
+  dialogue_too_long_for_model: "fix_and_requote",
+  // 0269: the assembly renders at most 600 s, at 720p, 768p or 1080p. A draft is shortened or switched in the project.
+  film_too_long: "fix_and_requote",
+  film_output_format: "fix_and_requote",
   // 0218 (creative_price): a scene line's prompt is over its model's limit, or carries a negative prompt (or a seed) the model does not
   // take. The scene is never altered to fit (rule 4): only the person shortens it or chooses another model.
   prompt_too_long: "fix_and_requote",
   negative_prompt_not_supported: "fix_and_requote",
   seed_not_supported: "fix_and_requote",
+  // 0272 (creative_price): a scene's clip model needs words for its tool and the line has none. Only the person writes them or
+  // chooses another model; nothing is filled in for them (rule 4).
+  prompt_required: "fix_and_requote",
   voice_not_set: "fix_and_requote",
   channel_voice_not_priced: "fix_and_requote",
   no_scenes: "fix_and_requote",
@@ -132,6 +142,8 @@ export const START_REMEDIES: Readonly<Record<string, StartRemedy>> = {
   org_required: "none",
   not_available: "none",
   scene_has_takes: "none",
+  // 0269: a paused film over 600 s; its scenes cannot change once takes exist, so the only way on is to archive it.
+  film_too_long_to_finish: "none",
   adult_only_service: "none",
   // 0215: only a member may start a paid project; there is nothing to retry, only someone to ask.
   not_a_member: "none",
@@ -181,7 +193,7 @@ export function blockRemedy(r: BlockReason): BlockRemedy {
 type Words = Record<string, string>;
 /** The dictionaries a reason is looked up in: the start's own words only, never another surface's (Pixel M3). */
 export interface ReasonDictionaries {
-  create: { errors: Words; unpriced: Words; providerDown: string };
+  create: { errors: Words; unpriced: Words; providerDown: string; filmLength: string };
   startFailed: Words;
 }
 
@@ -193,6 +205,21 @@ export function startReasonText(word: string | null, d: ReasonDictionaries): str
     if (own(dict, word)) return dict[word];
   }
   return null;
+}
+
+/**
+ * One unpriced line of a quote as both start keys say it (FilmCreateButton's blocked list and AssemblePanel's note), so the two cannot
+ * drift: the word's sentence, and for 0269's length refusal the figures it is about (the scenes' total against the 10:00 the
+ * assembly renders), when the quote answered them. Null when no sentence is written for the word.
+ */
+export function quoteLineText(word: string | null, d: ReasonDictionaries, quote: Pick<FilmQuote, "plannedSeconds"> | null): string | null {
+  const text = startReasonText(word, d);
+  if (text === null) return null;
+  const planned = quote?.plannedSeconds;
+  if (word === "film_too_long" && typeof planned === "number") {
+    return `${text} ${fmt(d.create.filmLength, { planned: clock(planned), max: clock(FILM_MAX_RENDER_SECONDS) })}`;
+  }
+  return text;
 }
 
 const WORD_RE = /^[a-z0-9_]{1,64}$/;

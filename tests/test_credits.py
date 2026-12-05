@@ -318,6 +318,7 @@ class FakeQueue:
     def __init__(self, jobs):
         self.jobs = list(jobs)
         self.ends = []
+        self.results = []
 
     def claim(self, worker_id, stale_minutes):
         return self.jobs.pop(0) if self.jobs else None
@@ -325,7 +326,9 @@ class FakeQueue:
     def heartbeat(self, job_id, worker_id):
         return True
 
-    def finish(self, job_id, worker_id, status, error):
+    def finish(self, job_id, worker_id, status, error, *, result=None):
+        if result:
+            self.results.append(result)
         self.ends.append((status, error))
         return True
 
@@ -475,9 +478,9 @@ class WorkerCredits(unittest.TestCase):
         fake.capture = lambda ref, amount: order.append("capture") or amount
         real_finish = FakeQueue.finish
 
-        def finish(self_q, job_id, worker_id, status, error):
+        def finish(self_q, job_id, worker_id, status, error, **kw):
             order.append("finish")
-            return real_finish(self_q, job_id, worker_id, status, error)
+            return real_finish(self_q, job_id, worker_id, status, error, **kw)
         with mock.patch.object(FakeQueue, "finish", finish):
             self.run_one(job(), fake, [entry("tts_characters", 5000)])
         self.assertEqual(order, ["capture", "finish"])
@@ -489,9 +492,9 @@ class WorkerCredits(unittest.TestCase):
         fake.release = lambda ref: order.append("release") or 40.0
         real_finish = FakeQueue.finish
 
-        def finish(self_q, job_id, worker_id, status, error):
+        def finish(self_q, job_id, worker_id, status, error, **kw):
             order.append("finish")
-            return real_finish(self_q, job_id, worker_id, status, error)
+            return real_finish(self_q, job_id, worker_id, status, error, **kw)
         with mock.patch.object(FakeQueue, "finish", finish):
             self.run_one(job(), fake)
         self.assertEqual(order, ["release", "finish"])
@@ -623,16 +626,16 @@ class WorkerCredits(unittest.TestCase):
                 fake.release = lambda ref: order.append("release") or 40.0
                 real_finish = FakeQueue.finish
 
-                def finish(self_q, job_id, worker_id, status, error):
+                def finish(self_q, job_id, worker_id, status, error, **kw):
                     order.append("finish")
-                    return real_finish(self_q, job_id, worker_id, status, error)
+                    return real_finish(self_q, job_id, worker_id, status, error, **kw)
                 with mock.patch.object(FakeQueue, "finish", finish):
                     self.run_one(job(), fake, **kw)
                 self.assertEqual(order, ["release", "finish"])
 
     # -- a re-queued job whose credits the dead attempt already took ---------
 
-    def requeued(self, *, status="captured", with_video=True, attempts=2):
+    def requeued(self, *, status="captured", with_video=True, attempts=2, receipt=None):
         class Taken(FakeCredits):
             def reservation(self, ref):
                 return {"status": status, "captured": 5}
@@ -642,13 +645,21 @@ class WorkerCredits(unittest.TestCase):
             stale.unlink(missing_ok=True)
         if with_video:
             (self.repo / "final_video.mp4").write_bytes(b"v")
-            result.write_text(json.dumps({"video_path": "final_video.mp4"}))  # relative: against repo_dir
+            result.write_text(json.dumps({"video_path": "final_video.mp4", **(receipt or {})}))
         return fake, self.run_one(job(attempts=attempts), fake)
 
     def test_a_requeued_job_already_charged_with_its_video_on_disk_is_finished_succeeded(self):
         fake, ends = self.requeued()
         self.assertEqual(ends, [("succeeded", None)])
         self.assertFalse(self.ran())  # nothing was run again
+        self.assertEqual(fake.settled(), [])
+
+    def test_captured_retry_finishes_with_the_original_primary_identity(self):
+        held_id, held_at = "run-0123456789abcdef0123", "2026-11-20T18:00:01+00:00"
+        fake, ends = self.requeued(receipt={"slug": "first-cut", "video_id": held_id, "held_at": held_at})
+        self.assertEqual(ends, [("succeeded", None)])
+        self.assertEqual(self.queue.results, [{"result_slug": "first-cut", "result_video_id": held_id, "result_held_at": held_at}])
+        self.assertFalse(self.ran())
         self.assertEqual(fake.settled(), [])
 
     def test_it_is_still_failed_when_the_charge_or_the_video_is_missing_or_it_is_the_first_attempt(self):

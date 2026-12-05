@@ -14,6 +14,7 @@ import { DATED_PRICE_SQLSTATE, priceBigChange, ratioText, REASON_MAX } from "@/l
 import { ownerFailureText } from "@/lib/owner-rpc-text";
 import { useConfirm } from "@/components/feedback/ConfirmDialog";
 import { useToast } from "@/components/feedback/ToastProvider";
+import { useSignOut } from "@/components/account/AccountParts";
 import { relativeTime } from "@/lib/format";
 import { formatSignificant } from "@/lib/number-format";
 import {
@@ -86,12 +87,34 @@ export function CreditPricesEditor({
   const [reason, setReason] = useState("");
   const { confirm, dialog } = useConfirm();
   const toast = useToast();
+  const signOut = useSignOut(() => `${window.location.pathname}${window.location.search}#credit-prices`);
   const formRef = useRef<HTMLDivElement>(null);
   const rateRef = useRef<HTMLInputElement>(null);
 
   /** What the owner calls a price: its plain meaning when there is one, else the code. */
   function nameOf(u: string) {
     return unitMeaning(u, t.credits.unitMeaning, unitMeanings) ?? u;
+  }
+
+  /**
+   * A refused direct write, in words that name the fix. With 0107's database gate on, 0271's restrictive policies refuse a
+   * password-only administrator's price write, and row-level security only says "not allowed" (a refused delete removes nothing
+   * and says nothing at all). Re-typing the authenticator code fixes that and nothing else does, so ask the gate itself; when the
+   * question cannot be answered the plain refusal stands rather than a guess.
+   */
+  async function refusalText(supabase: NonNullable<ReturnType<typeof createClient>>): Promise<string> {
+    const { data, error: e } = await supabase.rpc("admin_aal_ok");
+    return !e && data === false ? t.ownerRpc.err.mfa_required : t.ownerTruth.forbidden;
+  }
+
+  /**
+   * The way out of the one refusal only a fresh sign-in fixes. A signed-in person sent to /login is bounced to "/", and /login/verify
+   * lets any aal2 session through (a stale one too, which admin_aal_ok() still refuses): sign out first, then sign in with the code
+   * and come back to this list.
+   */
+  function signInAgain(failure: string) {
+    if (failure !== t.ownerRpc.err.mfa_required) return null;
+    return { label: t.ownerTruth.signInAgain, onSelect: () => void signOut() };
   }
 
   async function save() {
@@ -126,10 +149,14 @@ export function CreditPricesEditor({
         { rate: next.creditsPerUnit, margin: next.margin, charged: chargePerUnit(next) },
       ),
       successMessage: fmt(t.ownerSafety.priceSaved, { name }),
+      failureAction: signInAgain,
       run: async () => {
         const { error: e, status } = await supabase.from("credit_prices").upsert(row, { onConflict: "unit" });
         if (e?.code === DATED_PRICE_SQLSTATE) return t.ownerRpc.err.dated_price_scheduled;
-        return e ? operatorFailureText(t, { kind: supabaseFailureKind(e, status), data: {} }, t.ownerTruth.serverError) : true;
+        if (!e) return true;
+        const kind = supabaseFailureKind(e, status);
+        if (kind === "forbidden") return refusalText(supabase);
+        return operatorFailureText(t, { kind, data: {} }, t.ownerTruth.serverError);
       },
     });
     setBusy(false);
@@ -158,9 +185,34 @@ export function CreditPricesEditor({
         { label: t.ownerSafety.dCharged, value: figure(chargePerUnit(p), 6) },
       ],
       successMessage: fmt(t.ownerSafety.priceDeleted, { name }),
+      failureAction: signInAgain,
       run: async () => {
-        const { error: e, status } = await supabase.from("credit_prices").delete().eq("unit", p.unit);
-        return e ? operatorFailureText(t, { kind: supabaseFailureKind(e, status), data: {} }, t.ownerTruth.serverError) : true;
+        const { error: e, status, count } = await supabase.from("credit_prices").delete({ count: "exact" }).eq("unit", p.unit);
+        if (e) {
+          const kind = supabaseFailureKind(e, status);
+          if (kind === "forbidden") return refusalText(supabase);
+          return operatorFailureText(t, { kind, data: {} }, t.ownerTruth.serverError);
+        }
+        if (count === 1) return true;
+        if (count === 0) {
+          // Row-level security refuses a delete by matching no row, with no error; so does a row someone else already removed.
+          const refused = await refusalText(supabase);
+          if (refused !== t.ownerTruth.forbidden) return refused;
+          const { data: still, error: readError } = await supabase.from("credit_prices").select("unit").eq("unit", p.unit).maybeSingle();
+          if (readError) {
+            router.refresh();
+            return fmt(t.ownerSafety.priceDeleteUnconfirmed, { name });
+          }
+          if (!still) {
+            router.refresh();
+            return fmt(t.ownerSafety.priceAlreadyGone, { name });
+          }
+          return refused;
+        }
+        // No count came back: whether the row went is unknown, so it is called neither a success nor a refusal. In each of these
+        // cases the list no longer matches what the database holds, so it is reloaded behind the sheet.
+        router.refresh();
+        return fmt(t.ownerSafety.priceDeleteUnconfirmed, { name });
       },
     });
     setBusy(false);
@@ -508,11 +560,10 @@ export function CreditPricesEditor({
       ) : (
         <p className="text-xs text-[var(--color-muted)]">{t.credits.readOnlyPrices}</p>
       )}
-      {error && (
-        <p className="text-xs text-[var(--color-fail)]" aria-live="polite">
-          {error}
-        </p>
-      )}
+      {/* Always mounted, so a screen reader hears an error that appears later. */}
+      <p className={error ? "text-xs text-[var(--color-fail)]" : "sr-only"} aria-live="polite">
+        {error}
+      </p>
     </div>
   );
 }

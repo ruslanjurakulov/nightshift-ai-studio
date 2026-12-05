@@ -59,8 +59,10 @@ export function PublicShell({
   // One navigation source for the bar's panels and the phone's sheet (lib/public-nav.ts). CLI and Skills follow their
   // flag, read per request like the footer's.
   const entries = publicNav(t, { devPages: devPagesEnabled() });
-  // The page's language is the dictionary it was handed (server-side lookup, no request read).
-  preloadSiteFonts(LOCALES.find((l) => dictionaries[l.code] === t)?.code ?? DEFAULT_LOCALE);
+  // The page's language is the dictionary it was handed (server-side lookup, no request read). The header's links follow it
+  // (menuHref → localeHref): on /ru/pricing they lead to /ru/…, never to the English URL.
+  const locale = LOCALES.find((l) => dictionaries[l.code] === t)?.code ?? DEFAULT_LOCALE;
+  preloadSiteFonts(locale);
   return (
     <div className={`st${fresh ? " nx" : ""} relative flex min-h-dvh flex-col`}>
       {/* First in the body, so it decides before anything below it can paint; a constant, allowed by its CSP hash. */}
@@ -69,10 +71,10 @@ export function PublicShell({
       <a href="#main" className="st-skip">
         {t.landing.nav.skip}
       </a>
-      <MegaMenu entries={entries} current={current}>
+      <MegaMenu entries={entries} current={current} locale={locale}>
         <header className="st-header">
           <div className="st-wrap st-header-row relative">
-            <Link href={menuHref("/")} className="st-brand" aria-label={t.brand.name}>
+            <Link href={menuHref(locale, "/")} className="st-brand" aria-label={t.brand.name}>
               <Wordmark />
             </Link>
 
@@ -92,7 +94,7 @@ export function PublicShell({
                 {/* Signed in: no Sign in here; the one key beside the menu opens the app instead (SessionSwap). */}
                 <SessionSwap
                   signedOut={
-                    <Link href={menuHref("/login")} className="st-signin">
+                    <Link href={menuHref(locale, "/login")} className="st-signin">
                       {t.site.nav.signIn}
                     </Link>
                   }
@@ -104,7 +106,7 @@ export function PublicShell({
             <div className="st-header-tools">
               <SessionSwap
                 signedOut={
-                  <Link href={menuHref("/signup")} className="st-key" data-size="sm">
+                  <Link href={menuHref(locale, "/signup")} className="st-key" data-size="sm">
                     {t.site.nav.start}
                   </Link>
                 }
@@ -118,6 +120,7 @@ export function PublicShell({
               <PublicMenu
                 entries={entries}
                 current={current}
+                locale={locale}
                 label={t.site.nav.menu}
                 closeLabel={t.site.nav.menuClose}
                 signIn={t.site.nav.signIn}

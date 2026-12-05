@@ -357,17 +357,21 @@ def test_the_lab_takes_0265_off_with_the_chain_and_puts_it_back_last(conn, sc):
         sec_db.take_off_0218(conn)                                      # 0265, 0228, 0224, then 0218 come off
         assert not sec_db.has_0265(conn) and _md5_conn(conn) == sec_db.CREATIVE_PRICE_0208
         sec_db.put_back_0218(conn)
-        assert _md5_conn(conn) == sec_db.CREATIVE_PRICE_0265
+        # The chain ends at 0272 (parameter parity), which sits on 0265's body and goes back on after it.
+        assert _md5_conn(conn) == sec_db.CREATIVE_PRICE_0272
         sec_db.take_off_0139(session)                                   # the whole preview chain
         assert _md5_conn(conn) == "e0c4a7806642086398558cf322c95a0d", "0125's body"
         sec_db.put_back_0139(session)
-        assert _md5_conn(conn) == sec_db.CREATIVE_PRICE_0265
+        assert _md5_conn(conn) == sec_db.CREATIVE_PRICE_0272
     for name in ("ON_0156", "ON_0139", "ON_0125", "ON_0124"):
         seq = list(getattr(sec_db, name))
-        # 0265 is put back after every file on 0228's creative_price; only 0266 (the country carry) and 0277 (Film's ByteDance
-        # check) follow it, in that order, and neither touches creative_price. 0264 (on 0239's film_price) comes right before it.
+        # 0265 is put back after every file on 0228's creative_price; only 0266 (the country carry), 0277 (Film's ByteDance check),
+        # then 0269 (on 0264's film_price) and 0287 (advance_creative_job's Film Studio switch at submit) follow it, in that order,
+        # and none touches creative_price; 0272 (parameter parity, on 0265's creative_price and 0269's film_price) is last of all.
+        # 0264 (on 0239's film_price) comes right before it.
         after = seq[seq.index(sec_db.MIGRATION_0265.name) + 1:]
-        assert after == [f for f in ("0266_geo_claim_carry.sql", "0277_film_no_bytedance.sql") if f in after], (name, after)
+        assert after == [f for f in ("0266_geo_claim_carry.sql", "0277_film_no_bytedance.sql", sec_db.MIGRATION_0269.name,
+                                     sec_db.MIGRATION_0287.name, sec_db.MIGRATION_0272.name) if f in after], (name, after)
         assert seq.index(sec_db.MIGRATION_0264.name) < seq.index(sec_db.MIGRATION_0265.name), name
         assert seq.index("0228_music_per_request_price.sql") < seq.index(sec_db.MIGRATION_0265.name), name
 
@@ -384,9 +388,10 @@ def test_the_file_needs_0228_its_guard_refuses_a_hand_edit_and_its_rollback_rest
     mig = sec_db.MIGRATION_0265.read_text(encoding="utf-8")
     rb = sec_db.ROLLBACK_0265.read_text(encoding="utf-8")
     try:
-        # everything, without 0228 (and so without this file): creative_price is 0224's
+        # everything, without 0228 (and so without this file, nor 0272 on it): creative_price is 0224's
         sec_db.apply_files(base, [f for f in sec_db.build_sequence()
-                                  if f.name not in ("0228_music_per_request_price.sql", sec_db.MIGRATION_0265.name)])
+                                  if f.name not in ("0228_music_per_request_price.sql", sec_db.MIGRATION_0265.name,
+                                                    sec_db.MIGRATION_0272.name)])
         d = Db(base)
         assert _md5(d) == sec_db.CREATIVE_PRICE_0224
         with pytest.raises(Exception) as cm:
@@ -439,7 +444,9 @@ def test_a_creative_price_handed_to_another_owner_is_refused_by_the_file_and_its
     mig = sec_db.MIGRATION_0265.read_text(encoding="utf-8")
     rb = sec_db.ROLLBACK_0265.read_text(encoding="utf-8")
     try:
-        sec_db.apply_files(base, [f for f in sec_db.build_sequence() if f.name != sec_db.MIGRATION_0265.name])
+        # Without this file, and so without 0272 (which sits on it in main's chain).
+        sec_db.apply_files(base, [f for f in sec_db.build_sequence()
+                                  if f.name not in (sec_db.MIGRATION_0265.name, sec_db.MIGRATION_0272.name)])
         d = Db(base)
         assert _md5(d) == sec_db.CREATIVE_PRICE_0228
         d.su("do $$ begin if not exists (select 1 from pg_roles where rolname = 'ns_owner_drift') then "

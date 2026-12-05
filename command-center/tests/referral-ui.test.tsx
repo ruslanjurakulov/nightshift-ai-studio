@@ -115,7 +115,8 @@ describe("the referral card", () => {
     const field = (await screen.findByLabelText(en.referral.linkLabel)) as HTMLTextAreaElement;
     expect(h.rpc).toHaveBeenCalledWith("create_friend_invite", { p_org: "org-1" });
     expect(field.value).toBe(`${window.location.origin}/i/${TOKEN}`);
-    expect(document.activeElement).toBe(field);
+    // InviteLink moves focus in an effect after the field mounts; under load the field can be found a tick before it.
+    await waitFor(() => expect(document.activeElement).toBe(field));
     expect(screen.getByText(en.referral.empty)).toBeTruthy();
   });
 

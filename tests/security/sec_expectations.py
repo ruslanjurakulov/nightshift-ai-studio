@@ -964,8 +964,23 @@ FUNCTIONS.update({
     "film_ref_snapshot": SERVICE,
 })
 
+# Migration 0275 (a failure never costs a Nightshift AI turn, and says why): tests/security/sec_brain_m1_0275.py
+import sec_brain_m1_0275  # noqa: E402
+
+sec_brain_m1_0275.extend(TABLES, FUNCTIONS)
+
 # Migration 0266 (a film take and a workflow step carry the country their start verified): one closed table, two internal functions.
 # tests/security/sec_geo_claim_carry_0266.py
 import sec_geo_claim_carry_0266  # noqa: E402
 
 sec_geo_claim_carry_0266.extend(TABLES, FUNCTIONS)
+
+# Migration 0279 (a channel id may not be a reserved root URL segment): tests/security/sec_reserved_channel_ids_0279.py
+import sec_reserved_channel_ids_0279  # noqa: E402
+
+sec_reserved_channel_ids_0279.extend(TABLES, FUNCTIONS)
+# Migration 0276 (the one writer of a Nightshift AI conversation's character sheets and film link, under its row lock; a trigger
+# keeps them from every other BRIEF writer): tests/security/sec_sheets_writer_0276.py
+import sec_sheets_writer_0276  # noqa: E402
+
+sec_sheets_writer_0276.extend(TABLES, FUNCTIONS)

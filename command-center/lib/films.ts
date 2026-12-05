@@ -34,6 +34,8 @@ export const FILM_LANGUAGES = ["en", "ru", "uz"] as const;
 export type FilmLanguage = (typeof FILM_LANGUAGES)[number];
 export const FILM_ASPECTS = ["16:9", "9:16", "1:1"] as const;
 export type FilmAspect = (typeof FILM_ASPECTS)[number];
+import { FILM_MAX_RENDER_SECONDS, FILM_OUTPUT_RESOLUTIONS } from "@/lib/filmRenderLimit";
+export { FILM_DEFAULT_RESOLUTION, FILM_MAX_RENDER_SECONDS, FILM_OUTPUT_RESOLUTIONS } from "@/lib/filmRenderLimit";
 export const SOURCE_KINDS = ["topic", "script"] as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];
 export const FIRST_FRAMES = ["keyframe", "previous", "asset"] as const;
@@ -157,6 +159,8 @@ export interface Film {
   sourceText: string;
   language: FilmLanguage;
   aspect: FilmAspect;
+  /** Saved master resolution, including values from clients that offered more sizes. */
+  resolution: string | null;
   targetSeconds: number;
   keyframeModel: string | null;
   clipModel: string | null;
@@ -320,6 +324,7 @@ function coerceFilm(raw: unknown): Film | null {
     sourceText: str(r.source_text) ?? "",
     language,
     aspect,
+    resolution: str(r.resolution),
     targetSeconds,
     keyframeModel: str(r.keyframe_model),
     clipModel: str(r.clip_model),
@@ -531,6 +536,8 @@ export interface SettingsDraft {
   title: string;
   language: FilmLanguage;
   aspect: FilmAspect;
+  /** Older saved local drafts lack this field. */
+  resolution?: string | null;
   targetSeconds: number;
   /** Older drafts in local storage predate these fields. A missing key leaves the saved value alone. */
   keyframeModel?: string | null;
@@ -653,6 +660,7 @@ export function settingsPatch(s: SettingsDraft): Record<string, unknown> {
   const patch: Record<string, unknown> = {
     title: cleanText(s.title, false), language: s.language, aspect: s.aspect, target_seconds: s.targetSeconds,
   };
+  if (s.resolution !== undefined) patch.resolution = s.resolution;
   if (s.keyframeModel !== undefined) patch.keyframe_model = s.keyframeModel;
   if (s.clipModel !== undefined) patch.clip_model = s.clipModel;
   if (s.voice !== undefined) {
@@ -746,13 +754,38 @@ export function draftProblems(settings: SettingsDraft, scenes: readonly SceneDra
   return out;
 }
 
+/** What the database saves but the assembly cannot render (0269 refuses its quote). Said beside the field, never blocking a save. */
+export type DraftWarningCode = "over_render_limit" | "resolution_not_offered";
+export interface DraftWarning {
+  code: DraftWarningCode;
+  /** over_render_limit: the scenes' total and the limit, in seconds. */
+  n?: number;
+  max?: number;
+  /** resolution_not_offered: the saved value. */
+  resolution?: string;
+}
+
+/**
+ * Warnings, not problems: a problem stops the save (useFilmProject saves only a draft with none), and a film saved before 0269 at
+ * 700 s or 4k must still be saveable while it is being shortened or switched, one edit at a time. The quote refuses it until then.
+ */
+export function draftWarnings(resolution: string | null | undefined, scenes: readonly Pick<SceneDraft, "plannedSeconds">[]): DraftWarning[] {
+  const out: DraftWarning[] = [];
+  if (resolution && !(FILM_OUTPUT_RESOLUTIONS as readonly string[]).includes(resolution)) out.push({ code: "resolution_not_offered", resolution });
+  const total = scenes.reduce((n, s) => n + s.plannedSeconds, 0);
+  if (total > FILM_MAX_RENDER_SECONDS) out.push({ code: "over_render_limit", n: total, max: FILM_MAX_RENDER_SECONDS });
+  return out;
+}
+
 // ─── where the project is (the station track) ────────────────────────────────
 
 /**
- * The target lengths the screens offer, in seconds, all inside film_limits' 10-1200 s (0198 lowered the floor from 60). The short ones
- * are for ads (a 15-30 s ad is 1-3 scenes of 3-30 s); the long ones are a whole video, usually 3-10 minutes.
+ * The target lengths the screens offer, in seconds, inside film_limits' 10-1200 s (0198 lowered the floor from 60) and no longer than
+ * the assembly renders (FILM_MAX_RENDER_SECONDS, 0269): a 15 or 20 minute target was offered, and such a film could never be quoted.
+ * The short ones are for ads (a 15-30 s ad is 1-3 scenes of 3-30 s); the long ones are a whole video, 3-10 minutes. A saved target
+ * that is not here (900 or 1200 from before) stays selectable as itself (ProjectPanel).
  */
-export const TARGET_SECONDS = [15, 30, 60, 120, 180, 300, 480, 600, 900, 1200] as const;
+export const TARGET_SECONDS = [15, 30, 60, 120, 180, 300, 480, 600] as const;
 
 /** Mixed durations keep their total seconds so callers can choose clock notation or localized units. */
 export function targetLabel(seconds: number): { unit: "s" | "min" | "clock"; n: number } {

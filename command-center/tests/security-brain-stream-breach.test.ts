@@ -18,12 +18,13 @@ const ORG = "11111111-2222-3333-4444-555555555555";
 const SA = "aaaaaaaa-0000-0000-0000-00000000000a";
 const SB = "aaaaaaaa-0000-0000-0000-00000000000b";
 const FILM = "bbbbbbbb-0000-0000-0000-000000000002";
-const slots = { kind: "short", target_seconds: 1200, aspect: "9:16", style: "noir", language: "English", audience: "teens" };
+// 600 s, the longest film the Brain plans since 0269, in four chapters: several windows.
+const slots = { kind: "short", target_seconds: 600, aspect: "9:16", style: "noir", language: "English", audience: "teens" };
 const outline = (title: string) => ({
   title, idea: "A guard must save a caravan.", story: { logline: "l", conflict: "c" },
   characters: [{ id: "c1", name: "Aziz", description: "a guard", image_prompt: "guard" }],
   locations: [{ id: "l1", name: "Dune", description: "dunes", image_prompt: "dunes" }], props: [],
-  chapters: [300, 300, 300, 300].map((s, i) => ({ id: `ch${i + 1}`, title: `Chapter ${i + 1}`, seconds: s, beats: [{ at_s: 0, text: "beat" }] })),
+  chapters: [150, 150, 150, 150].map((s, i) => ({ id: `ch${i + 1}`, title: `Chapter ${i + 1}`, seconds: s, beats: [{ at_s: 0, text: "beat" }] })),
 });
 const row = (id: string, cap: "i2v" | "t2i" | "edit", durations: number[], maxPrompt = 2000) => ({
   id, display_name: id.toUpperCase(), provider: "x", availability: "ga", verified_at: "2026-11-01",

@@ -11,18 +11,24 @@ import { claimsAuthorship, planLimits, planNamesVendor } from "@/lib/brain/plan"
 const film = { title: "The lost caravan", sourceKind: "topic", sourceText: "A guard and a caravan.", language: "en", aspect: "9:16", targetSeconds: 180 };
 
 describe("the server's chapters", () => {
-  it.each([10, 59, 60, 61, 90, 180, 299, 600, 1199, 1200])("%i s: whole chapters, each at least one scene, adding up exactly", (target) => {
+  it.each([10, 59, 60, 61, 90, 180, 299, 599, 600])("%i s: whole chapters, each at least one scene, adding up exactly", (target) => {
     const ch = filmChapters(target)!;
     expect(ch.reduce((a, c) => a + c.seconds, 0)).toBe(target);
     expect(ch.every((c) => c.seconds >= 3)).toBe(true);
     expect(ch.length).toBeLessThanOrEqual(20);
   });
 
+  it.each([601, 900, 1200])("%i s: no chapters, because the assembly renders at most 600 s (0269) and such a film is never quoted", (target) => {
+    expect(filmChapters(target)).toBeNull();
+    expect(filmPlanTurns(target, planLimits(null))).toBeNull();
+    expect(filmSlots({ ...film, targetSeconds: target }).target_seconds).toBeUndefined();
+  });
+
   it("the cost is known before any turn: one outline call plus each window, asked again at most once", () => {
     const t = filmPlanTurns(180, planLimits({ durations: [6, 10], maxShots: 3 }))!;
     expect(t).toEqual({ about: 1 + t.windows, at_most: 1 + 2 * t.windows, windows: t.windows });
     // More than 60 scenes at the clip model's longest scene, or outside the film's range: not plannable, before any turn.
-    expect(filmPlanTurns(1200, planLimits({ durations: [5], maxShots: 3 }))).toBeNull();
+    expect(filmPlanTurns(600, planLimits({ durations: [2], maxShots: 3 }))).toBeNull();
     expect(filmPlanTurns(5000, planLimits(null))).toBeNull();
   });
 
