@@ -382,6 +382,16 @@ describe("the master", () => {
     fireEvent.click(screen.getByTestId("lane-seg-m:master"));
     expect(onOpen).toHaveBeenCalledWith("assembly");
   });
+
+  it("a failed assembly's remedy points at the recovery panel only for the reader it is offered to, else at an owner or admin", () => {
+    const failed = loadOf({ ...MORE, status: "paused", segment: { status: "settled", assembly_status: "failed", assembly_charged_credits: 0 } });
+    const { rerender } = render(lane(failed, { recovery: "offered" }));
+    expect(screen.getByTestId("live-lane-remedy").textContent).toBe(c.lane.assembly.remedyPanel);
+    rerender(lane(failed, { recovery: "admin_only" }));
+    expect(screen.getByTestId("live-lane-remedy").textContent).toBe(c.lane.assembly.remedyAskAdmin);
+    rerender(lane(failed, { recovery: null }));
+    expect(screen.getByTestId("live-lane-remedy").textContent).not.toMatch(/recover/i);
+  });
 });
 
 describe("a project paused before its assembly (Probe, S4)", () => {

@@ -352,7 +352,8 @@ describe("the rows the page reads", () => {
 
   it("says what happened and what it cost", () => {
     const t = en.repurpose;
-    const [r] = parseRequestRows([reqRow], parseClipRows(clipRows));
+    const third = { ...clipRows[0], ordinal: 3, first_scene: "s005", last_scene: "s005" };
+    const [r] = parseRequestRows([reqRow], parseClipRows([...clipRows, third]));
     expect(requestText(r, t)).toBe("1 of 3 clips made · 8 credits charged. The others were not charged.");
     expect(requestText({ ...r, status: "failed", errorCode: "master_too_small", clips: [] }, t)).toContain(t.failures.master_too_small);
     expect(requestText({ ...r, status: "succeeded", chargedCredits: null }, t)).toContain("clips made.");
@@ -361,6 +362,15 @@ describe("the rows the page reads", () => {
     expect(failureText("something_new", t)).toBe(t.failures.failed);
     expect(clockText(125)).toBe("2:05");
     expect(clockText(-3)).toBe("0:00");
+  });
+
+  it("keeps the recorded outcome and amount when some clip details are missing", () => {
+    const t = en.repurpose;
+    const [r] = parseRequestRows([reqRow], parseClipRows(clipRows));
+    expect(requestText(r, t)).toBe("Some clips were made. 8 credits charged.");
+    expect(requestText({ ...r, clips: [], chargedCredits: null }, t)).toBe(t.status.partialUncounted);
+    expect(requestText({ ...r, status: "running", clips: [] }, t)).toBe(t.status.runningUncounted);
+    expect(requestText({ ...r, status: "succeeded", clips: [] }, t)).toContain("3 clips made");
   });
 
   it("recognises a clip and its master from the hold detail only", () => {

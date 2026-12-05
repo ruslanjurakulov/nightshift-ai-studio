@@ -96,6 +96,7 @@ export function ChatShell({
   disabled = false,
   switchingSession = false,
   sendBlocked = false,
+  hasConversation = false,
   status,
   meter,
   prefill,
@@ -129,6 +130,8 @@ export function ChatShell({
   switchingSession?: boolean;
   /** History could not be restored. Allow drafting and New chat while sending waits for a successful retry. */
   sendBlocked?: boolean;
+  /** A conversation can be selected before its messages are available. */
+  hasConversation?: boolean;
   /** Above the composer: the state that decides whether a question can be asked, with its remedy. */
   status?: ReactNode;
   /** Under the composer, before the disclaimer: the caller's own meter (what is used today, a trial's messages left). */
@@ -247,13 +250,17 @@ export function ChatShell({
       <header className="chat-head">
         {lead}
         <Title className="chat-title">{l.title}</Title>
-        <IconButton label={l.newChat} onClick={onNewChat} disabled={pending || switchingSession || empty}>
+        <IconButton label={l.newChat} onClick={onNewChat} disabled={pending || switchingSession || (empty && !hasConversation)}>
           <SquarePen aria-hidden size={18} />
         </IconButton>
         {headerAction}
       </header>
 
-      <section className="chat-thread" aria-label={l.ai}>
+      <section
+        className={contained ? "chat-thread scroll-focus" : "chat-thread"}
+        aria-label={l.ai}
+        tabIndex={contained ? 0 : undefined}
+      >
         <div role="log" aria-live="polite" className="chat-log">
           {empty ? (
             <div className="chat-empty">

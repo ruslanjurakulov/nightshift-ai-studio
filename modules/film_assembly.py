@@ -324,12 +324,12 @@ NO_TIMED_WORDS_REMEDY = ("assembling this narration again hears the same words, 
                          "narration, then make the film as a new project (a new narration), or with captions_mode none")
 CAPTIONS_UNAVAILABLE_REMEDY = ("the captions model is not installed on this worker: rebuild the worker image "
                                "(Dockerfile.worker bakes it), or set captions to none")
-#: A failed assembly leaves the film paused (its takes were charged), and nothing starts a paused film again: start_film
-#: refuses it, and 0215's resume and assembly re-run have no route yet (S2, 0221). So a transient cause says what is true
-#: today rather than "start the film again" or "retry the assembly", buttons nobody has (rule 6).
-_START_AGAIN_IDLE = ("contact support; the assembly can only be repeated once its re-run exists, and then when the worker is "
+#: A failed assembly leaves the film paused (its takes were charged), and start_film refuses a paused film: "start the film
+#: again" names a button nobody has (rule 6). What works is 0215's assembly re-run, which a workspace owner or admin starts
+#: from the project's recovery panel (#1008); film_assembly_retryable lists captions_failed, so a transient cause is re-run there.
+_START_AGAIN_IDLE = ("a workspace owner or admin can assemble it again from the project's recovery panel when the worker is "
                      "idle (or set captions to none)")
-_START_AGAIN = "contact support; the assembly can only be repeated once its re-run exists (or set captions to none)"
+_START_AGAIN = "a workspace owner or admin can assemble it again from the project's recovery panel (or set captions to none)"
 
 
 class CaptionsUnavailable(RuntimeError):

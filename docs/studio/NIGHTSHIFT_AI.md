@@ -598,7 +598,10 @@ the segment is left for the next claim.
 `film_studio_off` is the settle reason (`films.pause_reason`) when the platform's or the organization's switch went off during the
 run: nothing new begins (the database refuses `film_begin_take` and a new `film_take_job` with `film_studio_disabled`), a take that
 was about to be sent ends with `error_code = film_studio_off`, and the takes that had not begun are skipped. A task already at the
-vendor is still polled to its end, and a running segment may still be re-claimed for that.
+vendor is still polled to its end, and a running segment may still be re-claimed for that: the worker drives every running take
+through `film_take_job` before it stops (a take whose submit began without a stored task id ends as `worker_lost`, never sent
+again), then settles with `film_studio_off`, capturing only the takes that completed. An assembly is not begun while off: a segment
+whose takes all completed settles with `film_studio_off`, the assembly line released, and a resume prices it.
 
 A take's creative job (`payer = 'film'`) is never shown in the Studio's job feed, never listed by the credit worker's queue, never
 cancellable by a member (`not_found`), notifies nobody, and ends when its take ends.
@@ -616,64 +619,69 @@ one that can only repeat the failure, is not a remedy). What a person can do dep
 
 - **`draft`** (0171: the segment charged nothing and made nothing). `pause_reason` stays on the film. **Start** works again
   (`start_film`), so "fix it and start again" is real.
-- **`paused`** (something was charged). `start_film` refuses it (`film_not_startable`), `save_film` refuses it, and the resume and
-  the assembly-only re-run (0215 `quote_film_resume` / `start_film_resume` / `rerun_film_assembly`; S2's browser routes, 0221) have
-  **no route in the Command Center yet**. So nothing in the Studio continues or assembles a paused project again today. What does
-  work: its made takes stay in the library; the person can make the film again as a **new project** (paid again in full) or put
-  the paused one away (`archive_film`, 0215). Where the only real fix is "assemble again", the screen says that this is not
-  available yet, never "start again".
+- **`paused`** (something was charged). `start_film` and `save_film` refuse it. It goes on through the **recovery panel** on the
+  Live view ("Recover paused project", #1008: `/api/films/{id}/resume/quote` and `/resume/start` over 0215's `quote_film_resume`,
+  `start_film_resume` and `rerun_film_assembly`), which only a workspace **owner or admin** gets. A resume pays only for what was not
+  made (a failed or skipped take, the assembly); when every take is made and only the assembly failed, it is a re-run of the
+  assembly line, which 0215/0236's `film_assembly_retryable` allows for a transient word and refuses (`assembly_not_retryable`) for
+  any other. Anyone else is told to ask an owner or admin. A paused project can also be archived (`archive_film`, 0215).
 - **`film_studio_off` is not the person's to change.** Only a platform owner or admin turns a workspace's Film Studio on
-  (0198 `set_org_film_studio_enabled`, through owner_guard), so its remedy is "contact support", on every status.
+  (0198 `set_org_film_studio_enabled`, through owner_guard), and a resume is refused while it is off (`film_studio_disabled`), so its
+  remedy is "contact support", on every status.
 
-The live view (`command-center/lib/studio/liveLaneRows.ts` `stopReasonText`, `lib/i18n/studio-live/{en,ru,uz}.ts`
-`lane.assembly`) shows the reason and the remedy for a film that stopped before its assembly too, not only for a failed assembly
-(Probe, S4: a film paused by `film_studio_off`, `deadline` or `takes_failed` showed only "Not reached" steps). The stored word is
-never shown; a word this build does not know reads "The run stopped, and its reason is not one this screen knows", never a guess.
-"Ours" below is the screen's "this is on our side: contact support"; "new project" is the paused-film remedy above (on a draft:
-start it again). On a draft, a reason this build does not know (or none recorded) reads "nothing was charged; start it again, and
-contact support if it stops the same way", since nothing is named to change; `film_studio_off` on a draft says nothing was charged
-and only support can switch it back on.
+The live view (`command-center/lib/studio/liveLaneRows.ts` `remedyFor`, `stopReasonText`, `assemblyReasonText`;
+`lib/i18n/studio-live/{en,ru,uz}.ts` `lane.assembly`) shows the reason and the remedy for a film that stopped before its assembly
+too, not only for a failed assembly (Probe, S4: a film paused by `film_studio_off`, `deadline` or `takes_failed` showed only "Not
+reached" steps). The stored word is never shown; a word this build does not know reads "The run stopped, and its reason is not one
+this screen knows", never a guess. On a paused film the remedy follows LiveView's recovery offer: **"Recover"** below means the panel
+for an owner or admin ("check whether it can be retried in Recover paused project"), "ask an owner or admin" for anyone else, and,
+while the page has no offer (the run has not settled yet), a line naming the panel for owners and admins without "on this page". On
+a draft, a reason this build does not know (or none recorded) reads "nothing was charged; start it again, and contact support if it
+stops the same way", since nothing is named to change; `film_studio_off` on a draft says nothing was charged and only support can
+switch it back on. "Ours" is "this is on our side: contact support", used only where no recovery is offered.
 
 A failed **take** on a paused project is shown the same way: its cause without the "Try again" / "start again" / "pick another"
-that `studioLive.errors` carries (true only while the project can be edited and started), followed by the paused remedy, or
-support for a cause on our side (`auth`, `worker_lost`, `film_studio_off`, `assembly_unavailable`, `assembly_failed`)
-(`liveLaneRows.ts` `takeFailureText`, `studioLive.errorCauses`).
+that `studioLive.errors` carries (true only while the project can be edited and started), followed by the same recovery remedy (a
+resume makes the failed take again), or support for `film_studio_off` (`liveLaneRows.ts` `takeFailureText`,
+`studioLive.errorCauses`).
 
 **Settle words** (`modules/film_orchestrator.py`, and 0171's sweep and claim):
 
 | Word | Who writes it | Meaning | Remedy today |
 | :-- | :-- | :-- | :-- |
-| `film_studio_off` | worker | The platform's or the workspace's switch went off during the run; nothing new began. | Contact support (only a platform owner/admin can switch it back, 0198). |
-| `deadline` | worker; 0171 sweep | The segment ran past its 20-hour deadline (a slow vendor or an overloaded worker). | Ours: contact support. Draft: start again. |
-| `takes_failed` | worker | A take failed for good (its one retry too), or a shot could not begin because its input failed; the rest was skipped at 0. | The failed step's card names its own cause (`film_takes.error_code`, above). Paused: new project with that cause fixed. Draft: fix it and start again. |
-| `incomplete` | worker | The takes ended without every one completed and without a failure (not expected). | Ours: contact support. |
+| `film_studio_off` | worker | The platform's or the workspace's switch went off during the run; nothing new began. | Contact support (only a platform owner/admin can switch it back, 0198; a resume is refused while it is off). |
+| `deadline` | worker; 0171 sweep | The segment ran past its 20-hour deadline (a slow vendor or an overloaded worker). | Paused: Recover (what was not made is made; a lost assembly word is re-run at most twice in a row, then support). Draft: start again. |
+| `takes_failed` | worker | A take failed for good (its one retry too), or a shot could not begin because its input failed; the rest was skipped at 0. | The failed step's card names its own cause (`film_takes.error_code`, above). Paused: Recover, after the cause is one a new attempt can pass (a moderated description or a missing voice repeats). Draft: fix it and start again. |
+| `incomplete` | worker | The takes ended without every one completed and without a failure (not expected). | Paused: Recover. Draft: start again; support if it repeats. |
 | `worker_unavailable` | 0171 sweep | No worker claimed the film within 3 hours; nothing was charged (back to draft). | Start again later; if it repeats, contact support (the worker or its switches are off). |
-| `hold_expired` | 0171 claim/sweep | The credit hold ran out before the run ended. | Ours: contact support. Draft: start again. |
-| `worker_lost` | 0171 claim/sweep | The worker stopped (its last lease, or the deadline plus the grace); what was in flight is charged 0. | Ours: contact support. Draft: start again. |
-| `assembly_failed` | worker | The assembly did not begin, or raised without naming its word: the cause is not known. | Assembling again is not available yet (0215 re-run, no route). Ours: contact support. |
-| `assembly_unavailable` | worker | `modules.film_assembly` is not installed on the worker. | Ours: contact support (the worker image). |
+| `hold_expired` | 0171 claim/sweep | The credit hold ran out before the run ended. | Paused: Recover. Draft: start again. |
+| `worker_lost` | 0171 claim/sweep | The worker stopped (its last lease, or the deadline plus the grace); what was in flight is charged 0. | Paused: Recover (a lost word, re-run at most twice in a row, then support). Draft: start again. |
+| `assembly_failed` | worker | The assembly did not begin, or raised without naming its word: the cause is not known. | Recover (a lost word: re-run at most twice in a row, then support). |
+| `assembly_unavailable` | worker | `modules.film_assembly` is not installed on the worker. | Contact support (the worker image); the panel's quote refuses a re-run (`assembly_not_retryable`). |
 | `completed`, `cancelled` | worker / a person | Not pause reasons: the film is `ready`, or `cancelled` (archive only). | — |
 
 **Assembly words** (`modules/film_assembly.REASONS`; the worker settles with the assembly's own word, so each is a `pause_reason`).
-Every one leaves the film `paused` (its takes were charged), so "assemble again" is not available yet in any row:
+Every one leaves the film `paused` (its takes were charged). "Re-run" means Recover offers the assembly line again
+(`film_assembly_retryable`); "not retryable" means its quote answers `assembly_not_retryable`:
 
 | Word | Meaning | Remedy today |
 | :-- | :-- | :-- |
-| `assembly_not_enabled` | The database's switch for the workspace was off when the assembly checked (charged 0). | Contact support. |
+| `assembly_not_enabled` | The database's switch for the workspace was off when the assembly checked (charged 0). | Not retryable: contact support. |
 | `not_running`, `lease_lost` | The assembly had already ended, or another worker holds the segment. Not recorded by this call. | None needed: the other worker or 0171 records it. |
-| `film_unavailable` | The film row is gone or belongs to another workspace. | Contact support. |
-| `narration_missing` | Scenes have narration but no narration take completed. | New project. |
-| `captions_unavailable` | The Whisper model is not on the worker. | Ours: contact support (rebuild the worker image). A re-run alone does not help. |
-| `captions_failed` | The captions could not be timed for a cause that may be transient: the worker was overloaded or out of memory, or the transcription child failed. A re-run may cure it (0215's `film_assembly_retryable` lists it), but the re-run has no route yet, so the worker's detail says "contact support; the assembly can only be repeated once its re-run exists" (never "start the film again"). | Ours: contact support. |
-| `captions_no_speech` | **No word inside the narration's spoken segments**: Whisper heard nothing, or every word is zero-length, empty or in a silence. Not transient: Whisper runs at temperature 0, so the same file gives the same words, and a resume carries the made narration. Its own word (not `captions_failed`) so a re-run is never offered for it: 0171 checks a settle reason only by its shape, and `film_assembly_retryable` answers a word it does not list as not retryable (`assembly_not_retryable`; pinned in `tests/security/test_sec_film_resume_0215.py`). Such a transcription is never cached, and a cached one is transcribed once more (`cached_words(usable=…)`), so it cannot pin the failure for the cache's 14 days. The detail names what was dropped. | New project (a new narration), or with `captions_mode` `none` (save_film's key; no screen sets it yet). |
-| `disk_low` | Less free space than the render needs. | Ours: contact support. |
-| `asset_unavailable` | A clip, the narration or the music is gone from the library, or the narration is not a known audio type. | New project (do not delete a running project's files). |
-| `render_timed_out`, `render_failed`, `render_degraded`, `output_mismatch` | The render failed, was too slow, fell to a second lossy generation, or came out wrong. | Ours: contact support. |
-| `sound_mix_failed`, `mix_silent` | The master sound pass failed, or came out silent with sound expected. | Ours: contact support. |
-| `store_failed` | The master could not be stored, or its recorded length is not the film's. | Ours: contact support. |
-| `review_copy_missing`, `review_copy_too_large` | The 480p review copy is missing, or over the 50 MB object ceiling even capped. Not retryable (the same cut gives the same copy). | Ours: contact support. |
-| `assembly_crashed` | A database function refused mid-assembly, or the assembly raised. | Ours: contact support. |
-| `film_timeline` refusals: `no_scenes`, `too_many_scenes`, `invalid_film`, `invalid_scene`, `scene_not_shot`, `missing_take`, `take_failed`, `take_without_result`, `asset_not_video`, `asset_unprobed`, `aspect_mismatch`, `scene_too_short`, `continuity_broken`, `continuity_trim`, `narration_segment_missing`, `narration_too_long`, `narration_outside_take`, `narration_loudness`, `music_unavailable`, `captions_missing`, `invalid_captions`, `caption_outside_narration`, `caption_too_long`, `too_many_audio_clips`, `film_too_long`, `invalid_timeline`, `clip_without_sound` | The cut cannot be built from what was made (the detail names the scene and the shot). The same takes give the same refusal. | New project with the named scene changed. `asset_unprobed` alone is ours (contact support). |
+| `film_unavailable` | The film row is gone or belongs to another workspace. | Not retryable: contact support. |
+| `narration_missing` | Scenes have narration but no narration take completed. | Not retryable: new project. |
+| `captions_unavailable` | The Whisper model is not on the worker. | Re-run, once the worker image has the model (rebuild it, Dockerfile.worker); until then support. |
+| `captions_failed` | The captions could not be timed for a cause that may be transient: the worker was overloaded or out of memory, or the transcription child failed. The worker's detail says "a workspace owner or admin can assemble it again from the project's recovery panel" (never "start the film again"). | Re-run. |
+| `captions_no_speech` | **No word inside the narration's spoken segments**: Whisper heard nothing, or every word is zero-length, empty or in a silence. Not transient: Whisper runs at temperature 0, so the same file gives the same words, and a resume carries the made narration. Its own word (not `captions_failed`) so a re-run is never offered for it: 0171 checks a settle reason only by its shape, and `film_assembly_retryable` answers a word it does not list as not retryable (`assembly_not_retryable`, so #1008's panel shows no paid re-run; pinned in `tests/security/test_sec_film_resume_0215.py`). The screen's remedy never points at the panel for it. Such a transcription is never cached, and a cached one is transcribed once more (`cached_words(usable=…)`), so it cannot pin the failure for the cache's 14 days. The detail names what was dropped. | New project (a new narration), or with `captions_mode` `none` (save_film's key; no screen sets it yet). |
+| `disk_low` | Less free space than the render needs. | Re-run, once space is freed (support). |
+| `asset_unavailable` | A clip, the narration or the music is gone from the library, or the narration is not a known audio type. | Not retryable: new project (do not delete a running project's files). |
+| `render_timed_out`, `render_failed`, `render_degraded`, `output_mismatch` | The render failed, was too slow, fell to a second lossy generation, or came out wrong. | Re-run. |
+| `sound_mix_failed` | The master sound pass failed. | Re-run (0236). |
+| `mix_silent` | The master came out silent with sound expected. | Not retryable: contact support. |
+| `store_failed` | The master could not be stored, or its recorded length is not the film's. | Re-run. |
+| `review_copy_missing`, `review_copy_too_large` | The 480p review copy is missing, or over the 50 MB object ceiling even capped. The same cut gives the same copy. | Not retryable: contact support. |
+| `assembly_crashed` | A database function refused mid-assembly, or the assembly raised. | Re-run. |
+| `film_timeline` refusals: `no_scenes`, `too_many_scenes`, `invalid_film`, `invalid_scene`, `scene_not_shot`, `missing_take`, `take_failed`, `take_without_result`, `asset_not_video`, `asset_unprobed`, `aspect_mismatch`, `scene_too_short`, `continuity_broken`, `continuity_trim`, `narration_segment_missing`, `narration_too_long`, `narration_outside_take`, `narration_loudness`, `music_unavailable`, `captions_missing`, `invalid_captions`, `caption_outside_narration`, `caption_too_long`, `too_many_audio_clips`, `film_too_long`, `invalid_timeline`, `clip_without_sound` | The cut cannot be built from what was made (the detail names the scene and the shot). The same takes give the same refusal. | Not retryable: new project with the named scene changed. `asset_unprobed` alone is re-run (0236). |
 
 **Dropped caption words** (`modules/film_assembly.DROP_REASONS`) are not pause reasons: `outside_speech`, `non_finite`,
 `zero_length`, `empty` and `missing_timing` name each word left out of the captions, on the master's provenance and in the

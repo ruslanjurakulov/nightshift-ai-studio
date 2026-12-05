@@ -47,6 +47,7 @@ import signal
 import socket
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import Callable, List, Optional
 
@@ -59,6 +60,8 @@ from modules.worker_status import WorkerStatusReporter  # noqa: E402
 logger = logging.getLogger("media_worker")
 
 DEFAULT_POLL_SECONDS = 5.0
+PROBE_NOT_READY = 2
+PROBE_RETRY_SECONDS = 2.0
 
 
 def _abs_dir(name: str) -> Optional[Path]:
@@ -94,7 +97,7 @@ def _dir_state(name: str) -> str:
     d = Path(raw)
     if not d.is_dir():
         return "missing"
-    return "writable" if os.access(d, os.W_OK) else "not_writable"
+    return "writable" if os.access(d, os.W_OK | os.X_OK) else "not_writable"
 
 
 def probe() -> int:
@@ -109,10 +112,16 @@ def probe() -> int:
     url = os.environ.get("SUPABASE_URL", "").strip()
     key = os.environ.get("SUPABASE_SERVICE_KEY", "").strip()
     report = "skipped"
+    accepted = False
     if url and key:
         reporter = WorkerStatusReporter(url, key, worker_id="deploy-probe", kind="other",
                                         scrub=make_scrubber(os.environ) or _withheld)
-        reporter.report("stopped", "deploy probe")
+        accepted = reporter.report("stopped", "deploy probe")
+        if not accepted:
+            # By now the deploy has switched everything over; one network blip
+            # must not be what fails it. A second refusal is an answer.
+            time.sleep(PROBE_RETRY_SECONDS)
+            accepted = reporter.report("stopped", "deploy probe")
         report = reporter.last_status or "unknown"
     fields = {
         "uid": os.getuid(),
@@ -125,13 +134,14 @@ def probe() -> int:
         "report": report,
     }
     print("probe: " + " ".join(f"{k}={v}" for k, v in fields.items()), flush=True)
-    return 0
+    ready = accepted and fields["media_dir"] == "writable" and fields["staging_dir"] == "writable" and fields["ffmpeg"] == "true"
+    return 0 if ready else PROBE_NOT_READY
 
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Ingest media uploads (migration 0038)")
     parser.add_argument("--probe", action="store_true",
-                        help="Print one line of yes/no checks for the deploy log and exit")
+                        help="Check deployment readiness and exit 2 when a required check fails")
     parser.add_argument("--once", action="store_true", help="Handle at most one ticket and exit")
     parser.add_argument("--worker-id", default=os.environ.get("NIGHTSHIFT_WORKER_ID")
                         or f"{socket.gethostname()}-{os.getpid()}")
@@ -142,7 +152,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             return probe()
         except Exception as exc:  # the class name only: the deploy log is public
             print(f"probe: failed error={type(exc).__name__}", flush=True)
-            return 0
+            return PROBE_NOT_READY
 
     logging.basicConfig(level=logging.INFO, stream=sys.stdout,
                         format="%(asctime)s media_worker %(levelname)s %(message)s")
@@ -175,7 +185,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         return fail("NIGHTSHIFT_MEDIA_DIR and NIGHTSHIFT_MEDIA_STAGING_DIR must be absolute paths of the "
                     "`media` and `media_staging` volumes (deploy/docker-compose.yml, media-worker).")
     for name, d in (("NIGHTSHIFT_MEDIA_DIR", media_root), ("NIGHTSHIFT_MEDIA_STAGING_DIR", staging_root)):
-        if not d.is_dir() or not os.access(d, os.W_OK):
+        if not d.is_dir() or not os.access(d, os.W_OK | os.X_OK):
             return fail(f"{name} is not a writable directory: mount the volume and make it writable by uid "
                         f"{os.getuid()} (docker run --rm -v <volume>:/v alpine chown {os.getuid()} /v)")
     tools = media_library.find_tools()

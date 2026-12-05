@@ -90,6 +90,39 @@ export const studioLiveEn = {
     loading: "Loading preview…",
     unavailable: "This preview is unavailable.",
   },
+  recovery: {
+    heading: "Recover paused project",
+    intro: "Check what can be reused and get the current price for the work that remains.",
+    getQuote: "Check recovery options",
+    quoting: "Checking recovery…",
+    checkAgain: "Check again",
+    remaining: "Continue with the work that remains.",
+    assemblyOnly: "Retry assembly using the takes already made.",
+    carried: "Completed takes to reuse at no additional charge: {n}.",
+    total: "Credits to hold: {n}.",
+    noHold: "No credits will be held.",
+    confirmResume: "Confirm and resume",
+    confirmAssembly: "Confirm and retry assembly",
+    back: "Back",
+    starting: "Sending your confirmation…",
+    queued: "Recovery was queued. Updating this view…",
+    unknown: "We couldn’t confirm whether recovery started. Retry the same confirmation to check.",
+    retryConfirmation: "Retry confirmation",
+    openStoryboard: "Open storyboard",
+    newProject: "New project",
+    credits: "Add credits",
+    reasons: {
+      failed: "Recovery couldn’t be confirmed. Check the live project and try again.",
+      forbidden: "Ask a workspace owner or admin to recover this project.",
+      film_not_resumable: "This project can no longer be resumed. Refresh the live view for its current status.",
+      nothing_to_resume: "There is no remaining work to resume for this project.",
+      assembly_not_retryable: "This assembly can’t be retried with the same takes. Make a new project from this storyboard: open the storyboard, then start a new project with its scenes.",
+      not_assembly_failure: "An assembly-only retry is no longer available. Check the recovery options again.",
+      regional_recovery_unavailable: "Recovery that needs to make new takes is currently unavailable for this project’s region-limited models. Make a new project from this storyboard with models that are not region-limited.",
+      country_unverified: "We couldn’t confirm the country for a model in this project.",
+      country_blocked: "A model in this project is unavailable in your region.",
+    } as Record<string, string>,
+  },
   kinds: {
     idea: "Idea",
     script: "Script",
@@ -170,13 +203,16 @@ export const studioLiveEn = {
       } as Record<string, string>,
       generic: "The assembly failed.",
       stoppedGeneric: "The run stopped, and its reason is not one this screen knows.",
-      // A paused project cannot be started, resumed or assembled again from the Studio yet (docs/studio/NIGHTSHIFT_AI.md).
-      remedyPaused: "A paused project cannot be continued or put together again in the Studio yet. What was made stays in your library; to get this video now, make it as a new project (it is charged again).",
+      // A paused project is continued, or its assembly re-run, by an owner or admin from the recovery panel (0215, #1008).
+      remedyPaused: "A workspace owner or admin can continue this project, or retry its assembly, from its recovery panel once its current run has ended.",
+      remedyNewProject: "Putting this narration together again would hear the same thing, so it cannot be retried. Make it as a new project with a new narration (it is charged again).",
       remedyDraft: "Nothing was charged. Change what is named above, then start the project again.",
       remedyOurs: "This is on our side, not yours: contact support. What was made stays in your library.",
       remedyOursDraft: "This was on our side, and nothing was charged. You can start the project again; if it stops the same way, contact support.",
       remedyDraftUnknown: "Nothing was charged. You can start the project again; if it stops the same way, contact support.",
       remedyOffDraft: "Nothing was charged. Only support can switch projects back on for this workspace: contact support.",
+      remedyPanel: "Check whether it can be retried in “Recover paused project” on this page.",
+      remedyAskAdmin: "Only a workspace owner or admin can recover this project. If you are one, open this project’s workspace and reload this page; otherwise ask one of them.",
     },
     master: {
       name: "Final video",
@@ -328,12 +364,29 @@ export const studioLiveEn = {
     empty: "Nothing recorded yet.",
     notReportedFilm: "Not reported: when a step starts, music, and the steps inside the assembly.",
     notReportedRun: "Render and upload results, and the publish gate's hold or block, appear only after the next sync.",
-    earlier: "{n} events not shown.",
+    /** By the reader's plural rule (lib/plural.ts): English uses one / other. */
+    earlier: { one: "{n} event not shown.", few: "{n} events not shown.", many: "{n} events not shown.", other: "{n} events not shown." },
     cut: "The run's log is longer than this view reads: its newest events may be missing.",
     step: "A step",
     made: "{step}: done",
     failed: "{step}: failed",
     retried: "{step}: waiting to retry",
+    /** A log line's tag, spoken: the tag itself (`clip-03.2`) is a code for the eye. */
+    tags: {
+      clip: "Clip",
+      clipScene: "Clip, scene {n}",
+      clipShot: "Clip, scene {n}, shot {shot}",
+      /** The sentence after it already names the scene. */
+      clipShotOnly: "Clip, shot {shot}",
+      key: "Picture",
+      keyScene: "Picture, scene {n}",
+      voice: "Voice",
+      asm: "Assembly",
+      seg: "Work part",
+      film: "Project",
+      log: "Log",
+      logCode: "Log, {code}",
+    },
     words: {
       "created": "Project created",
       "saved": "Plan saved",
@@ -404,8 +457,8 @@ export const studioLiveEn = {
     film_studio_off: "Projects were switched off during the run. Nothing for you to do; contact support.",
     assembly_unavailable: "The assembly could not run on the server. Nothing for you to change; contact support.",
   } as Record<string, string>,
-  // The same failures without their remedy: on a PAUSED project nothing can be tried again, edited or started from the
-  // Studio (start_film refuses it; resume has no route yet), so the screen pairs the cause with lane.assembly's paused remedy.
+  // The same failures without their remedy: a PAUSED project cannot be tried again, edited or started; an owner or admin resumes
+  // it from the recovery panel (0215, #1008), so the screen pairs the cause with the paused remedy of lane.assembly.
   errorCauses: {
     music_missing: "The chosen music is no longer in your library.",
     first_frame_missing: "The picture this scene starts from is no longer in your library.",

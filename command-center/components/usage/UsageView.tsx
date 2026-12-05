@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowUpRight, Coins } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
@@ -26,6 +26,7 @@ import { useConfirm } from "@/components/feedback/ConfirmDialog";
 import { entitlementText } from "@/components/pricing/PlanMatrix";
 import { pluralForm } from "@/components/credits/Equivalents";
 import { useDay } from "@/components/usage/useDay";
+import { ErrorState, reloadPageWithFocus, SLOW_RETRY_MS } from "@/components/ReadError";
 
 /**
  * The Usage page: how much of the plan's credits this billing period has been
@@ -47,6 +48,7 @@ export function UsageView({
   orgId,
   canChange,
   canBuy,
+  creditsReadFailed = false,
   canUpgrade,
   gaps,
 }: {
@@ -58,6 +60,8 @@ export function UsageView({
   canChange: boolean;
   /** The Credits page offers top-up packs here. */
   canBuy: boolean;
+  /** The credit balance could not be read, so whether packs can be bought here is unknown. */
+  creditsReadFailed?: boolean;
   /** A plan above this one is on the Credits page's plan cards, and this workspace is out of room (or on Free). */
   canUpgrade: boolean;
   /** What Free does not include, from the price list. */
@@ -71,7 +75,7 @@ export function UsageView({
       {allowance.kind === "free" ? (
         <FreePlan summary={summary} gaps={gaps} canUpgrade={canUpgrade} />
       ) : (
-        <PlanCredits summary={summary} allowance={allowance} nowMs={nowMs} />
+        <PlanCredits summary={summary} allowance={allowance} nowMs={nowMs} canChange={canChange} />
       )}
       <div className="g4-cols">
         {showLimits && allowance.kind !== "free" && <PlanLimits summary={summary} />}
@@ -80,6 +84,7 @@ export function UsageView({
           orgId={orgId}
           canChange={canChange}
           canBuy={canBuy}
+          creditsReadFailed={creditsReadFailed}
           canUpgrade={canUpgrade && allowance.kind !== "free"}
           // The Free plan's own upgrade key is the page's one filled key.
           keyTaken={allowance.kind === "free" && canUpgrade}
@@ -95,9 +100,7 @@ function withFigure(template: string, n: number, locale: string, unit: string) {
   return (
     <>
       {before}
-      <span className="t-figure">
-        <Timecode value={n} locale={locale} />
-      </span>
+      <Timecode value={n} locale={locale} className="t-figure" wrapGroups />
       {after}
     </>
   );
@@ -109,37 +112,54 @@ function unitOf(n: number, locale: string, forms: Parameters<typeof pluralForm>[
 
 // ── plan credits ─────────────────────────────────────────────────────────────
 
-function PlanCredits({ summary, allowance, nowMs }: { summary: UsageSummary; allowance: PlanAllowance; nowMs: number }) {
+function PlanHeading({ id, title, lead, name, status, pastDue }: {
+  id: string;
+  title: string;
+  lead: string;
+  name: string;
+  status?: string;
+  pastDue?: boolean;
+}) {
+  const chipClass = "min-w-0 max-w-full py-1 [&>span]:whitespace-normal [&>span]:[overflow-wrap:anywhere]";
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex min-w-0 grow basis-56 flex-col gap-1.5">
+        <h2 id={id} className="t-section [overflow-wrap:anywhere]">{title}</h2>
+        <p className="text-sm font-light text-[var(--color-muted)]">{lead}</p>
+      </div>
+      <div className="flex min-w-0 max-w-full flex-wrap items-start gap-1.5 sm:justify-end">
+        <Chip plain className={chipClass}>{name}</Chip>
+        {status && <Chip plain tone={pastDue ? "warn" : undefined} className={chipClass}>{status}</Chip>}
+      </div>
+    </div>
+  );
+}
+
+function PlanCredits({ summary, allowance, nowMs, canChange }: {
+  summary: UsageSummary;
+  allowance: PlanAllowance;
+  nowMs: number;
+  canChange: boolean;
+}) {
   const { t, locale } = useI18n();
   const u = t.usage;
   const forms = t.shell.creditUnit;
   const titleId = useId();
   const day = useDay();
-  const planName = summary.plan?.name ?? t.common.unknown;
-  const status = summary.subscription ? t.plans.status[summary.subscription.status] : null;
+  const status = summary.subscription?.status;
 
   return (
     <section id="plan" className="panel ns-desk flex scroll-mt-7 flex-col gap-5" aria-labelledby={titleId}>
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <h2 id={titleId} className="t-section">
-            {u.plan.title}
-          </h2>
-          <p className="text-sm font-light text-[var(--color-muted)]">{u.plan.lead}</p>
-        </div>
-        <div className="flex shrink-0 flex-col items-end gap-1.5">
-          <Chip plain>
-            {planName}
-          </Chip>
-          {status && summary.subscription?.status !== "active" && (
-            <Chip plain tone={summary.subscription?.status === "past_due" ? "warn" : undefined}>
-              {status}
-            </Chip>
-          )}
-        </div>
-      </div>
+      <PlanHeading
+        id={titleId}
+        title={u.plan.title}
+        lead={u.plan.lead}
+        name={summary.plan?.name ?? t.common.unknown}
+        status={status && status !== "active" ? t.plans.status[status] : undefined}
+        pastDue={status === "past_due"}
+      />
 
-      {allowance.kind === "period" && <Period summary={summary} allowance={allowance} nowMs={nowMs} />}
+      {allowance.kind === "period" && <Period summary={summary} allowance={allowance} nowMs={nowMs} canChange={canChange} />}
 
       {allowance.kind === "ended" && (
         <p className="text-sm leading-relaxed" role="status">
@@ -168,10 +188,12 @@ function Period({
   summary,
   allowance,
   nowMs,
+  canChange,
 }: {
   summary: UsageSummary;
   allowance: Extract<PlanAllowance, { kind: "period" }>;
   nowMs: number;
+  canChange: boolean;
 }) {
   const { t, locale } = useI18n();
   const u = t.usage;
@@ -187,24 +209,25 @@ function Period({
   const outOfPlan = allowance.left <= 0;
   const [before, after = ""] = u.plan.usedPercent.split("{pct}");
 
-  // What happens now that the period's credits are gone: said plainly, with the
-  // switch's consequence, never a bar alone.
-  let ranOut: string | null = null;
-  if (outOfPlan) {
-    const extra = summary.extra.available > 0;
-    if (summary.spendableNow > 0) ranOut = `${u.plan.usedUp} ${summary.extraEnabled && extra ? u.plan.usedUpOn : ""}`.trim();
-    else ranOut = `${u.plan.usedUp} ${summary.extraEnabled || !extra ? u.plan.usedUpNone : u.plan.usedUpOff}`;
+  const hasExtra = summary.extra.available > 0;
+  const canSpend = summary.spendableNow > 0;
+  const extraOff = hasExtra && !summary.extraEnabled;
+  const extraSettingsCanHelp = !canSpend && extraOff;
+  let nextStep: string | null = null;
+  if (!canSpend) {
+    nextStep = extraOff ? u.plan.usedUpOff : u.plan.usedUpNone;
+  } else if (hasExtra && summary.extraEnabled) {
+    nextStep = u.plan.usedUpOn;
   }
 
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-3">
-        <p className="flex flex-wrap items-baseline gap-x-2" data-plan-used>
-          <span className="t-figure" style={{ color: outOfPlan ? "var(--color-warn)" : "var(--color-fg)" }}>
-            {before}
-            <span className="ns-tc">{pct}</span>
-            {after}
-          </span>
+        <p className="flex flex-wrap items-baseline gap-x-2 text-sm [overflow-wrap:anywhere]" data-plan-used
+          style={{ color: outOfPlan ? "var(--color-warn)" : "var(--color-fg)" }}>
+          {before && <span className="min-w-0">{before}</span>}
+          <span className="t-figure ns-tc">{pct}</span>
+          {after && <span className="min-w-0">{after}</span>}
         </p>
         {/* The period's credits as a ladder: lit = used, hatched = on hold for runs
             in progress, outlined = left. Drawn from the real figures only. */}
@@ -219,8 +242,8 @@ function Period({
           valueText={`${fmt(u.plan.usedPercent, { pct })}: ${fmt(u.plan.usedOf, { used, total, unit: unitOf(allowance.granted, locale, forms) })}`}
         />
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-sm">
-          <span>
-            <Timecode value={allowance.spent} locale={locale} /> / <Timecode value={allowance.granted} locale={locale} />{" "}
+          <span className="min-w-0">
+            <Timecode value={allowance.spent} locale={locale} wrapGroups /> / <Timecode value={allowance.granted} locale={locale} wrapGroups />{" "}
             <span className="text-[var(--color-muted)]">{unitOf(allowance.granted, locale, forms)}</span>
           </span>
           <span className="text-[var(--color-muted)]">
@@ -229,12 +252,16 @@ function Period({
         </div>
       </div>
 
-      {ranOut && (
-        <div role="status" className="flex flex-col items-start gap-1 rounded-[var(--ns-r-key)] border border-[var(--color-warn)] p-3 text-sm leading-relaxed" data-plan-ran-out>
-          <p>{ranOut}</p>
-          {!summary.extraEnabled && summary.extra.available > 0 && (
-            <a href="#extra" className="tap-link text-[var(--color-primary)] underline underline-offset-2">
-              {u.refusal.turnOn}
+      {outOfPlan && (
+        <div className="flex min-w-0 flex-col items-start gap-2 rounded-[var(--ns-r-key)] border border-[var(--color-warn)] p-3 text-sm leading-relaxed" data-plan-ran-out>
+          <div role="status" className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+            <p className="font-medium">{heldN > 0 ? u.plan.noneAvailable : u.plan.usedUp}</p>
+            {nextStep && <p>{nextStep}</p>}
+            {extraSettingsCanHelp && !canChange && <p>{u.plan.askAdmin}</p>}
+          </div>
+          {extraSettingsCanHelp && canChange && (
+            <a href="#extra" className="tap-link max-w-full text-[var(--color-primary)] underline underline-offset-2 [overflow-wrap:anywhere]">
+              {u.plan.openExtra}
             </a>
           )}
         </div>
@@ -270,10 +297,10 @@ function PlanLimits({ summary }: { summary: UsageSummary }) {
       <h2 id={titleId} className="t-section">
         {u.limits.title}
       </h2>
-      <ul className="flex flex-col">
+      <ul className="flex flex-col [overflow-wrap:anywhere]">
         {limits.runs && (
           <li className="flex flex-col gap-2 border-t border-[var(--color-border)] py-3 first:border-t-0 first:pt-0">
-            <div className="flex items-baseline justify-between gap-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
               <span className="text-sm">{u.limits.runs}</span>
               <span className="text-sm font-medium" data-runs-now>
                 {fmt(u.limits.runsNow, { active: limits.runs.active, limit: limits.runs.limit })}
@@ -296,13 +323,13 @@ function PlanLimits({ summary }: { summary: UsageSummary }) {
           </li>
         )}
         {limits.priority !== null && (
-          <li className="flex items-baseline justify-between gap-4 border-t border-[var(--color-border)] py-3 first:border-t-0 first:pt-0">
+          <li className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-t border-[var(--color-border)] py-3 first:border-t-0 first:pt-0">
             <span className="text-sm">{u.limits.priority}</span>
             <span className="text-sm font-medium">{entitlementText("queue_priority", "int", limits.priority, t)}</span>
           </li>
         )}
         {limits.api !== null && (
-          <li className="flex items-baseline justify-between gap-4 border-t border-[var(--color-border)] py-3 first:border-t-0 first:pt-0">
+          <li className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-t border-[var(--color-border)] py-3 first:border-t-0 first:pt-0">
             <span className="text-sm">{u.limits.api}</span>
             <span className="text-sm font-medium">{entitlementText("api_access", "bool", limits.api, t)}</span>
           </li>
@@ -326,20 +353,10 @@ function FreePlan({ summary, gaps, canUpgrade }: { summary: UsageSummary; gaps: 
   };
   return (
     <section id="plan" className="panel ns-desk flex scroll-mt-7 flex-col gap-5" aria-labelledby={titleId}>
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <h2 id={titleId} className="t-section">
-            {u.free.title}
-          </h2>
-          <p className="text-sm font-light text-[var(--color-muted)]">{u.free.lead}</p>
-        </div>
-        <Chip plain className="shrink-0">
-          {summary.plan?.name ?? t.common.unknown}
-        </Chip>
-      </div>
+      <PlanHeading id={titleId} title={u.free.title} lead={u.free.lead} name={summary.plan?.name ?? t.common.unknown} />
       <div className="flex flex-col gap-1">
         {left > 0 ? (
-          <p className="flex flex-wrap items-baseline gap-x-1.5 text-[15px]" data-free-left>
+          <p className="min-w-0 text-[15px]" data-free-left>
             {withFigure(u.free.left, left, locale, unitOf(left, locale, t.shell.creditUnit))}
           </p>
         ) : (
@@ -373,11 +390,14 @@ function FreePlan({ summary, gaps, canUpgrade }: { summary: UsageSummary; gaps: 
 
 // ── extra credits ────────────────────────────────────────────────────────────
 
+const EXTRA_CREDITS_SWITCH = "extra-credits-switch";
+
 function ExtraCredits({
   summary,
   orgId,
   canChange,
   canBuy,
+  creditsReadFailed = false,
   canUpgrade,
   keyTaken = false,
 }: {
@@ -385,6 +405,7 @@ function ExtraCredits({
   orgId: string;
   canChange: boolean;
   canBuy: boolean;
+  creditsReadFailed?: boolean;
   canUpgrade: boolean;
   /** The page's one filled key is already shown elsewhere (the Free plan's upgrade). */
   keyTaken?: boolean;
@@ -397,31 +418,57 @@ function ExtraCredits({
   const titleId = useId();
   const labelId = useId();
   const hintId = useId();
-  const [on, setOn] = useState(summary.extraEnabled);
-  const [busy, setBusy] = useState(false);
+  const recoveryId = useId();
+  const [requestedOn, setRequestedOn] = useState(summary.extraEnabled);
+  const [saving, setSaving] = useState(false);
+  const [refreshing, startRefresh] = useTransition();
   const [failed, setFailed] = useState(false);
+  const [slow, setSlow] = useState(false);
+  const [reloading, setReloading] = useState(false);
+  const busy = saving || refreshing;
+  const on = busy ? requestedOn : summary.extraEnabled;
+  const blocked = busy || failed || reloading;
+  const showRecovery = failed || slow || reloading;
+  const switchRef = useRef<HTMLButtonElement>(null);
+  const reloadRef = useRef<HTMLButtonElement>(null);
   const { confirm, dialog } = useConfirm();
   // Locked synchronously while the sheet is open: a second tap must not open a second sheet.
   const asking = useRef(false);
-  // A refresh brings the saved value back: the page is the database's, not ours.
-  useEffect(() => setOn(summary.extraEnabled), [summary.extraEnabled]);
+  useEffect(() => {
+    if (failed || reloading) return;
+    if (busy) {
+      const timeout = window.setTimeout(() => setSlow(true), SLOW_RETRY_MS);
+      return () => window.clearTimeout(timeout);
+    }
+    if (reloadRef.current === document.activeElement) switchRef.current?.focus();
+    setSlow(false);
+  }, [busy, failed, reloading]);
 
   async function flip() {
+    // press() checks the same; kept here so no future caller can save past a pending or refused change.
+    if (blocked || !canChange) return;
     const supabase = createClient();
-    if (!supabase || busy || !canChange) return;
-    const next = !on;
-    setBusy(true);
-    setFailed(false);
-    setOn(next);
-    const { data, error } = await supabase.rpc("set_use_extra_credits", { p_org: orgId, p_on: next });
-    const saved = !error && data && typeof data === "object" && (data as Record<string, unknown>).use_extra_credits === next;
-    setBusy(false);
-    if (!saved) {
-      setOn(!next);
+    if (!supabase) {
+      // Nothing to save through is a failure to say, not a tap that silently does nothing.
       setFailed(true);
       return;
     }
-    router.refresh();
+    const next = !on;
+    setSaving(true);
+    setRequestedOn(next);
+    let saved = false;
+    try {
+      const { data, error } = await supabase.rpc("set_use_extra_credits", { p_org: orgId, p_on: next });
+      saved = Boolean(!error && data && typeof data === "object" && (data as Record<string, unknown>).use_extra_credits === next);
+    } catch {
+      // The response can be lost after the database commits.
+    }
+    setSaving(false);
+    if (!saved) {
+      setFailed(true);
+      return;
+    }
+    startRefresh(() => router.refresh());
   }
 
   /**
@@ -429,7 +476,7 @@ function ExtraCredits({
    * it OFF protects the packs and stays one tap.
    */
   async function press() {
-    if (busy || !canChange || asking.current) return;
+    if (blocked || !canChange || asking.current) return;
     // Held until the save has been started, not only while the sheet is open, so a tap in between cannot start a second.
     asking.current = true;
     try {
@@ -441,6 +488,7 @@ function ExtraCredits({
           confirmLabel: cs.extraOnConfirm,
           tone: "primary",
           typeToConfirm: cs.extraOnWord,
+          focusTitleWhenCancelClipped: true,
           details: [
             {
               label: cs.dExtraBalance,
@@ -459,14 +507,24 @@ function ExtraCredits({
     }
   }
 
+  function reload() {
+    if (reloading) return;
+    setReloading(true);
+    reloadPageWithFocus(reloadRef.current === document.activeElement ? EXTRA_CREDITS_SWITCH : undefined);
+  }
+
   const day = useDay();
   const extra = summary.extra.available;
-  const spendable = summary.spendableNow;
+  // Extra credits affect the spendable total only through the pack balance from the same snapshot.
+  const packDifference = (on ? extra : 0) - (summary.extraEnabled ? extra : 0);
+  const spendable = summary.spendableNow + (saving ? packDifference : 0);
+  const spendableMessage = failed ? u.extra.spendableLast : saving ? u.extra.spendablePreview : u.extra.spendable;
+  const switchStatus = failed ? t.common.unknown : refreshing || reloading ? u.extra.checking : saving ? u.extra.saving : on ? u.extra.on : u.extra.off;
   const expiry = summary.extra.soonestExpiry ? fmt(u.extra.expires, { date: day(summary.extra.soonestExpiry) }) : null;
   return (
-    <section id="extra" className="panel flex scroll-mt-7 flex-col gap-5" aria-labelledby={titleId}>
+    <section id="extra" className="panel flex scroll-mt-7 flex-col gap-5" aria-labelledby={titleId} tabIndex={-1}>
       <div className="flex flex-col gap-1.5">
-        <h2 id={titleId} className="t-section">
+        <h2 id={titleId} className="t-section [overflow-wrap:anywhere]">
           {u.extra.title}
         </h2>
         <p className="text-sm font-light text-[var(--color-muted)]">{u.extra.lead}</p>
@@ -474,53 +532,72 @@ function ExtraCredits({
 
       <div className="flex flex-col gap-2">
         <button
+          ref={switchRef}
+          id={EXTRA_CREDITS_SWITCH}
           type="button"
           role="switch"
           aria-checked={on}
           aria-labelledby={labelId}
-          aria-describedby={hintId}
+          aria-describedby={showRecovery ? `${hintId} ${recoveryId}` : hintId}
           onClick={press}
-          // Not `disabled` while saving: a disabled button drops keyboard focus, and the person is left
-          // at the top of the page. flip() ignores a second press until the first has been saved.
+          // Keep keyboard focus here while the click handler blocks presses during the save and refresh.
           disabled={!canChange}
-          aria-busy={busy || undefined}
+          aria-disabled={blocked || undefined}
+          aria-busy={busy || reloading || undefined}
           className="usage-switch"
-          data-on={on ? "true" : "false"}
+          data-on={failed ? undefined : on ? "true" : "false"}
         >
           <span id={labelId} className="min-w-0 flex-1 basis-[12rem] text-left text-[15px] font-medium leading-snug">
             {u.extra.toggleLabel}
           </span>
           <span aria-hidden className="usage-switch-key">
-            <span className="usage-switch-lamp" />
-            <span>{busy ? u.extra.saving : on ? u.extra.on : u.extra.off}</span>
+            {!failed && <span className="usage-switch-lamp" />}
+            <span>{switchStatus}</span>
           </span>
         </button>
         <p id={hintId} className="text-sm leading-relaxed text-[var(--color-muted)]">
           {u.extra.toggleHint}
         </p>
         {!canChange && <p className="text-xs text-[var(--color-muted)]">{u.extra.adminOnly}</p>}
-        <p role="alert" className="text-sm text-[var(--color-fail)]" hidden={!failed}>
-          {failed ? u.extra.saveFailed : null}
-        </p>
+        {showRecovery && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <p id={recoveryId} role={failed ? "alert" : "status"} className="min-w-0 grow basis-48 text-sm text-[var(--color-muted)]">
+              {failed ? u.extra.saveFailed : u.extra.saveDelayed}
+            </p>
+            <button
+              ref={reloadRef}
+              type="button"
+              onClick={reload}
+              aria-disabled={reloading || undefined}
+              className="btn-quiet min-h-11 max-w-full whitespace-normal text-sm aria-disabled:opacity-40"
+            >
+              {reloading ? t.common.retrying : t.common.retryReloadPage}
+            </button>
+          </div>
+        )}
       </div>
 
       <dl className="flex flex-col gap-1 rounded-[var(--ns-r-key)] border border-[var(--color-border)] p-4">
         <dt className="text-xs text-[var(--color-muted)]">{u.extra.balance}</dt>
         <dd className="flex flex-wrap items-baseline gap-x-2">
-          <span className="t-figure" data-extra-balance>
-            <Timecode value={extra} locale={locale} />
+          <span className="t-figure min-w-0 max-w-full" data-extra-balance>
+            <Timecode value={extra} locale={locale} wrapGroups />
           </span>
           <span className="text-sm text-[var(--color-muted)]">{unitOf(extra, locale, forms)}</span>
         </dd>
         {extra > 0 && <dd className="text-xs text-[var(--color-muted)]">{expiry ?? u.extra.noExpiry}</dd>}
         {extra <= 0 && <dd className="text-sm text-[var(--color-muted)]">{u.extra.none}</dd>}
-        {extra > 0 && !on && <dd className="text-sm">{u.extra.waitingOff}</dd>}
+        {extra > 0 && !on && !blocked && <dd className="text-sm">{u.extra.waitingOff}</dd>}
       </dl>
 
-      <p className="text-sm text-[var(--color-muted)]" data-spendable>
-        {fmt(u.extra.spendable, { n: formatCredits(spendable, locale), unit: unitOf(spendable, locale, forms) })}
+      <p className="text-sm text-[var(--color-muted)]" data-spendable aria-live="polite">
+        {refreshing || reloading
+          ? u.extra.spendableChecking
+          : fmt(spendableMessage, { n: formatCredits(spendable, locale), unit: unitOf(spendable, locale, forms) })}
       </p>
 
+      {/* A failed balance read hides the buy link; say so with a retry instead of quietly dropping it. */}
+      {creditsReadFailed && <ErrorState compact message={t.credits.readFailed} retryFocusId="extra" />}
       {(canBuy || canUpgrade) && (
         <div className="flex flex-wrap gap-2">
           {canBuy && (

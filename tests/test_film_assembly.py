@@ -1365,7 +1365,7 @@ class WhisperChildProcessTest(unittest.TestCase):
         with self.assertRaises(fa.TranscriptionFailed) as c, self.assertLogs(fa.logger, "WARNING"):
             self.words("1")
         self.assertIn("exit 1", c.exception.remedy)
-        self.assertIn("contact support; the assembly can only be repeated once its re-run exists (or set captions to none)", c.exception.remedy)
+        self.assertIn("assemble it again from the project's recovery panel (or set captions to none)", c.exception.remedy)
         self.assertNotIn("start the film again", c.exception.remedy)
         self.assertNotIn("retry", c.exception.remedy)
 
@@ -1373,7 +1373,7 @@ class WhisperChildProcessTest(unittest.TestCase):
         with self.assertRaises(fa.TranscriptionFailed) as c, self.assertLogs(fa.logger, "WARNING"):
             self.words(str(fw.EXIT_MEMORY))
         self.assertIn("ran out of memory", c.exception.remedy)
-        self.assertIn("contact support; the assembly can only be repeated once its re-run exists, and then when the worker is idle", c.exception.remedy)
+        self.assertIn("assemble it again from the project's recovery panel when the worker is idle", c.exception.remedy)
 
     def test_no_words_heard_is_not_a_broken_worker(self):
         with self.assertRaises(fa.NoSpeechHeard) as c:
@@ -1398,7 +1398,7 @@ class WhisperChildProcessTest(unittest.TestCase):
         with self.assertRaises(fa.TranscriptionFailed) as c, self.assertLogs(fa.logger, "WARNING"):
             self.words("kill")
         self.assertIn("signal 9", c.exception.remedy)
-        self.assertIn("contact support; the assembly can only be repeated once its re-run exists, and then when the worker is idle", c.exception.remedy)
+        self.assertIn("assemble it again from the project's recovery panel when the worker is idle", c.exception.remedy)
 
     def test_a_hung_child_is_stopped_at_its_budget(self):
         with self.assertRaises(fa.TranscriptionFailed) as c, self.assertLogs(fa.logger, "WARNING"):
@@ -1406,7 +1406,7 @@ class WhisperChildProcessTest(unittest.TestCase):
         self.assertIn("did not finish within 1 s", c.exception.remedy)
         # n.mp3 does not exist, so ffprobe measured nothing: the detail must not present 600 s as measured (rule 5).
         self.assertIn("a narration of unknown length (budgeted as the longest film, 600 s)", c.exception.remedy)
-        self.assertIn("contact support; the assembly can only be repeated once its re-run exists, and then when the worker is idle", c.exception.remedy)
+        self.assertIn("assemble it again from the project's recovery panel when the worker is idle", c.exception.remedy)
 
     def test_bad_json_or_not_a_list_is_captions_failed(self):
         for mode in ("badjson", "notalist", "badword"):

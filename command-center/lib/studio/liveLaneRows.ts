@@ -114,8 +114,10 @@ export interface AssemblyReasonWords {
   generic: string;
   /** A run stopped before its assembly with a word this build does not know, or none recorded. */
   stoppedGeneric: string;
-  /** Paused (something was charged): nothing in the Studio continues or assembles it yet, so the way that works is a new project. */
+  /** Paused, where this page did not say whether the reader may recover it: an owner or admin continues it from the panel. */
   remedyPaused: string;
+  /** Paused by a cause no retry or resume can change (captions_no_speech): only a new project, with a new narration. */
+  remedyNewProject: string;
   /** Back to draft (nothing was charged): Start works again, so fixing what is named and starting again is real. */
   remedyDraft: string;
   /** A cause on our side, or a switch only a platform owner or admin moves: contact support. */
@@ -126,14 +128,25 @@ export interface AssemblyReasonWords {
   remedyDraftUnknown: string;
   /** film_studio_off on a draft: nothing was made, and only support can switch it back on. */
   remedyOffDraft: string;
+  /** The recovery panel is on this page for this reader: its quote says whether a retry is possible. */
+  remedyPanel: string;
+  /** A paused film this reader may not recover (the panel is for owners and admins only). */
+  remedyAskAdmin: string;
 }
+
+/**
+ * Whether the Live view offers recovery for this film: `offered` when it mounts the recovery panel for this reader, `admin_only` when
+ * the film is recoverable but the reader is not an owner or admin of its open workspace, null otherwise (not paused). Pointing a
+ * person at a panel they cannot see is a remedy with no way to act on it (rule 6).
+ */
+export type RecoveryOffer = "offered" | "admin_only" | null;
 
 const has = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
 
 /**
  * The reasons whose cause is on our side (the server, its disk, storage, a worker, a deadline, a render below its quality floor):
  * the person's project is not what to change. docs/studio/NIGHTSHIFT_AI.md, "Film pause reasons and their remedies", is the table
- * this follows; a word missing here reads as a cause in the project, which never claims a fix we would have to make.
+ * this follows. Where recovery is offered on the page, its quote decides instead (film_assembly_retryable, #1008).
  */
 const OUR_SIDE = new Set([
   "assembly_failed", "assembly_unavailable", "assembly_not_enabled", "assembly_crashed", "film_unavailable", "film_studio_off",
@@ -142,15 +155,23 @@ const OUR_SIDE = new Set([
   "deadline", "incomplete", "worker_unavailable", "worker_lost", "hold_expired",
 ]);
 
+/** Pause words no resume or re-run can change: the same takes give the same answer (0215/0236's film_assembly_retryable refuses them). */
+const NEVER_RETRY = new Set(["captions_no_speech"]);
+
 /**
- * The remedy for a stop word on a film in `on`. Only a platform owner or admin switches Film Studio back on (0198), so its remedy is
- * support on every status. Otherwise a paused film cannot be started, resumed or re-assembled from the Studio yet (0215's resume and
- * re-run have no route), so "start again" is offered only on a draft, where Start works.
+ * The remedy for a stop word on a film in `on`. Only a platform owner or admin switches Film Studio back on (0198), and a resume is
+ * refused while it is off, so its remedy is support. A draft (nothing charged) is started again with Start. A paused film is
+ * continued, or its assembly re-run, by an owner or admin from the recovery panel (0215's routes, #1008): `recovery` says whether this
+ * reader has the panel ("offered"), must ask an admin ("admin_only"), or the page did not say (null: the generic pointer). A word a
+ * re-run cannot cure never points at the panel, whose quote would only refuse it.
  */
-function remedyFor(reason: string | null, on: StoppedOn, w: AssemblyReasonWords): string {
+function remedyFor(reason: string | null, on: StoppedOn, w: AssemblyReasonWords, recovery: RecoveryOffer = null): string {
   if (reason === "film_studio_off") return on === "draft" ? w.remedyOffDraft : w.remedyOurs;
   const ours = reason !== null && OUR_SIDE.has(reason);
   if (on === "draft") return reason === null ? w.remedyDraftUnknown : ours ? w.remedyOursDraft : w.remedyDraft;
+  if (reason !== null && NEVER_RETRY.has(reason)) return w.remedyNewProject;
+  if (recovery === "offered") return w.remedyPanel;
+  if (recovery === "admin_only") return w.remedyAskAdmin;
   return ours ? w.remedyOurs : w.remedyPaused;
 }
 
@@ -171,14 +192,18 @@ const TAKE_OURS = new Set(["auth", "worker_lost", "film_studio_off", "assembly_u
 /**
  * A failed step's reason and remedy on a film in `filmStatus`. `errors` carry their own remedy ("Try again", "start again", "pick
  * another voice"), which is true while the project can still be edited and started. A PAUSED project can be neither (start_film and
- * save_film refuse it, and resume has no route yet), so there the cause stands alone and the remedy is what works today: a new
- * project, or support for a cause on our side (Lens on #1284). Unknown codes are named as stored, never guessed (rule 5).
+ * save_film refuse it): it is resumed from the recovery panel by an owner or admin, which makes the failed takes again (Lens on
+ * #1284). So there the cause stands alone and the remedy is the panel, an admin, or support for a switch only a platform admin
+ * moves. Unknown codes are named as stored, never guessed (rule 5).
  */
-export function takeFailureText(code: string | null, filmStatus: string | null | undefined, w: TakeFailureWords): { reason: string; remedy: string | null } {
+export function takeFailureText(code: string | null, filmStatus: string | null | undefined, w: TakeFailureWords, recovery: RecoveryOffer = null): { reason: string; remedy: string | null } {
   const unknown = code ? w.fmt(w.failedGeneric, { code }) : w.failedNoCode;
   if (filmStatus === "paused") {
     const cause = code !== null && has(w.errorCauses, code) ? w.errorCauses[code] : unknown;
-    return { reason: cause, remedy: code !== null && TAKE_OURS.has(code) ? w.assembly.remedyOurs : w.assembly.remedyPaused };
+    const a = w.assembly;
+    const remedy = code === "film_studio_off" ? a.remedyOurs : recovery === "offered" ? a.remedyPanel : recovery === "admin_only" ? a.remedyAskAdmin
+      : code !== null && TAKE_OURS.has(code) ? a.remedyOurs : a.remedyPaused;
+    return { reason: cause, remedy };
   }
   if (code !== null && has(w.errors, code)) return { reason: w.errors[code], remedy: null };
   return { reason: unknown, remedy: w.remedyGeneric };
@@ -189,18 +214,19 @@ export function takeFailureText(code: string | null, filmStatus: string | null |
  * contract names (docs/studio/NIGHTSHIFT_AI.md, "Film pause reasons and their remedies") gets its sentence, any other the generic
  * line. A failed assembly leaves the film paused (its takes were charged). The remedy is text only (rule 3).
  */
-export function assemblyReasonText(reason: string | null, w: AssemblyReasonWords): { text: string; remedy: string } {
+export function assemblyReasonText(reason: string | null, w: AssemblyReasonWords, recovery: RecoveryOffer = null): { text: string; remedy: string } {
   const known = reason !== null && has(w.reasons, reason) ? w.reasons[reason] : null;
-  return { text: known ?? w.generic, remedy: remedyFor(known !== null ? reason : null, "paused", w) };
+  return { text: known ?? w.generic, remedy: remedyFor(known !== null ? reason : null, "paused", w, recovery) };
 }
 
 /**
  * Why a run stopped before (or without) a failed assembly: films.pause_reason on a paused film, or on a draft a run sent back at 0
  * (Probe, S4: such a film showed only "Not reached" steps and no reason). Unknown or unrecorded reads as such, never a guess (rule 5).
+ * `recovery` is LiveView's offer for this reader, as for a failed assembly: a paused film points at the panel, or at an admin.
  */
-export function stopReasonText(reason: string | null, on: StoppedOn, w: AssemblyReasonWords): { text: string; remedy: string } {
+export function stopReasonText(reason: string | null, on: StoppedOn, w: AssemblyReasonWords, recovery: RecoveryOffer = null): { text: string; remedy: string } {
   const known = reason !== null && has(w.reasons, reason) ? w.reasons[reason] : null;
-  return { text: known ?? w.stoppedGeneric, remedy: remedyFor(known !== null ? reason : null, on, w) };
+  return { text: known ?? w.stoppedGeneric, remedy: remedyFor(known !== null ? reason : null, on, w, recovery) };
 }
 
 export interface MasterWords {

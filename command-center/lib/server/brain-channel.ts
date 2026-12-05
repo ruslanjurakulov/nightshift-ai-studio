@@ -31,7 +31,14 @@ export async function readBrainChannel(scope: ChannelScope): Promise<ChannelRead
       supabase.rpc("research_own_channel", { p_channel: which.channelId }),
       supabase.rpc("research_comment_themes", { p_channel: which.channelId }),
     ]);
-    if (own.error) return isMissingFunction(own.error) ? { state: "not_enabled" } : { state: "failed" };
+    if (own.error) {
+      if (isMissingFunction(own.error)) return { state: "not_enabled" };
+      const temporary = [0, 408, 429, 502, 503, 504].includes(own.status);
+      // An access failure must not authorize displaying the previous snapshot.
+      return temporary && own.error.code !== "42501" && own.error.code !== "P0002"
+        ? { state: "failed", channelId: which.channelId }
+        : { state: "failed" };
+    }
     // Themes failing is not the channel failing: the card shows the numbers and leaves the themes out.
     return coerceChannel(which.channelId, own.data, themes.error ? null : themes.data);
   } catch {

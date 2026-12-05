@@ -15,7 +15,7 @@ import { Lamp } from "@/components/studio-canvas/parts";
 import { useMediaUrls } from "@/components/studio-timeline/useTimelineData";
 import { JOB_ERROR_CODES } from "@/lib/job-errors";
 import { utc } from "@/lib/studio/utc";
-import { stopReasonText, takeFailureText } from "@/lib/studio/liveLaneRows";
+import { stopReasonText, takeFailureText, type RecoveryOffer } from "@/lib/studio/liveLaneRows";
 import type { LiveNode, RunVideoRef } from "@/lib/studio/liveGraph";
 import type { MasterSound } from "@/lib/studio/masterSound";
 import { nodeName, TONE } from "./StoryBoard";
@@ -26,13 +26,13 @@ type T = ReturnType<typeof useI18n>["t"];
  * A failed step's reason and remedy, never a guess: a known word gets its sentence, any other is named as it was stored. A film step
  * on a paused project gets the cause alone and the remedy that works on a paused project (takeFailureText).
  */
-export function failureText(t: T, n: LiveNode, run: boolean, filmStatus?: string | null): { reason: string; remedy: string | null } {
+export function failureText(t: T, n: LiveNode, run: boolean, filmStatus?: string | null, recovery: RecoveryOffer = null): { reason: string; remedy: string | null } {
   const c = t.studioLive;
   if (run) {
     const code = n.error && (JOB_ERROR_CODES as readonly string[]).includes(n.error) ? (n.error as keyof T["create"]["jobError"]) : null;
     return { reason: code ? t.create.jobError[code] : c.failedNoCode, remedy: null };
   }
-  return takeFailureText(n.error ?? null, filmStatus, { ...c, fmt, assembly: c.lane.assembly });
+  return takeFailureText(n.error ?? null, filmStatus, { ...c, fmt, assembly: c.lane.assembly }, recovery);
 }
 
 
@@ -141,6 +141,7 @@ export function Details({
   run,
   filmId,
   filmStatus,
+  recovery = null,
   video,
   onClose,
 }: {
@@ -151,6 +152,8 @@ export function Details({
   filmId: string | null;
   /** The film's status (films.status), so a failed step's remedy is one that works on it; undefined for a run. */
   filmStatus?: string | null;
+  /** LiveView's recovery offer for this reader (the panel, or "ask an admin"), so a paused film's remedy is one they can act on. */
+  recovery?: RecoveryOffer;
   /** undefined: the route did not say (an older answer); null: no video row readable for this run yet. */
   video?: RunVideoRef | null;
   onClose: () => void;
@@ -251,7 +254,7 @@ export function Details({
       <Lamp tone={TONE[node.status]} live={node.status === "working"} label={c.status[node.status]} />
       {node.status === "failed" ? (
         (() => {
-          const f = failureText(t, node, run, filmStatus);
+          const f = failureText(t, node, run, filmStatus, recovery);
           return (
             <div className="lv-fail" role="status" data-testid="live-failure">
               <p>{f.reason}</p>
@@ -263,7 +266,7 @@ export function Details({
       {node.kind === "assembly" && node.stoppedOn && node.status !== "failed" ? (
         (() => {
           // The run stopped before its assembly: the step reads "Not reached", so say why and what works (Probe, S4; rule 5).
-          const why = stopReasonText(node.error ?? null, node.stoppedOn, c.lane.assembly);
+          const why = stopReasonText(node.error ?? null, node.stoppedOn, c.lane.assembly, recovery);
           return (
             <div className="lv-fail" role="status" data-testid="live-stop">
               <p>{why.text}</p>

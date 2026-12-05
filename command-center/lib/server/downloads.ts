@@ -32,6 +32,8 @@ export function downloadsDir(): string | null {
 export interface DownloadPanelData {
   /** 0030 applied and readable. */
   available: boolean;
+  /** A transient read failure, as opposed to an older schema without HD downloads. */
+  readFailed?: boolean;
   /** This host can serve HD files (the shared volume is mounted). */
   host: boolean;
   master: DownloadMaster | null;
@@ -41,6 +43,9 @@ export interface DownloadPanelData {
   balance: number | null;
   exempt: boolean;
 }
+
+/** 42P01 / PGRST205: no table; 42703 / PGRST204: no column. */
+const MISSING_SCHEMA = new Set(["42P01", "PGRST205", "42703", "PGRST204"]);
 
 /**
  * What the Download menu starts from, read as the signed-in user (RLS): the
@@ -58,6 +63,7 @@ export async function loadDownloads(videoId: string, channelId: string): Promise
     exempt: false,
   };
   const supabase = await createClient();
+  // No client is a deployment without a database: permanent, so "not available here", never a Retry that cannot succeed.
   if (!supabase) return empty;
   try {
     const [masterRes, reqRes, chRes, prices] = await Promise.all([
@@ -71,7 +77,12 @@ export async function loadDownloads(videoId: string, channelId: string): Promise
       supabase.from("channels").select("org_id").eq("channel_id", channelId).maybeSingle(),
       readCreditPrices(supabase),
     ]);
-    if (masterRes.error || reqRes.error) return empty;
+    const errors = [masterRes.error, reqRes.error].filter((error) => error !== null);
+    if (errors.length) {
+      // A missing table or column (an older schema) is the same permanent state as no client.
+      const missingSchema = errors.some((error) => MISSING_SCHEMA.has(error.code ?? ""));
+      return missingSchema ? empty : { ...empty, readFailed: true };
+    }
     const orgId = (chRes.data as { org_id?: string | null } | null)?.org_id ?? null;
     const exempt = isCreditExempt(orgId);
     let balance: number | null = null;
@@ -90,6 +101,6 @@ export async function loadDownloads(videoId: string, channelId: string): Promise
       exempt,
     };
   } catch {
-    return empty;
+    return { ...empty, readFailed: true };
   }
 }

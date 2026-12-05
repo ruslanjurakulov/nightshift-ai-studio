@@ -27,6 +27,7 @@ import {
   type LaneRowWords,
   type MasterCell,
   type MasterWords,
+  type RecoveryOffer,
 } from "@/lib/studio/liveLaneRows";
 import { timecode } from "@/lib/studio/timeline";
 import type { LiveLoad } from "./useLiveGraph";
@@ -87,6 +88,8 @@ interface LiveLaneProps {
   /** useLiveGraph's own "read again now" (a GET of the read-only route). */
   retry: () => void;
   editorScope?: FilmEditorScope | null;
+  /** Whether LiveView mounts the recovery panel for this reader (the failed assembly's remedy points at it, or at an admin). */
+  recovery?: RecoveryOffer;
 }
 
 /** Resolve the current cut once for playback, timing, and the Plan column's thumbnails. */
@@ -117,7 +120,7 @@ export function LiveLane(props: LiveLaneProps) {
 }
 
 export function LiveLaneWithMedia({
-  load, stale, selected, onOpen, retry, editorScope = null, media, initialSceneId,
+  load, stale, selected, onOpen, retry, editorScope = null, media, initialSceneId, recovery = null,
 }: LiveLaneProps & { media: ReturnType<typeof useLiveLaneMedia> }) {
   const { t, locale } = useI18n();
   const c = t.studioLive;
@@ -281,7 +284,7 @@ export function LiveLaneWithMedia({
       {lane.stop ? (
         (() => {
           // Why a run stopped short of a failed assembly (that one says it on the master); words only, never a key (rule 3).
-          const why = stopReasonText(lane.stop.reason, lane.stop.on, w.assembly);
+          const why = stopReasonText(lane.stop.reason, lane.stop.on, w.assembly, recovery);
           return (
             <div className="ll-stop" role="status" data-testid="live-lane-stop" data-on={lane.stop.on}>
               <p className="ll-note" data-testid="live-lane-stop-reason">{why.text}</p>
@@ -315,8 +318,8 @@ export function LiveLaneWithMedia({
                 ) : null}
               </>
             ) : cell?.state === "failed" ? (
-              // The remedy is words, never a key: nothing in a browser re-runs an assembly (rule 3).
-              <p className="ll-note" data-testid="live-lane-remedy">{assemblyReasonText(cell.reason, w.assembly).remedy}</p>
+              // Words only (rule 3): where the recovery panel is offered, it is the one place that asks the server whether to retry.
+              <p className="ll-note" data-testid="live-lane-remedy">{assemblyReasonText(cell.reason, w.assembly, recovery).remedy}</p>
             ) : cell?.state === "unknown" ? (
               <p className="ll-note" data-testid="live-lane-unknown">{w.master.unknownNote}</p>
             ) : cell?.state === "pending" || cell?.state === "assembling" ? (
