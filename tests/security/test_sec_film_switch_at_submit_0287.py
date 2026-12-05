@@ -157,7 +157,7 @@ def test_the_rollback_refuses_a_hunk_without_its_closing_marker_and_changes_noth
     broken = _src(db)
     with pytest.raises(psycopg.Error) as e:
         _apply(db, sec_db.ROLLBACK_0287)
-    assert "the hunk cannot be taken out cleanly" in str(e.value)
+    assert "carries a 0287 marker whose hunk is altered or doubled" in str(e.value)
     assert _src(db) == broken
     _patch(db, "  end if;\n" + LOCK_LINE, "  end if;\n  -- } 0287\n" + LOCK_LINE)
     anchor, hunk = _anchor_and_hunk()
@@ -277,3 +277,37 @@ def test_a_body_with_only_the_first_draft_hunk_gets_the_lock_recheck_on_replay_a
     assert _src(db) == _patched(_body_0124())
     _apply(db, sec_db.ROLLBACK_0287)
     assert _src(db) == _body_0124()
+
+
+def test_applying_0287_twice_and_its_rollback_twice_is_byte_identical_and_raises_nothing(db, restored):
+    """Atlas's rule for every migration: no begin/commit, guard first, everything after it idempotent."""
+    once = _src(db)
+    assert once == _patched(_body_0124())
+    _apply(db, sec_db.MIGRATION_0287)
+    _apply(db, sec_db.MIGRATION_0287)
+    assert _src(db) == once
+    _apply(db, sec_db.ROLLBACK_0287)
+    out = _src(db)
+    _apply(db, sec_db.ROLLBACK_0287)
+    assert _src(db) == out == _body_0124()
+    _apply(db, sec_db.MIGRATION_0287)
+    assert _src(db) == once
+
+
+@pytest.mark.parametrize("which", ["first", "second"])
+def test_an_altered_0287_hunk_is_refused_by_the_migration_and_the_rollback_naming_the_function(db, restored, which):
+    _anchor, hunk = _anchor_and_hunk()
+    _anchor2, hunk2 = _anchor2_and_hunk2()
+    h = hunk if which == "first" else hunk2
+    bent = h.replace("no new take is sent", "no new take is sent!")
+    _patch(db, h, bent)
+    altered = _src(db)
+    with pytest.raises(psycopg.Error) as e:
+        _apply(db, sec_db.MIGRATION_0287)
+    assert "advance_creative_job carries the" in str(e.value) and "hunk is altered" in str(e.value)
+    assert _src(db) == altered
+    with pytest.raises(psycopg.Error) as e:
+        _apply(db, sec_db.ROLLBACK_0287)
+    assert "advance_creative_job(uuid, text, text, text, jsonb) carries a 0287 marker whose hunk is altered" in str(e.value)
+    assert _src(db) == altered
+    _patch(db, bent, h)

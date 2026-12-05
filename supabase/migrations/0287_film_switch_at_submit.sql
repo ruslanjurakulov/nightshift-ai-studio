@@ -21,14 +21,16 @@
 --   the job is locked, so a switched-off film is refused before anything else (0273's vendor balance gate included) is asked. The
 --   second ("-- 0287 lock recheck {" ... "-- } 0287 lock recheck") asks the switch again under the job's row lock, right before the
 --   job is marked sent (anchor: 0124's 'sent' update), so a switch committed while the call waited for the lock is seen (Breach on
---   #1286: the first read alone let a session holding the row stretch the gap). A film take's job that is this worker's, running and not sent, while film_studio_on_for(org) is false, is refused with
---   film_take_job's own word and text: film_studio_disabled, NS409, "Film Studio is switched off: no new take is sent". The refusal
+--   #1286: the first read alone let a session holding the row stretch the gap). A film take's job that is this worker's, running
+--   and not sent, while film_studio_on_for(org) is false, is refused with film_take_job's own word and text: film_studio_disabled,
+--   NS409, "Film Studio is switched off: no new take is sent". The refusal
 --   writes nothing (the call raises), so the job stays unsent. The worker (modules/film_orchestrator.py, _submitting) reads the
 --   word and ends the take at once with film_studio_off, exactly as it does for film_take_job's refusal: charged 0, its job
 --   ended, its retry never begun, the segment settled film_studio_off and the hold's rest returned (0171). A worker without that
 --   change reads the refusal as the database out of reach and leaves the claim; the next claim's film_take_job then refuses the
---   same word and ends the take the same way. Either way nothing is sent. The switch read and the 'sent' mark are one call: a switch that goes off after the read is "off after the
---   submit began", which 0198 and #1013 already treat as sent (polled, never abandoned).
+--   same word and ends the take the same way. Either way nothing is sent. The second read and the 'sent' mark are one call under
+--   the job lock: a switch that goes off after that read is "off after the submit began", which 0198 and #1013 already treat as
+--   sent (polled, never abandoned).
 -- WITH 0273. 0273 (vendor balance guard) puts its own hunk before the job lock line. The two do not overlap: this file's anchor is
 --   0124's gate, which 0273 leaves as it is, and 0273's anchor is the job lock line, which this file leaves as it is. Either may be
 --   applied first; both end states hold (lab: tests/security/test_sec_film_switch_at_submit_0287.py). A film job refused here never
@@ -36,12 +38,12 @@
 -- NUMBER. 0287, assigned by Atlas. Needs 0036 (creative_refuse), 0124 (advance_creative_job's last gate), 0171
 --   (creative_jobs.film_take_id) and 0198 (film_studio_on_for). Apply after 0273 and 0285 when those are applied (number order).
 -- The body is patched in place from pg_get_functiondef (0259/0260/0272/0273's technique): no body is retyped.
--- Idempotent: a body that already carries the hunk is left as it is. Rollback: docs/sql/rollback_0287_film_switch_at_submit.sql (takes
--- the hunk out by its markers; the body that remains is the one this file patched, byte for byte).
+-- No begin/commit in the file (Atlas's rule for every migration): the guard runs first, and everything after it is idempotent. A
+-- hunk is placed only when its opening marker is absent; present and intact (byte for byte as below) it is skipped; present but
+-- altered, the file refuses and names the function. Applying the file twice is a no-op.
+-- Rollback: docs/sql/rollback_0287_film_switch_at_submit.sql (takes both hunks out, each only when intact; the body that remains
+-- is the one this file patched, byte for byte).
 -- No backslash anywhere in this file.
-
-begin;
-set local lock_timeout = '5s';
 
 -- ───────────────────────────────────────────────────────────────────────────
 -- 0. Prerequisites
@@ -62,6 +64,9 @@ begin
     raise exception '0287 needs 0171 (creative_jobs.film_take_id): apply it first';
   end if;
 end $$;
+
+-- Inside the SQL editor's single transaction this bounds every lock wait; outside a transaction it is a no-op.
+set local lock_timeout = '5s';
 
 -- ───────────────────────────────────────────────────────────────────────────
 -- 1. advance_creative_job: one marked hunk after 0124's model switch gate, one under the job's row lock, each checked in place
@@ -96,6 +101,9 @@ $a$;
   -- } 0287
 $h$;
   def := pg_get_functiondef(sig);
+  if strpos(def, '-- 0287 film studio switch at submit {') > 0 and strpos(def, anchor || hunk) = 0 then
+    raise exception '0287: advance_creative_job carries the "0287 film studio switch at submit" marker but its hunk is altered (not byte for byte this file''s): read the live body with pg_get_functiondef; nothing was changed';
+  end if;
   if strpos(def, '-- 0287 film studio switch at submit {') = 0 then
     if (length(def) - length(replace(def, anchor, ''))) / length(anchor) <> 1 then
       raise exception '0287: advance_creative_job does not end 0124''s model switch gate exactly once as 0124 wrote it: read the live body with pg_get_functiondef and compare with 0124_model_switch.sql';
@@ -121,6 +129,9 @@ $a2$;
     -- } 0287 lock recheck
 $h2$;
   def := pg_get_functiondef(sig);
+  if strpos(def, '-- 0287 lock recheck {') > 0 and strpos(def, hunk2 || anchor2) = 0 then
+    raise exception '0287: advance_creative_job carries the "0287 lock recheck" marker but its hunk is altered (not byte for byte this file''s): read the live body with pg_get_functiondef; nothing was changed';
+  end if;
   if strpos(def, '-- 0287 lock recheck {') = 0 then
     if (length(def) - length(replace(def, anchor2, ''))) / length(anchor2) <> 1 then
       raise exception '0287: advance_creative_job does not mark a job sent exactly once as 0124 wrote it: read the live body with pg_get_functiondef and compare with 0124_model_switch.sql';
@@ -166,9 +177,7 @@ begin
   end if;
 end $$;
 
-commit;
-
--- Verify (the SQL editor, after applying; every column should read true):
+-- Verify (the SQL editor, after applying; every column should read true; applying the file again changes nothing):
 --   select
 --     (select strpos(prosrc, '0287 film studio switch at submit {') > strpos(prosrc, 'model_temporarily_off')
 --         and strpos(prosrc, '0287 film studio switch at submit {')

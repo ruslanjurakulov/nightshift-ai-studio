@@ -3,7 +3,7 @@ organization's Film Studio is off (ledger BR-0198-01).
 
 SQL does not run in this suite (tests/security/test_sec_film_switch_at_submit_0287.py and test_sec_film_studio_off_lab.py do, against
 a real Postgres). These pin what must not change by accident: the anchor is 0124's gate exactly as 0124 wrote it, the hunk is film jobs
-only and uses film_take_job's own word, the file is one transaction with a Verify block, the rollback takes the hunk out by the same
+only and uses film_take_job's own word, the file has no begin/commit, its guard first, and a Verify block, the rollback takes the hunk out by the same
 markers, and the lab and the docs know the file.
 """
 
@@ -60,8 +60,6 @@ class TheHunk(unittest.TestCase):
         self.assertIn("j.film_take_id is not null and not public.film_studio_on_for(j.org_id)", code)
         self.assertNotRegex(code, r"(?i)\b(update|insert|delete)\b|creative_end_locked")
         self.assertTrue(HUNK2.startswith("    -- 0287 lock recheck {\n") and HUNK2.endswith("    -- } 0287 lock recheck\n"))
-        self.assertIn("'-- 0287 lock recheck {'", ROLLBACK)
-        self.assertIn("'-- } 0287 lock recheck'", ROLLBACK)
 
     def test_the_refusal_is_film_take_jobs_own_word_text_and_state(self):
         refusal = "perform public.creative_refuse('film_studio_disabled', 'Film Studio is switched off: no new take is sent', 'NS409');"
@@ -72,19 +70,23 @@ class TheHunk(unittest.TestCase):
     def test_the_markers_open_and_close_the_hunk_and_the_rollback_uses_the_same(self):
         self.assertTrue(HUNK.startswith("  -- 0287 film studio switch at submit {\n"))
         self.assertTrue(HUNK.endswith("  -- } 0287\n"))
-        self.assertIn("'-- 0287 film studio switch at submit {'", ROLLBACK)
-        self.assertIn("'-- } 0287'", ROLLBACK)
+        # The rollback carries 0287's own hunk texts, byte for byte, twice (its guard and its removal).
+        for h, tag in ((HUNK, "h"), (HUNK2, "h2")):
+            self.assertEqual(ROLLBACK.count(f"${tag}$" + h + f"${tag}$;"), 2, tag)
         # 0273's rollback finds its own hunk by its markers: this one must never carry them.
         self.assertNotIn("0273 vendor balance gate", HUNK)
         self.assertNotIn("-- } 0273", HUNK)
 
 
 class TheFile(unittest.TestCase):
-    def test_one_transaction_a_verify_block_grants_restated_no_backslash(self):
-        self.assertEqual(re.findall(r"(?m)^(begin|commit);$", TEXT), ["begin", "commit"])
-        self.assertEqual(re.findall(r"(?m)^(begin|commit);$", ROLLBACK), ["begin", "commit"])
-        self.assertIn("-- Verify (the SQL editor, after applying; every column should read true):", TEXT)
-        self.assertLess(TEXT.index("commit;"), TEXT.index("-- Verify"))
+    def test_no_transaction_statements_guard_first_a_verify_block_grants_restated_no_backslash(self):
+        # Atlas's rule: no begin/commit in a migration or its rollback; the guard is the first statement.
+        for f in (TEXT, ROLLBACK):
+            self.assertEqual(re.findall(r"(?mi)^\s*(begin|commit|rollback|start transaction)\s*;", f), [])
+            first = next(ln for ln in f.splitlines() if ln.strip() and not ln.lstrip().startswith("--"))
+            self.assertTrue(first.startswith("do $"), first)
+        self.assertIn("-- Verify (the SQL editor, after applying; every column should read true; applying the file again changes nothing):",
+                      TEXT)
         for f in (TEXT, ROLLBACK):
             self.assertIn("grant execute on function public.advance_creative_job(uuid, text, text, text, jsonb) to service_role;", f)
             self.assertNotIn(chr(92), f)
