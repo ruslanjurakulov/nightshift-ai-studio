@@ -42,12 +42,15 @@ const state: {
   platformAdmin: boolean;
   adminRows: { data: unknown; error: { code?: string; message?: string } | null };
   update: { data: unknown; error: { code?: string; message?: string } | null };
+  /** admin_aal_ok()'s answer: false when the database's second-factor gate (0107/0271) refuses this session. */
+  aalOk: boolean;
 } = {
   user: null,
   org: { supported: true, orgs: [], switchable: [], current: null },
   platformAdmin: false,
   adminRows: { data: [], error: null },
   update: { data: [], error: null },
+  aalOk: true,
 };
 
 const rpcCalls: { fn: string; args: unknown }[] = [];
@@ -57,6 +60,7 @@ const fakeClient = {
   rpc: async (fn: string, args?: unknown) => {
     rpcCalls.push({ fn, args });
     if (fn === "is_platform_admin") return { data: state.platformAdmin, error: null };
+    if (fn === "admin_aal_ok") return { data: state.aalOk, error: null };
     if (fn === "model_registry_admin") {
       // The database's own check, as 0035 writes it.
       if (!state.platformAdmin) return { data: null, error: { code: "42501", message: "platform admin only" } };
@@ -133,6 +137,7 @@ beforeEach(() => {
   state.platformAdmin = false;
   state.adminRows = { data: [VERIFIED, UNVERIFIED, GATED], error: null };
   state.update = { data: [{ id: VERIFIED.id, availability: "beta" }], error: null };
+  state.aalOk = true;
   rpcCalls.length = 0;
   updates.length = 0;
 });
@@ -167,6 +172,26 @@ describe("POST /api/models/availability — who may call it", () => {
     state.update = { data: [], error: null };
     const res = await post({ id: VERIFIED.id, availability: "beta" });
     expect(res.status).toBe(403);
+  });
+
+  it("names the second factor when the database's gate is why RLS filtered the UPDATE to zero rows (0271)", async () => {
+    operator();
+    state.update = { data: [], error: null };
+    state.aalOk = false;
+    const res = await post({ id: VERIFIED.id, availability: "beta" });
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: "mfa_required" });
+  });
+
+  it("names the second factor for a 42501 on the UPDATE only when the gate says so", async () => {
+    operator();
+    state.update = { data: null, error: { code: "42501", message: "new row violates row-level security policy" } };
+    state.aalOk = false;
+    expect((await post({ id: VERIFIED.id, availability: "beta" })).status).toBe(401);
+    state.aalOk = true;
+    const res = await post({ id: VERIFIED.id, availability: "beta" });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "forbidden" });
   });
 });
 

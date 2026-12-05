@@ -958,6 +958,11 @@ FUNCTIONS.update({
     "film_ref_snapshot": SERVICE,
 })
 
+# Migration 0275 (a failure never costs a Nightshift AI turn, and says why): tests/security/sec_brain_m1_0275.py
+import sec_brain_m1_0275  # noqa: E402
+
+sec_brain_m1_0275.extend(TABLES, FUNCTIONS)
+
 # Migration 0266 (a film take and a workflow step carry the country their start verified): one closed table, two internal functions.
 # tests/security/sec_geo_claim_carry_0266.py
 import sec_geo_claim_carry_0266  # noqa: E402
