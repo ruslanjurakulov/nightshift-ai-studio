@@ -566,6 +566,20 @@ class SupabaseSync:
             logger.warning("Failed loading channels for mirror (%s: %s)", type(e).__name__, e)
             return counts
 
+        # The database's CHECK (migration 0279) refuses a reserved id with 23514, and PostgREST rejects the whole batch
+        # for one bad row: every other channel's row would go unmirrored with it, here and in channel_credentials. The
+        # registry already skips such a row; a registry handed in from elsewhere may not have, so it is named and left
+        # out of every mirror below, once.
+        from modules.channels import is_reserved_channel_id
+
+        reserved = [str(c.channel_id) for c in channels if is_reserved_channel_id(str(c.channel_id))]
+        if reserved:
+            logger.warning(
+                "Not mirroring channel(s) %s: reserved_channel_id — a page of the site's own, refused by "
+                "the database (migration 0279). Give each another id.", ", ".join(reserved),
+            )
+            channels = [c for c in channels if not is_reserved_channel_id(str(c.channel_id))]
+
         # -- bootstrap channel rows only when the table is empty --
         try:
             if not self.select("channels", {"select": "channel_id", "limit": "1"}):

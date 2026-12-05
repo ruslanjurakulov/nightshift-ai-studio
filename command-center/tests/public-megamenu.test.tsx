@@ -322,7 +322,7 @@ describe("the desktop panels: a two-column panel", () => {
   ];
   it("Right and Left move between columns, keeping the row where the next column has one", () => {
     render(
-      <MegaMenu entries={entries} current={null}>
+      <MegaMenu entries={entries} current={null} locale="en">
         <header className="st-header">
           <MegaNav label="Main" />
           <MegaPanels />
@@ -613,8 +613,8 @@ describe("the panels list only what exists, each link its own destination", () =
     expect([...inSheet].sort()).toEqual([...expected].sort());
   });
 
-  // The localised public paths (/ru/…, /uz/…) will come as one change to menuHref (lib/public-nav.ts); a link drawn around it
-  // would stay on the un-prefixed page in every language.
+  // menuHref carries the page's language (/ru/…, /uz/…); a link drawn around it would send a Russian page's visitor to the
+  // English URL.
   it("every public href the header, the panels and the sheet draw goes through menuHref", () => {
     for (const f of ["components/legal/PublicShell.tsx", "components/legal/PublicMegaMenu.tsx", "components/legal/PublicMenu.tsx"]) {
       const src = readFileSync(path.join(ROOT, f), "utf8");
@@ -645,9 +645,24 @@ describe("the panels list only what exists, each link its own destination", () =
     expect(isCurrentPage("/docs/api#pricing", "/docs/api")).toBe(false);
     expect(isCurrentPage("/docs/api", "/docs/api")).toBe(true);
     expect(isCurrentPage("/trust", "/roadmap")).toBe(false);
-    // Identity until the localised paths land (then splitLocalePath(pathname).path and localeHref).
     expect(menuPath("/solutions/developers")).toBe("/solutions/developers");
-    expect(menuHref("/pricing")).toBe("/pricing");
+    // A language URL is the same page: /ru/trust lights Trust, /uz the home link.
+    expect(menuPath("/ru/trust")).toBe("/trust");
+    expect(menuPath("/uz")).toBe("/");
+    expect(isCurrentPage("/trust", "/ru/trust")).toBe(true);
+    expect(isCurrentPage("/roadmap", "/uz/trust")).toBe(false);
+  });
+
+  it("menuHref is localeHref: a Russian or Uzbek page's header stays in its language, English and the sign-in flow unprefixed", () => {
+    expect(menuHref("en", "/pricing")).toBe("/pricing");
+    expect(menuHref("ru", "/pricing")).toBe("/ru/pricing");
+    expect(menuHref("uz", "/")).toBe("/uz");
+    expect(menuHref("ru", "/#how")).toBe("/ru#how");
+    expect(menuHref("uz", "/docs/api#pricing")).toBe("/uz/docs/api#pricing");
+    // No language URL: the sign-in flow follows the cookie, the flag-gated developer pages are English-only.
+    expect(menuHref("ru", "/login")).toBe("/login");
+    expect(menuHref("ru", "/signup")).toBe("/signup");
+    expect(menuHref("uz", "/docs/cli")).toBe("/docs/cli");
   });
 
   it("no Download panel, no badges or countdowns: the bar is four triggers and Pricing", () => {
