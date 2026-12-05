@@ -15,11 +15,13 @@ CHUNK_SIZE = 100
 
 
 def chunk_ids(ids: Iterable, size: int = CHUNK_SIZE) -> List[List[str]]:
-    """The ids as lists of at most ``size``, in order. Empty input gives no chunk at all,
+    """The ids as lists of at most ``size``, in order, each id once. Empty input gives no chunk at all,
     so a caller that loops over the result never issues a request for nothing."""
     if size < 1:
         raise ValueError("chunk size must be at least 1")
-    flat = [str(i) for i in ids]
+    # An id listed twice could land in two chunks and have its rows read twice; in() itself dedupes
+    # only within one request.
+    flat = list(dict.fromkeys(str(i) for i in ids))
     return [flat[i:i + size] for i in range(0, len(flat), size)]
 
 
