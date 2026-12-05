@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Music, X } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 import { useChannelPath } from "@/lib/channels-client";
-import { formatCredits } from "@/lib/credits";
+import { creditUnit, formatCredits } from "@/lib/credits";
 import { refreshCredits, useLiveCredits } from "@/lib/credits-live";
 import { parseMediaId } from "@/lib/media";
 import { UPSELL_LINKS } from "@/lib/upsell";
@@ -32,7 +32,12 @@ import { clock } from "./VoiceOverRecorder";
 
 /** 44 px targets at every width (WCAG 2.5.5), like the voice-over panel's. */
 const btn = "btn-quiet inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 px-3 text-sm";
-const primary = "btn-primary inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 px-4 text-sm";
+// Disabled reads as disabled here (Pixel, #1278): .btn-primary has no :disabled look of its own, and restyling every one is another PR.
+const primary =
+  "btn-primary inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 px-4 text-sm disabled:cursor-not-allowed disabled:opacity-45 disabled:saturate-0";
+// An inline link a thumb can hit on a touch width (44 px tall there, the padding cancelled by a negative margin so the sentence's
+// lines keep their spacing); plain text on a wide screen.
+const inlineLink = "tap-link inline-block py-3 -my-3 text-[var(--color-primary)] underline sm:inline sm:py-0 sm:my-0";
 const note = "m-0 text-xs text-[var(--color-muted)]";
 // The editor's field look (CaptionsPanel): 16 px text on a phone, so focusing it does not zoom the page.
 const field =
@@ -238,7 +243,7 @@ export function MusicMaker({ orgId, projectId, models, canAdd, position, onAdd, 
         if (res.ok && typeof credits === "number" && Number.isFinite(credits)) {
           // 0274: a track is held above its price (job_minimum), and create_creative_job refuses below the hold.
           const hold = quoteHold(body.quote);
-          setQuote({ status: "ready", credits, ...(hold !== undefined ? { hold } : {}) });
+          setQuote({ status: "ready", credits, ...(hold !== undefined ? { hold } : {}), ...(body.quote?.exempt === true ? { exempt: true } : {}) });
           // "The price changed": the new price is now on the key, to be confirmed again.
           setRefusal((r) => (r?.code === "price_changed" ? null : r));
         } else
@@ -466,6 +471,12 @@ export function MusicMaker({ orgId, projectId, models, canAdd, position, onAdd, 
   // The model went away between the list and the press: the panel stops, and says nothing else is used instead.
   const gone = errorCode === "model_not_sellable" || errorCode === "model_temporarily_off";
   const canPress = quote.status === "ready" && !!chosen && !lockShown && canAdd && shortBy === null && !busy;
+  // The create's 402 names what it needed and what was there ("available=29 needed=30"), the hold and the balance it met.
+  const short402 = (() => {
+    if (refusal?.code !== "insufficient_credits") return null;
+    const m = /available=(-?[\d.]+)\s+needed=([\d.]+)/.exec(refusal.detail ?? "");
+    return m ? { available: Number(m[1]), needed: Number(m[2]) } : null;
+  })();
 
   // Why the key cannot be pressed, in the composer's own words where it has them.
   let why: ReactNode = null;
@@ -483,11 +494,25 @@ export function MusicMaker({ orgId, projectId, models, canAdd, position, onAdd, 
         {lockShown === "first_purchase" ? (
           <>
             {" "}
-            <Link href={path(UPSELL_LINKS.topups)} className="tap-link text-[var(--color-primary)] underline">
+            <Link href={path(UPSELL_LINKS.topups)} className={inlineLink}>
               {t.gen.lockBuy}
             </Link>
           </>
         ) : null}
+      </span>
+    );
+  else if (errorCode === "insufficient_credits" && short402 !== null)
+    // The create's own 402 (the balance moved after the quote): what the track holds, what is there, and how many are missing.
+    why = (
+      <span data-testid="music-refused" data-code={errorCode}>
+        {fmt(tm.short402, {
+          hold: formatCredits(short402.needed, locale),
+          unit: creditUnit(short402.needed, locale, t.shell.creditUnit),
+          available: formatCredits(short402.available, locale),
+        })}{" "}
+        <Link href={path(UPSELL_LINKS.topups)} className={inlineLink}>
+          {fmt(t.gen.needMore, { n: formatCredits(Math.max(0, short402.needed - short402.available), locale) })}
+        </Link>
       </span>
     );
   else if (errorCode)
@@ -498,7 +523,7 @@ export function MusicMaker({ orgId, projectId, models, canAdd, position, onAdd, 
         {errorAction(errorCode) === "credits" ? (
           <>
             {" "}
-            <Link href={path("/credits")} className="tap-link text-[var(--color-primary)] underline">
+            <Link href={path("/credits")} className={inlineLink}>
               {t.gen.addCredits}
             </Link>
           </>
@@ -509,7 +534,7 @@ export function MusicMaker({ orgId, projectId, models, canAdd, position, onAdd, 
     why = (
       <span data-testid="music-short">
         {quote.status === "ready" && quote.hold !== undefined ? t.gen.needMoreHoldNote : t.gen.needMoreNote}{" "}
-        <Link href={path(UPSELL_LINKS.topups)} className="tap-link text-[var(--color-primary)] underline">
+        <Link href={path(UPSELL_LINKS.topups)} className={inlineLink}>
           {fmt(t.gen.needMore, { n: formatCredits(shortBy, locale) })}
         </Link>
       </span>
@@ -517,12 +542,33 @@ export function MusicMaker({ orgId, projectId, models, canAdd, position, onAdd, 
   else if (!words) why = tm.needWords;
   else if (quote.status === "quoting") why = t.gen.quoting;
   else if (quote.status === "ready")
-    why =
-      quote.hold !== undefined
-        ? fmt(t.gen.holdMore, { hold: formatCredits(quote.hold, locale), back: formatCredits(holdBack(quote.hold, quote.credits), locale) })
+    why = quote.exempt
+      ? tm.exemptNote
+      : quote.hold !== undefined
+        ? fmt(t.gen.holdMore, {
+            hold: formatCredits(quote.hold, locale),
+            unit: creditUnit(quote.hold, locale, t.shell.creditUnit),
+            back: formatCredits(holdBack(quote.hold, quote.credits), locale),
+          })
         : t.gen.holdNote;
 
   const credits = quote.status === "ready" ? formatCredits(quote.credits, locale) : null;
+  const unit = quote.status === "ready" ? creditUnit(quote.credits, locale, t.shell.creditUnit) : "";
+  // The confirm names what is held and what comes back, from the quote's own numbers (no hold for the exempt organization).
+  const confirmText =
+    quote.status !== "ready" || credits === null
+      ? ""
+      : quote.exempt
+        ? fmt(tm.confirmExempt, { n: credits, unit })
+        : quote.hold !== undefined
+          ? fmt(tm.confirmHold, {
+              n: credits,
+              unit,
+              hold: formatCredits(quote.hold, locale),
+              holdUnit: creditUnit(quote.hold, locale, t.shell.creditUnit),
+              back: formatCredits(holdBack(quote.hold, quote.credits), locale),
+            })
+          : fmt(tm.confirm, { n: credits, unit });
 
   function onKeyDown(e: KeyboardEvent<HTMLElement>) {
     if (e.key !== "Escape") return;
@@ -578,11 +624,11 @@ export function MusicMaker({ orgId, projectId, models, canAdd, position, onAdd, 
       <p id={`${ids}-legal`} className={note} data-testid="music-disclosure">
         {tm.disclosure}
         {chosen && isLyria(chosen.id) ? ` ${tm.synthId}` : ""}{" "}
-        <Link href="/privacy#processors" target="_blank" rel="noopener noreferrer" className="tap-link text-[var(--color-primary)] underline">
+        <Link href="/privacy#processors" target="_blank" rel="noopener noreferrer" className={inlineLink}>
           {t.legal.privacy}
         </Link>
         {" · "}
-        <Link href="/terms#third-parties" target="_blank" rel="noopener noreferrer" className="tap-link text-[var(--color-primary)] underline">
+        <Link href="/terms#third-parties" target="_blank" rel="noopener noreferrer" className={inlineLink}>
           {t.legal.terms}
         </Link>
       </p>
@@ -657,15 +703,27 @@ export function MusicMaker({ orgId, projectId, models, canAdd, position, onAdd, 
 
       {run.at === "confirm" && credits !== null ? (
         <div className="flex flex-col gap-2" data-testid="music-confirm">
-          <p className="m-0 text-sm">{fmt(tm.confirm, { n: credits })}</p>
+          <p className="m-0 text-sm" data-testid="music-confirm-text">{confirmText}</p>
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" onClick={() => void create()} disabled={!canPress} className={primary}>
-              {fmt(tm.confirmGo, { n: credits })}
+            <button
+              type="button"
+              onClick={() => void create()}
+              disabled={!canPress}
+              aria-describedby={!canPress && why ? `${ids}-confirm-why` : undefined}
+              className={primary}
+            >
+              {fmt(tm.confirmGo, { n: credits, unit })}
             </button>
             <button type="button" onClick={() => setRun({ at: "idle" })} className={btn}>
               {tm.back}
             </button>
           </div>
+          {/* The balance dropped (or the model went) while confirming: why "Make it" is off, next to it. */}
+          {!canPress && why ? (
+            <p id={`${ids}-confirm-why`} className={note} aria-live="polite" data-testid="music-confirm-why">
+              {why}
+            </p>
+          ) : null}
         </div>
       ) : run.at === "signedOut" || run.at === "stalled" ? (
         <div className="flex flex-wrap items-center gap-2">
@@ -709,8 +767,14 @@ export function MusicMaker({ orgId, projectId, models, canAdd, position, onAdd, 
               data-testid="music-make"
             >
               <Music className="size-4" aria-hidden />
-              {credits !== null ? fmt(tm.makePriced, { n: credits }) : tm.make}
+              {credits !== null ? fmt(tm.makePriced, { n: credits, unit }) : tm.make}
             </button>
+            {quote.status === "error" && words && chosen && !lockShown ? (
+              // The price could not be read: ask again, rather than leave a dead key.
+              <button type="button" onClick={() => setRequote((n) => n + 1)} className={btn} data-testid="music-retry-price">
+                {tm.retryPrice}
+              </button>
+            ) : null}
           </div>
           <p id={`${ids}-why`} className={note} aria-live="polite" data-testid="music-why">
             {why}

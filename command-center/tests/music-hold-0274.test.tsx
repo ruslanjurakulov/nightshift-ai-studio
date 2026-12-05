@@ -33,7 +33,7 @@ vi.mock("@/lib/channels-client", () => ({ useChannelPath: () => (p: string) => `
 
 import { I18nProvider } from "@/lib/i18n/context";
 import { dictionaries, fmt, type Locale } from "@/lib/i18n";
-import { formatCredits } from "@/lib/credits";
+import { creditUnit, formatCredits } from "@/lib/credits";
 import { GeneratePanel } from "@/components/studio/GeneratePanel";
 import { MusicMaker } from "@/components/editor/MusicMaker";
 import type { StudioModel } from "@/lib/creative/studio";
@@ -114,7 +114,7 @@ describe("GeneratePanel: the balance is compared with the hold (24 priced, 30 he
     const key = await screen.findByRole("button", { name: /24 credits/ });
     expect(screen.queryByTestId("gen-need-credits")).toBeNull();
     expect(screen.getByTestId("gen-hold-note").textContent).toBe(
-      "Holds 30 while it runs; 6 come back when it succeeds, and a failure returns everything.",
+      "Holds 30 credits while it runs; 6 come back when it succeeds, and a failure returns everything.",
     );
     // Double submit: two presses before the answer are one job.
     fireEvent.click(key);
@@ -144,7 +144,7 @@ describe("GeneratePanel: the balance is compared with the hold (24 priced, 30 he
     seed(100);
     panel();
     const note = await screen.findByTestId("gen-hold-note");
-    expect(note.textContent).toBe(fmt(dictionaries.en.gen.holdMore, { hold: "30", back: formatCredits(5.9, "en") }));
+    expect(note.textContent).toBe(fmt(dictionaries.en.gen.holdMore, { hold: "30", unit: "credits", back: formatCredits(5.9, "en") }));
     expect(note.textContent).not.toMatch(/5\.8999/);
   });
 
@@ -192,7 +192,7 @@ describe("GeneratePanel: the balance is compared with the hold (24 priced, 30 he
     seed(100);
     panel(locale);
     const note = await screen.findByTestId("gen-hold-note");
-    expect(note.textContent).toBe(fmt(dictionaries[locale].gen.holdMore, { hold: formatCredits(30, locale), back: formatCredits(6, locale) }));
+    expect(note.textContent).toBe(fmt(dictionaries[locale].gen.holdMore, { hold: formatCredits(30, locale), unit: creditUnit(30, locale, dictionaries[locale].shell.creditUnit), back: formatCredits(6, locale) }));
     expect(note.textContent).not.toMatch(/\{(hold|back)\}/);
   });
 });
@@ -229,9 +229,9 @@ describe("MusicMaker: the only browser surface that creates music compares with 
   it("30 available: the key presses, the sentence names the hold and the 6 that come back, and the confirm sends 24", async () => {
     await mount(30);
     expect(makeKey().disabled).toBe(false);
-    expect(screen.getByTestId("music-why").textContent).toBe(fmt(dictionaries.en.gen.holdMore, { hold: "30", back: "6" }));
+    expect(screen.getByTestId("music-why").textContent).toBe(fmt(dictionaries.en.gen.holdMore, { hold: "30", unit: "credits", back: "6" }));
     fireEvent.click(makeKey());
-    fireEvent.click(screen.getByRole("button", { name: fmt(tm.confirmGo, { n: "24" }) }));
+    fireEvent.click(screen.getByRole("button", { name: fmt(tm.confirmGo, { n: "24", unit: "credits" }) }));
     await advance(0);
     expect(creates()).toHaveLength(1);
     expect(bodyOf(creates()[0]).max_credits).toBe(24);

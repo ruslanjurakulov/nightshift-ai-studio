@@ -1193,7 +1193,8 @@ export type QuoteState =
   // display name it answered; the press sends that model back with the price.
   // `hold` (0274): what the database holds while the job runs, only when it is more than the price (music under job_minimum); the
   // rest comes back. The quote route's own number, never computed here.
-  | { status: "ready"; credits: number; hold?: number; routed?: RoutedPick }
+  // `exempt`: the quote says the organization is credits-exempt (never held or charged); a surface says so instead of a hold.
+  | { status: "ready"; credits: number; hold?: number; exempt?: true; routed?: RoutedPick }
   // `detail`: the database's own sentence for a refusal, when the route passed it (only read to tell two entitlement refusals apart).
   | { status: "error"; code: CreativeError; detail?: string };
 

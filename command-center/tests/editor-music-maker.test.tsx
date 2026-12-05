@@ -240,7 +240,7 @@ describe("the price: only the database's quote, and the key disabled with its re
     expect(makeKey().textContent).toBe(tm().make);
     expect(makeKey().textContent).not.toMatch(/\d/);
     await act(async () => release(new Response(JSON.stringify({ quote: { credits: 12 } }), { status: 200 })));
-    expect(makeKey().textContent).toBe(fmt(tm().makePriced, { n: "12" }));
+    expect(makeKey().textContent).toBe(fmt(tm().makePriced, { n: "12", unit: "credits" }));
     expect(makeKey().disabled).toBe(false);
   });
 
@@ -325,8 +325,8 @@ describe("confirm, create, and the job", () => {
     await describeMusic();
     fireEvent.click(makeKey());
     expect(createCalls()).toHaveLength(0);
-    expect(screen.getByTestId("music-confirm").textContent).toContain(fmt(tm().confirm, { n: "12" }));
-    fireEvent.click(screen.getByRole("button", { name: fmt(tm().confirmGo, { n: "12" }) }));
+    expect(screen.getByTestId("music-confirm").textContent).toContain(fmt(tm().confirm, { n: "12", unit: "credits" }));
+    fireEvent.click(screen.getByRole("button", { name: fmt(tm().confirmGo, { n: "12", unit: "credits" }) }));
     await advance(0);
     expect(createCalls()).toHaveLength(1);
     const body = bodyOf(createCalls()[0]);
@@ -339,7 +339,7 @@ describe("confirm, create, and the job", () => {
     mountPanel();
     await describeMusic();
     fireEvent.click(makeKey());
-    const go = screen.getByRole("button", { name: fmt(tm().confirmGo, { n: "12" }) });
+    const go = screen.getByRole("button", { name: fmt(tm().confirmGo, { n: "12", unit: "credits" }) });
     fireEvent.click(go);
     fireEvent.click(go);
     await advance(0);
@@ -356,7 +356,7 @@ describe("confirm, create, and the job", () => {
     });
     const press = async () => {
       fireEvent.click(makeKey());
-      fireEvent.click(screen.getByRole("button", { name: fmt(tm().confirmGo, { n: "12" }) }));
+      fireEvent.click(screen.getByRole("button", { name: fmt(tm().confirmGo, { n: "12", unit: "credits" }) }));
       await advance(0);
     };
     mountPanel();
@@ -384,7 +384,7 @@ describe("confirm, create, and the job", () => {
     await describeMusic();
     for (let i = 0; i < 2; i++) {
       fireEvent.click(makeKey());
-      fireEvent.click(screen.getByRole("button", { name: fmt(tm().confirmGo, { n: "12" }) }));
+      fireEvent.click(screen.getByRole("button", { name: fmt(tm().confirmGo, { n: "12", unit: "credits" }) }));
       await advance(0);
     }
     const keys = createCalls().map((c) => bodyOf(c).idempotency_key);
@@ -407,7 +407,7 @@ describe("confirm, create, and the job", () => {
     const p = mountPanel();
     await describeMusic();
     fireEvent.click(makeKey());
-    fireEvent.click(screen.getByRole("button", { name: fmt(tm().confirmGo, { n: "12" }) }));
+    fireEvent.click(screen.getByRole("button", { name: fmt(tm().confirmGo, { n: "12", unit: "credits" }) }));
     await advance(0);
     expect(screen.getByTestId("music-status").textContent).toBe(tm().working);
     await advance(3000); // first read: still running
@@ -432,7 +432,7 @@ describe("confirm, create, and the job", () => {
     const p = mountPanel();
     await describeMusic();
     fireEvent.click(makeKey());
-    fireEvent.click(screen.getByRole("button", { name: fmt(tm().confirmGo, { n: "12" }) }));
+    fireEvent.click(screen.getByRole("button", { name: fmt(tm().confirmGo, { n: "12", unit: "credits" }) }));
     await advance(0); // the create answers; the job is then read every 3 s
     await advance(3100);
     expect(p.onAdd).not.toHaveBeenCalled();
@@ -444,7 +444,7 @@ describe("confirm, create, and the job", () => {
     const p = mountPanel();
     await describeMusic();
     fireEvent.click(makeKey());
-    fireEvent.click(screen.getByRole("button", { name: fmt(tm().confirmGo, { n: "12" }) }));
+    fireEvent.click(screen.getByRole("button", { name: fmt(tm().confirmGo, { n: "12", unit: "credits" }) }));
     await advance(0); // the create answers; the job is then read every 3 s
     await advance(3100);
     expect(p.onAdd).not.toHaveBeenCalled();
@@ -461,7 +461,7 @@ describe("confirm, create, and the job", () => {
     const view = render(withI18n(<MusicMaker {...props} canAdd />));
     await describeMusic();
     fireEvent.click(makeKey());
-    fireEvent.click(screen.getByRole("button", { name: fmt(tm().confirmGo, { n: "12" }) }));
+    fireEvent.click(screen.getByRole("button", { name: fmt(tm().confirmGo, { n: "12", unit: "credits" }) }));
     await advance(0); // the create answers; the job is then read every 3 s
     await advance(6100);
     expect(props.onClose).not.toHaveBeenCalled();
@@ -490,7 +490,7 @@ describe("confirm, create, and the job", () => {
     const view = render(withI18n(<MusicMaker {...props} />));
     await describeMusic();
     fireEvent.click(makeKey());
-    fireEvent.click(screen.getByRole("button", { name: fmt(tm().confirmGo, { n: "12" }) }));
+    fireEvent.click(screen.getByRole("button", { name: fmt(tm().confirmGo, { n: "12", unit: "credits" }) }));
     await advance(0);
     await advance(3000);
     expect(screen.getByTestId("music-status").textContent).toBe(tm().reading);
@@ -509,7 +509,7 @@ describe("confirm, create, and the job", () => {
     const p = mountPanel();
     await describeMusic();
     fireEvent.click(makeKey());
-    fireEvent.click(screen.getByRole("button", { name: fmt(tm().confirmGo, { n: "12" }) }));
+    fireEvent.click(screen.getByRole("button", { name: fmt(tm().confirmGo, { n: "12", unit: "credits" }) }));
     await advance(0);
     await advance(3000);
     expect(screen.getByTestId("music-error").getAttribute("data-state")).toBe("signedOut");
@@ -525,7 +525,7 @@ describe("confirm, create, and the job", () => {
     mountPanel();
     await describeMusic();
     fireEvent.click(makeKey());
-    fireEvent.click(screen.getByRole("button", { name: fmt(tm().confirmGo, { n: "12" }) }));
+    fireEvent.click(screen.getByRole("button", { name: fmt(tm().confirmGo, { n: "12", unit: "credits" }) }));
     await advance(0);
     await advance(3000 * 10 + 100);
     expect(screen.getByTestId("music-error").getAttribute("data-state")).toBe("stalled");
@@ -554,7 +554,7 @@ describe("confirm, create, and the job", () => {
     mountPanel();
     await describeMusic();
     fireEvent.click(makeKey());
-    fireEvent.click(screen.getByRole("button", { name: fmt(tm().confirmGo, { n: "12" }) }));
+    fireEvent.click(screen.getByRole("button", { name: fmt(tm().confirmGo, { n: "12", unit: "credits" }) }));
     await advance(0);
     expect(why()).toContain(apiErrorMessage(en, "insufficient_credits"));
     expect(screen.getByRole("link", { name: en.gen.addCredits })).toBeTruthy();
@@ -573,7 +573,7 @@ describe("in the editor page", () => {
     fireEvent.click(screen.getByRole("button", { name: tm().open }));
     await describeMusic();
     fireEvent.click(makeKey());
-    fireEvent.click(screen.getByRole("button", { name: fmt(tm().confirmGo, { n: "12" }) }));
+    fireEvent.click(screen.getByRole("button", { name: fmt(tm().confirmGo, { n: "12", unit: "credits" }) }));
     await advance(0); // the create answers; the job is then read every 3 s
     fireEvent.change(slider, { target: { value: "7" } }); // moved while it works: the track still goes where it was asked for
     await advance(6100);
@@ -620,7 +620,7 @@ describe("in the editor page", () => {
     fireEvent.click(screen.getByRole("button", { name: tm().open }));
     await describeMusic();
     fireEvent.click(makeKey());
-    fireEvent.click(screen.getByRole("button", { name: fmt(tm().confirmGo, { n: "12" }) }));
+    fireEvent.click(screen.getByRole("button", { name: fmt(tm().confirmGo, { n: "12", unit: "credits" }) }));
     fireEvent.click(screen.getByRole("button", { name: tm().close }));
     expect(screen.queryByTestId("music-pending")).toBeNull();
     await act(async () => release(new Response(JSON.stringify({ job: jobRow("queued") }), { status: 201 })));
@@ -634,7 +634,7 @@ describe("in the editor page", () => {
     fireEvent.click(screen.getByRole("button", { name: tm().open }));
     await describeMusic();
     fireEvent.click(makeKey());
-    fireEvent.click(screen.getByRole("button", { name: fmt(tm().confirmGo, { n: "12" }) }));
+    fireEvent.click(screen.getByRole("button", { name: fmt(tm().confirmGo, { n: "12", unit: "credits" }) }));
     await advance(0);
     fireEvent.click(screen.getByRole("button", { name: tm().close }));
     await advance(10);
@@ -706,7 +706,7 @@ describe("a refresh mid-job, and cancel", () => {
   async function startJob() {
     await describeMusic();
     fireEvent.click(makeKey());
-    fireEvent.click(screen.getByRole("button", { name: fmt(tm().confirmGo, { n: "12" }) }));
+    fireEvent.click(screen.getByRole("button", { name: fmt(tm().confirmGo, { n: "12", unit: "credits" }) }));
     await advance(0);
   }
 

@@ -1875,6 +1875,7 @@ export function GeneratePanel({
           {quote.status === "ready" && quote.hold !== undefined
             ? fmt(t.gen.holdMore, {
                 hold: formatCredits(quote.hold, locale),
+                unit: creditUnit(quote.hold, locale, t.shell.creditUnit),
                 back: formatCredits(holdBack(quote.hold, quote.credits), locale),
               })
             : routed
