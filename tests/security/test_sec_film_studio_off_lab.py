@@ -213,3 +213,46 @@ def test_switch_off_between_take_job_and_submit_sends_nothing_to_the_vendor(lab,
     assert _open_holds(lab, a.org) == []
     # Nothing was captured, so 0171 returns the film to draft (as a first segment that spent nothing does), naming the switch.
     assert lab.assembled == [] and lab.d.film_row(fid) == ("draft", "film_studio_off")
+
+
+def test_switch_off_after_the_worker_asked_and_before_submitting_sends_nothing_to_the_vendor(lab, a):
+    """BR-0198-01, the window #1013 left: the worker asked the switch (on) right before the paid call, and the owner switches the
+    org off between that read and advance_job('submitting'). Only the database can close it: 0287 makes advance_creative_job
+    refuse 'submitting' for a film take's job while film_studio_on_for(org) is false, with film_take_job's own word
+    (film_studio_disabled). The refused call wrote nothing, so the claim that follows reads film_studio_disabled from
+    film_take_job and ends the take film_studio_off. Without 0287 the key frame reaches the vendor."""
+    fid, seg = lab.started(a)
+    before = lab.d.account(a.org)[0]
+    real = lab.rest.advance_job
+    flipped = []
+
+    def off_then_advance(job, worker_id, step, task=None, route=None):
+        if step == "submitting" and not flipped:  # the key frame's job: the worker's own re-check has already read "on"
+            flipped.append(job)
+            _switch(lab, a.org, False)
+        return real(job, worker_id, step, task, route)
+
+    lab.rest.advance_job = off_then_advance
+    ads = adapters()
+    out = lab.worker(ads, "w-1").run_once()
+    assert flipped, "the worker never reached advance_job('submitting')"
+    submits = {m: len(ad.submits) for m, ad in ads.items()}
+    assert submits == {"img-key": 0, "vid-clip": 0, "tts-a": 0}, (submits, out, lab.take_rows(seg["id"]))
+    # The refusal is an error answer, so this claim recorded nothing and left the segment for the next one.
+    assert out is not None and out.result == "left", out
+    assert lab.d.su("select submit_started_at is null and provider_task_id is null from public.creative_jobs where id = %s",
+                    [flipped[0]]) == [(True,)]
+
+    lab.rest.advance_job = real
+    _age_lease(lab, seg["id"])
+    again = adapters()
+    out = lab.worker(again, "w-2").run_once()
+    rows = lab.take_rows(seg["id"])
+    assert all(not ad.submits for ad in again.values()), rows
+    assert (out.result, out.reason) == ("settled", "film_studio_off"), (out, rows)
+    assert ("keyframe", None, 1, "failed") in [r[:4] for r in rows] or any(
+        r[0] == "keyframe" and r[6] == "film_studio_off" for r in rows), rows
+    _, captured = settled_money_holds(lab, a, seg["id"], before)
+    assert captured == 0
+    assert _open_holds(lab, a.org) == []
+    assert lab.assembled == [] and lab.d.film_row(fid) == ("draft", "film_studio_off")
