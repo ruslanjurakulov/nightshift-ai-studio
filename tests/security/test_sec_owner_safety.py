@@ -724,12 +724,7 @@ FUNCTION_EXEMPT = {
         "start_series_episode(uuid,numeric,text,boolean)",
         "start_workflow_run(uuid,uuid,integer,jsonb,numeric)",
     )},
-    "ai_chat_set_limits(integer,integer,integer,integer)": "residual (BR-S-026): the owner AI's caps (0199), behind owner_analytics_is_owner()",
-    "ai_chat_set_model(text)": "residual (BR-S-026): the owner AI's model (0199), behind owner_analytics_is_owner()",
-    "ai_chat_set_pilot(uuid,boolean)": "residual (BR-S-026): the owner AI's pilot switch (0199), behind owner_analytics_is_owner()",
-    "ai_chat_set_plan_cap(text,integer)": "residual (BR-S-026): the owner AI's per-plan caps (0199), behind owner_analytics_is_owner()",
-    "set_inbox_org_share(integer)": "residual (BR-S-026): the comment inbox's quota share",
-    "set_inbox_quota_ceiling(integer)": "residual (BR-S-026): the comment inbox's quota ceiling",
+    # 0289 gates the owner AI's settings (0199) and the inbox quota pair (0081, 0090): no longer exempt (BR-S-026 residual closed).
     "create_channel(text,uuid,text,text,jsonb,jsonb,jsonb,boolean)": "not money: is_platform_admin() only lets the operator keep a label-lowering channel config",
     "store_operator_channel_token(text,text,jsonb)": "not money: the operator's own YouTube token, sealed server-side",
     "save_agent_workflow_draft(uuid,integer,jsonb)": "not money: 0234 keeps Agent Builder drafts operator-only",
