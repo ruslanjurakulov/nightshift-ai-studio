@@ -2,12 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Copy } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useI18n } from "@/lib/i18n/context";
 import { fmt } from "@/lib/i18n";
 import { formatCredits } from "@/lib/credits";
-import { copyText } from "@/lib/feedback";
+import { InviteLink, useInviteCreation } from "@/components/credits/InviteLink";
 import { coerceMyInvite, inviteBlock, inviteUrl, type MyInvite } from "@/lib/friend-invites";
 import { Meter } from "@/components/ui/Meter";
 
@@ -26,17 +25,12 @@ export function InviteFriendsCard({ invite, orgId }: { invite: MyInvite; orgId: 
   const { t, locale } = useI18n();
   const router = useRouter();
   const [state, setState] = useState(invite);
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<"create" | null>(null);
   const [origin, setOrigin] = useState("");
-  const [copy, setCopy] = useState<"idle" | "copied" | "failed">("idle");
-  const field = useRef<HTMLTextAreaElement>(null);
-  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { create, busy, failed, errorId, focusLink } = useInviteCreation(orgId, setState);
   const c = t.invite;
 
   useEffect(() => setState(invite), [invite]);
   useEffect(() => setOrigin(window.location.origin), []);
-  useEffect(() => () => void (copyTimer.current && clearTimeout(copyTimer.current)), []);
 
   // Earned but not yet paid (the day's cap was full, or the switch was off):
   // ask once on load; the database pays only if there is room now.
@@ -56,41 +50,7 @@ export function InviteFriendsCard({ invite, orgId }: { invite: MyInvite; orgId: 
     })();
   }, [state.pending, router]);
 
-  async function create() {
-    const supabase = createClient();
-    if (!supabase || busy) return;
-    setBusy(true);
-    setProblem(null);
-    const { data, error } = await supabase.rpc("create_friend_invite", { p_org: orgId });
-    setBusy(false);
-    const next = error ? null : coerceMyInvite(data);
-    if (!next) {
-      setProblem("create");
-      return;
-    }
-    setState(next);
-  }
-
-  const url = state.link ? inviteUrl(origin || "", state.link.token) : "";
-
-  async function onCopy() {
-    if (!url) return;
-    let ok = await copyText(url, typeof navigator !== "undefined" ? navigator.clipboard : null);
-    if (!ok && field.current) {
-      // No async clipboard (plain http, an in-app browser): select the text and use the old command.
-      try {
-        field.current.focus();
-        field.current.select();
-        field.current.setSelectionRange(0, url.length);
-        ok = document.execCommand("copy");
-      } catch {
-        ok = false;
-      }
-    }
-    setCopy(ok ? "copied" : "failed");
-    if (copyTimer.current) clearTimeout(copyTimer.current);
-    copyTimer.current = setTimeout(() => setCopy("idle"), 2500);
-  }
+  const url = state.link && origin ? inviteUrl(origin, state.link.token) : "";
 
   const credits = formatCredits(state.reward, locale);
   const block = inviteBlock(state);
@@ -99,7 +59,7 @@ export function InviteFriendsCard({ invite, orgId }: { invite: MyInvite; orgId: 
   return (
     <section id="invite" className="panel flex scroll-mt-7 flex-col gap-4 p-5 sm:p-6" aria-labelledby="invite-title" data-invite-card>
       <div className="flex flex-col gap-1">
-        <h2 id="invite-title" className="t-section">
+        <h2 id="invite-title" className="t-section" tabIndex={-1}>
           {c.title}
         </h2>
         <p className="max-w-[60ch] text-sm leading-relaxed text-[var(--color-muted)]">
@@ -109,51 +69,27 @@ export function InviteFriendsCard({ invite, orgId }: { invite: MyInvite; orgId: 
 
       {!state.link ? (
         <div className="flex flex-col items-start gap-2">
-          <button type="button" onClick={create} disabled={busy || block !== null} className="btn-quiet min-h-11 px-5 text-sm disabled:opacity-40">
+          <button
+            type="button"
+            onClick={create}
+            disabled={block !== null}
+            aria-disabled={busy || undefined}
+            aria-busy={busy || undefined}
+            aria-describedby={failed ? errorId : undefined}
+            className="btn-quiet min-h-11 px-5 text-sm disabled:opacity-40"
+          >
             {busy ? c.creating : c.create}
           </button>
           {block === "off" && <p className="text-xs text-[var(--color-muted)]">{c.closed}</p>}
-          {problem === "create" && (
-            <p role="alert" className="text-xs" style={{ color: "var(--color-fail)" }}>
+          {failed && (
+            <p id={errorId} role="alert" className="text-xs" style={{ color: "var(--color-fail)" }}>
               {c.createFailed}
             </p>
           )}
         </div>
       ) : (
         <>
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="invite-link" className="text-xs text-[var(--color-muted)]">
-              {c.linkLabel}
-            </label>
-            {/* The whole link stays readable: it wraps over two or three lines (a one-line field showed
-                only the first ~20 characters on a phone), and Copy sits under it full width. */}
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
-              <textarea
-                id="invite-link"
-                ref={field}
-                readOnly
-                rows={3}
-                value={url}
-                onFocus={(e) => e.currentTarget.select()}
-                autoComplete="off"
-                autoCapitalize="off"
-                spellCheck={false}
-                className="mono min-h-11 min-w-0 flex-1 resize-none rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-2 text-base leading-snug sm:text-sm text-[var(--color-fg)] outline-none [overflow-wrap:anywhere] focus:border-[var(--color-primary)]"
-              />
-              <button
-                type="button"
-                onClick={onCopy}
-                disabled={!url}
-                className="btn-quiet inline-flex min-h-12 w-full shrink-0 items-center justify-center gap-2 px-4 text-sm disabled:opacity-40 sm:w-auto sm:min-w-[7.5rem]"
-              >
-                {copy === "copied" ? <Check aria-hidden className="size-4" /> : <Copy aria-hidden className="size-4" />}
-                {copy === "copied" ? c.copied : c.copy}
-              </button>
-            </div>
-            <p role="status" aria-live="polite" className="min-h-[1.1em] text-xs" style={{ color: copy === "failed" ? "var(--color-fail)" : "var(--color-ok)" }}>
-              {copy === "copied" ? c.copied : copy === "failed" ? c.copyFailed : ""}
-            </p>
-          </div>
+          <InviteLink url={url} labels={c} focusLink={focusLink} />
 
           <div className="flex flex-col gap-2">
             <span className="text-xs text-[var(--color-muted)]">{c.progressLabel}</span>

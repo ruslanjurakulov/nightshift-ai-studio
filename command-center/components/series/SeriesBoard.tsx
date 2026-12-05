@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { EmptyState } from "@/components/ui";
 import { Chip, ChipRow } from "@/components/ui/Chip";
@@ -16,7 +16,7 @@ import {
   type SeriesRow,
 } from "@/lib/series";
 
-type ChannelOption = { channel_id: string; name: string };
+import { SeriesChannelField, type SeriesChannelOption } from "./SeriesChannelField";
 
 export function SeriesBoard({
   series,
@@ -27,7 +27,7 @@ export function SeriesBoard({
   canEdit = true,
 }: {
   series: SeriesRow[];
-  channels: ChannelOption[];
+  channels: SeriesChannelOption[];
   tableMissing: boolean;
   /** The list query errored (not "table missing"): show that, not an empty list. */
   readFailed?: boolean;
@@ -37,6 +37,7 @@ export function SeriesBoard({
   canEdit?: boolean;
 }) {
   const router = useRouter();
+  const formId = useId();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState({
@@ -108,46 +109,55 @@ export function SeriesBoard({
     }
   }
 
-  const input = "ns-field w-full";
-  const label = "flex flex-col gap-1.5";
+  const input = "ns-field w-full min-w-0";
+  const label = "flex min-w-0 flex-col gap-1.5";
 
   return (
-    <div className="grid items-start gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
+    <div className="grid grid-cols-1 items-start gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
       <section className="ns-desk g2-desk g2-wizard" aria-labelledby="series-create-title">
         <h2 id="series-create-title" className="g2-h2 mb-5">
           {s.create}
         </h2>
-        <div className="grid gap-4">
-          <label className={label}>
-            <span className="g2-label">{s.name}</span>
+        <div className="grid grid-cols-1 gap-4">
+          <div className={label}>
+            <label htmlFor={`${formId}-name`} className="g2-label">{s.name}</label>
             <input
+              id={`${formId}-name`}
               className={input}
               value={form.name}
-              placeholder={s.namePh}
+              aria-describedby={`${formId}-name-example`}
               onChange={(e) => set("name", e.target.value)}
             />
-          </label>
-          <label className={label}>
-            <span className="g2-label">{s.channel}</span>
-            <select className={input} value={form.channel_id} onChange={(e) => set("channel_id", e.target.value)}>
-              {channels.map((c) => (
-                <option key={c.channel_id} value={c.channel_id}>
-                  {c.name} ({c.channel_id})
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="grid gap-4 sm:grid-cols-2">
+            <p id={`${formId}-name-example`} className="m-0 text-xs text-[var(--color-muted)] [overflow-wrap:anywhere]">
+              {s.namePh}
+            </p>
+          </div>
+          <SeriesChannelField
+            label={s.channel}
+            channels={channels}
+            value={form.channel_id}
+            onChange={(value) => set("channel_id", value)}
+          />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <label className={label}>
               <span className="g2-label">{s.niche}</span>
               <input className={input} value={form.niche} onChange={(e) => set("niche", e.target.value)} />
             </label>
-            <label className={label}>
-              <span className="g2-label">{s.format}</span>
-              <input className={input} value={form.format} placeholder={s.formatPh} onChange={(e) => set("format", e.target.value)} />
-            </label>
+            <div className={label}>
+              <label htmlFor={`${formId}-format`} className="g2-label">{s.format}</label>
+              <input
+                id={`${formId}-format`}
+                className={input}
+                value={form.format}
+                aria-describedby={`${formId}-format-example`}
+                onChange={(e) => set("format", e.target.value)}
+              />
+              <p id={`${formId}-format-example`} className="m-0 text-xs text-[var(--color-muted)] [overflow-wrap:anywhere]">
+                {s.formatPh}
+              </p>
+            </div>
           </div>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <label className={label}>
               <span className="g2-label">{s.longPerWeek}</span>
               <input className={input} type="number" min={0} value={form.long_per_week} onChange={(e) => set("long_per_week", e.target.value)} />
@@ -177,7 +187,7 @@ export function SeriesBoard({
               ))}
             </select>
           </label>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <label className={label}>
               <span className="g2-label">{s.visualStyle}</span>
               <input className={input} value={form.visual_style} onChange={(e) => set("visual_style", e.target.value)} />

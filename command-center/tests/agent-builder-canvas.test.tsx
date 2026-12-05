@@ -174,10 +174,10 @@ describe("Agent Builder canvas on React Flow", () => {
       expect(ids("target"), n.id).toEqual([...PORTS[n.data.node.type].input]);
       expect(ids("source"), n.id).toEqual([...PORTS[n.data.node.type].output]);
       for (const port of PORTS[n.data.node.type].input) {
-        expect(card.querySelector(`[aria-label="Input: ${copy.ports[port]}"]`), `${n.id} ${port}`).not.toBeNull();
+        expect(card.querySelector(`[role="img"][aria-label="Input: ${copy.ports[port]}"]`), `${n.id} ${port}`).not.toBeNull();
         expect(card.textContent).toContain(copy.ports[port]);
       }
-      for (const port of PORTS[n.data.node.type].output) expect(card.querySelector(`[aria-label="Output: ${copy.ports[port]}"]`)).not.toBeNull();
+      for (const port of PORTS[n.data.node.type].output) expect(card.querySelector(`[role="img"][aria-label="Output: ${copy.ports[port]}"]`)).not.toBeNull();
     }
   });
 
@@ -291,7 +291,7 @@ describe("Agent Builder canvas on React Flow", () => {
     expect(screen.getByText(copy.empty)).toBeTruthy();
     expect(screen.getByRole("button", { name: /Download validated draft/ })).toHaveProperty("disabled", true);
     expect(screen.getByRole("button", { name: "Save private draft to cloud" })).toHaveProperty("disabled", true);
-    expect(screen.getByText("NEEDS REVIEW").getAttribute("title")).toBe(copy.emptyReason);
+    expect(screen.getByText(copy.screen.review).getAttribute("title")).toBe(copy.emptyReason);
     expect(screen.getAllByText(copy.emptyReason).length).toBeGreaterThan(0);
   });
 
@@ -332,13 +332,15 @@ describe("Agent Builder canvas on React Flow", () => {
   it("refusals, From / To and \"Connection added.\" are in the reader's language", () => {
     const ru = dictionaries.ru.agentBuilder;
     render(<AgentBuilder providerPreviews={previews} copy={ru} />);
+    expect(screen.getByRole("heading", { level: 1, name: ru.screen.title })).toBeTruthy();
+    expect(screen.getByRole("button", { name: ru.screen.list })).toBeTruthy();
     expect(screen.getByLabelText(ru.from)).toBeTruthy();
     expect(screen.getByLabelText(ru.to)).toBeTruthy();
     connect("brand", "export");
     expect(status()).toBe(ru.reasons.types);
     connect("brand", "prompt");
     expect(status()).toBe(ru.reasons.exists);
-    fireEvent.click(screen.getByRole("button", { name: "Connect selected nodes" }));
+    fireEvent.click(screen.getByRole("button", { name: ru.screen.connect }));
     expect(status()).toBe(ru.reasons.exists);
     edgesChange([{ type: "remove", id: "brand->prompt" }]);
     connect("brand", "prompt");

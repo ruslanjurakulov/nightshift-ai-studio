@@ -14,6 +14,7 @@ import { atLeast } from "@/lib/auth/roles-shared";
 import { getOrgContext } from "@/lib/orgs-server";
 import { createClient } from "@/lib/supabase/server";
 import { getDictionary } from "@/lib/i18n/server";
+import { txnLabel } from "@/lib/account";
 import { UNIT_USD, chargePerUnit, coerceTransactions, inviteCardShown, isCreditExempt } from "@/lib/credits";
 import { creditsEnforced, readCreditAccount, readCreditPriceList, readCreditPrices } from "@/lib/server/credits";
 import { buyAccess, paddleClient, paddleConfig } from "@/lib/paddle";
@@ -38,6 +39,7 @@ import { readReferralAdmin } from "@/lib/server/referrals";
 import { ErrorState } from "@/components/ReadError";
 import { readFailed } from "@/lib/readState";
 import { ScrollToHash } from "@/components/navigation/ScrollToHash";
+import { CREDITS_HEADING } from "@/lib/navigation";
 import { OwnerGrantForm } from "@/components/credits/OwnerGrantForm";
 import { OwnerRecentGrants } from "@/components/credits/OwnerRecentGrants";
 import { OwnerPriceHistory } from "@/components/credits/OwnerPriceHistory";
@@ -45,6 +47,7 @@ import { ownerRpcOn } from "@/lib/server/owner-rpc";
 import { readGrantWindow, readOwnerSecurity, readPriceHistory } from "@/lib/server/owner-reads";
 import { LEDGER_UNITS } from "@/lib/server/ledger-units";
 import { ledgerUnitMeanings } from "@/lib/server/ledger-unit-labels";
+import "./credits-page.css";
 import { ownerAccess } from "@/lib/server/owner-analytics";
 import { HubLink } from "@/components/models-hub/HubLink";
 
@@ -52,6 +55,11 @@ const FAILED_READ = { state: "failed" as const };
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
+
+export async function generateMetadata() {
+  const { t } = await getDictionary();
+  return { title: `${t.credits.title} · ${t.brand.name}` };
+}
 
 /**
  * The current organization's credits, phone-first: the balance at the top
@@ -76,7 +84,12 @@ export default async function CreditsPage() {
   if (!isSupabaseConfigured) return <NotConfigured />;
   const { t, locale } = await getDictionary();
   const [org, supabase] = await Promise.all([getOrgContext(), createClient()]);
-  const header = <PageHeader icon="credits" title={t.credits.title} subtitle={t.credits.subtitle} />;
+  const header = (
+    <>
+      <ScrollToHash />
+      <PageHeader icon="credits" title={t.credits.title} subtitle={t.credits.subtitle} titleFocusId={CREDITS_HEADING} />
+    </>
+  );
   const note = (text: string) => (
     <div className="rhythm ns-open">
       {header}
@@ -140,7 +153,18 @@ export default async function CreditsPage() {
   // and no figure, purchase flow or "no prices" line may stand in for it.
   const account = acct.account;
   const balanceUnknown = acct.failed || account === null;
-  const ledgerFailed = readFailed(txns);
+  const transactions = coerceTransactions(txns.data);
+  const ledgerFailed = readFailed(txns) || !Array.isArray(txns.data) || transactions.length !== txns.data.length;
+  const activity = ledgerFailed ? null : transactions.map((row) => ({
+    id: row.id,
+    kind: row.kind,
+    amount: row.amount,
+    balanceAfter: row.balanceAfter,
+    reservedAfter: row.reservedAfter,
+    createdAt: row.createdAt,
+    label: txnLabel(row),
+    supportRef: platformAdmin ? row.jobId : null,
+  }));
   const user = userRes.data.user;
   // PAYMENTS_PROVIDER (lib/payments.ts): `paddle` (empty, the default) reads exactly what it always read; `dodo` sells
   // the same packs and plans through Dodo's checkout instead, and Paddle's checkout is not offered at all.
@@ -155,7 +179,6 @@ export default async function CreditsPage() {
   const lots = planValue(lotsRead);
   const catalogFailed = catalogRead.state === "failed";
   const summaryFailed = summaryRead.state === "failed";
-  const lotsFailed = lotsRead.state === "failed";
   const matrix = dodoMode
     ? withDodoPlans(planMatrix(catalog, PLAN_ENV, null), dodo, DODO_CATALOG_PLAN_PRICES, locale)
     : planMatrix(catalog, PLAN_ENV, paddleClient);
@@ -181,14 +204,15 @@ export default async function CreditsPage() {
   const offersPlans = !exempt && Boolean(summary) && planAccess === "allowed";
   // Unknown (an unread summary, or 0094 not applied) is not "off": nothing is claimed then.
   const extraOff = usageRead.state === "ok" && !usageRead.value.extraEnabled;
+  const spendableNow = account && usageRead.state === "ok" && extraOff ? usageRead.value.spendableNow : undefined;
   // The purchase history (0157): an owner/admin's, whenever Dodo sells here, even with nothing on sale today (past purchases
   // and their invoices stay theirs). The function refuses anyone else; it is not even asked for them.
-  const showHistory = dodoMode && dodoCfg !== null && !exempt && Boolean(org.current.role && atLeast(org.current.role, "admin"));
+  const canManageCredits = atLeast(org.current.role, "admin");
+  const showHistory = dodoMode && dodoCfg !== null && !exempt && canManageCredits;
   const history = showHistory ? await readDodoPurchaseHistory(supabase, orgId) : null;
 
   return (
-    <div className="rhythm ns-open">
-      <ScrollToHash />
+    <div className="credits-page rhythm ns-open">
       {header}
 
       {exempt ? (
@@ -198,22 +222,28 @@ export default async function CreditsPage() {
         </div>
       ) : (
         <div className="flex flex-col gap-3">
-          <BalanceHero split={split} rates={rates} offers={{ plans: offersPlans, packs: offersPacks }} extraOff={extraOff} />
-          {usageRead.state !== "unsupported" && <UsageLinkCard />}
+          <BalanceHero
+            split={split}
+            rates={rates}
+            offers={{ plans: offersPlans, packs: offersPacks }}
+            extraOff={extraOff}
+            spendableNow={spendableNow}
+          />
+          {usageRead.state !== "unsupported" && <UsageLinkCard canChange={canManageCredits} />}
           {balanceUnknown && (
             <div className="panel p-5 sm:p-6">
-              <ErrorState compact message={t.credits.readFailed} />
+              <ErrorState compact message={t.credits.readFailed} retryFocusId="balance-title" />
             </div>
           )}
         </div>
       )}
 
       {!exempt && summaryFailed && (
-        <section id="plans" className="panel flex scroll-mt-7 flex-col gap-2 p-5 sm:p-6" aria-labelledby="plan-title">
+        <section id="plans" tabIndex={-1} className="panel flex scroll-mt-7 flex-col gap-2 p-5 sm:p-6" aria-labelledby="plan-title">
           <h2 id="plan-title" className="t-section">
             {t.plans.panelTitle}
           </h2>
-          <ErrorState compact message={t.plans.billingReadFailed} />
+          <ErrorState compact message={t.plans.billingReadFailed} retryFocusId="main" />
         </section>
       )}
       {!exempt && summary && (
@@ -257,22 +287,9 @@ export default async function CreditsPage() {
         </Suspense>
       )}
 
-      {ledgerFailed ? (
-        <div className="panel p-5 sm:p-6">
-          <h2 className="t-section">{t.credits.ledgerTitle}</h2>
-          <ErrorState compact />
-        </div>
-      ) : (
-        <CreditActivity rows={coerceTransactions(txns.data)} showRefs={platformAdmin} />
-      )}
+      <CreditActivity rows={activity} />
 
-      {!exempt && lotsFailed && (
-        <div className="panel p-5 sm:p-6">
-          <h2 className="t-section">{t.plans.lotsTitle}</h2>
-          <ErrorState compact message={t.plans.lotsReadFailed} />
-        </div>
-      )}
-      {!exempt && lots && <CreditLots lots={lots} />}
+      {!exempt && lotsRead.state !== "unsupported" && <CreditLots read={lotsRead} />}
 
       {/* Operator tools: the deployment switch, granting, and the raw price list. */}
       {platformAdmin && (

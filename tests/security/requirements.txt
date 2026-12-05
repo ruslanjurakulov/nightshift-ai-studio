@@ -13,6 +13,9 @@ python-dotenv>=1.0.0  # same floor as requirements.txt
 # import chain reaches modules/supabase_sync.py, which imports requests at module level. No request is sent from the lab.
 # test_sec_breach_llm_describe.py also imports requests, for the Claude / GPT describe adapters (fake sessions, no request sent).
 requests>=2.33.0  # same floor as requirements.txt
+# test_sec_breach_0263_film_cost_window.py drives the film and creative workers through the unit suite's own fakes
+# (tests/test_failed_call_costs.py), whose import chain reaches tests/test_creative_worker.py, which reads
+# deploy/docker-compose.yml with PyYAML. Nothing the lab runs parses YAML from a request.
 # test_sec_deploy_gate_ref.py reads deploy_web.yml's job guards the way GitHub does (a YAML parser, not a regex), so a
 # guard moved to another job or quoted differently cannot pass unseen.
 PyYAML>=6.0.2

@@ -53,6 +53,7 @@ INTENTIONALLY_UNREACHABLE = {
     "CHRONOS_CHANNELS_FILE": "a local channels.json path for a laptop run; the managed path reads the channels table",
     "CHRONOS_STATE_DB": "a local sqlite path; the container's default (inside the history volume) is the intended one",
     "NIGHTSHIFT_EMAIL_FAKE_DIR": "test transport: writes mail to a folder instead of sending it",
+    "NIGHTSHIFT_WHISPER_DIR": "fixed by the image: Dockerfile.worker's ENV names the folder it bakes Whisper's model into (S4_GAPS G1); any other value could only name a folder without the model",
     # -- the S6 music-check service: its compose service is the next PR -----------
     "NIGHTSHIFT_MUSIC_CHECK_URL": "the creative worker's address of the music-check service (modules/vocal_check.py); set by the compose wiring that adds the service (the next S6 PR). Until then every Lyria job is refused before any call",
     "NIGHTSHIFT_MUSIC_CHECK_TOKEN": "the music-check service's shared secret, the same value on the service and the creative worker (modules/vocal_check.py); generated on the server into its env file by the compose wiring of the next S6 PR, never from GitHub. Until then every Lyria job is refused before any call",

@@ -30,6 +30,7 @@ import {
  */
 export function StyleSections({
   orgId,
+  canEdit,
   initialKits,
   initialCharacters,
   channelId,
@@ -37,6 +38,7 @@ export function StyleSections({
   libraryHref,
 }: {
   orgId: string;
+  canEdit: boolean;
   initialKits: StyleKit[];
   initialCharacters: Character[];
   /** The scoped channel, or null with "All channels" in view. */
@@ -130,6 +132,9 @@ export function StyleSections({
     else void refreshCharacters();
   }
 
+  const newKit = canEdit ? () => setEditor({ mode: "kit", item: null }) : undefined;
+  const newCharacter = canEdit ? () => setEditor({ mode: "character", item: null }) : undefined;
+
   return (
     <>
       {/* Style kits */}
@@ -139,14 +144,14 @@ export function StyleSections({
           title={ts.kitsTitle}
           hint={fmt(ts.kitsHint, { min: KIT_LIMITS.minRefs, max: KIT_LIMITS.maxRefs })}
           action={ts.newKit}
-          onAction={() => setEditor({ mode: "kit", item: null })}
+          onAction={newKit}
           disabled={kits.length >= KIT_LIMITS.perOrg}
           primary
         />
-        {!channelId && kits.length > 0 && <p className="g3-sub m-0">{ts.pickChannelForKit}</p>}
+        {canEdit && !channelId && kits.length > 0 && <p className="g3-sub m-0">{ts.pickChannelForKit}</p>}
         {notice?.section === "kit" && <Notice text={notice.text} />}
         {kits.length === 0 ? (
-          <EmptyCard icon="kit" text={ts.emptyKits} action={ts.newKit} onAction={() => setEditor({ mode: "kit", item: null })} />
+          <EmptyCard icon="kit" text={canEdit ? ts.emptyKits : ts.emptyKitsReadOnly} action={ts.newKit} onAction={newKit} />
         ) : (
           <ContactSheet min={220} label={ts.kitsTitle}>
             {kits.map((k, i) => {
@@ -159,6 +164,7 @@ export function StyleSections({
                     title={k.name}
                     subtitle={k.description}
                     badge={isDefault ? ts.channelDefault : null}
+                    canEdit={canEdit}
                     busy={busy === k.id}
                     onEdit={() => setEditor({ mode: "kit", item: k })}
                     onDelete={() => void remove({ mode: "kit", item: k })}
@@ -189,16 +195,16 @@ export function StyleSections({
           title={ts.charsTitle}
           hint={fmt(ts.charsHint, { min: CHARACTER_LIMITS.minRefs, max: CHARACTER_LIMITS.maxRefs })}
           action={ts.newChar}
-          onAction={() => setEditor({ mode: "character", item: null })}
+          onAction={newCharacter}
           disabled={characters.length >= CHARACTER_LIMITS.perOrg}
         />
         {notice?.section === "character" && <Notice text={notice.text} />}
         {characters.length === 0 ? (
           <EmptyCard
             icon="character"
-            text={ts.emptyChars}
+            text={canEdit ? ts.emptyChars : ts.emptyCharsReadOnly}
             action={ts.newChar}
-            onAction={() => setEditor({ mode: "character", item: null })}
+            onAction={newCharacter}
           />
         ) : (
           <ContactSheet min={220} label={ts.charsTitle}>
@@ -212,6 +218,7 @@ export function StyleSections({
                   subtitle={c.description}
                   badge={c.kind === "product" ? ts.kindProduct : ts.kindCharacter}
                   quietBadge
+                  canEdit={canEdit}
                   busy={busy === c.id}
                   onEdit={() => setEditor({ mode: "character", item: c })}
                   onDelete={() => void remove({ mode: "character", item: c })}
@@ -221,7 +228,7 @@ export function StyleSections({
         )}
       </section>
 
-      {editor && (
+      {canEdit && editor && (
         <StyleEditorSheet
           key={`${editor.mode}:${editor.item?.id ?? "new"}`}
           target={editor}
@@ -231,7 +238,7 @@ export function StyleSections({
           onSaved={onSaved}
         />
       )}
-      {dialog}
+      {canEdit && dialog}
     </>
   );
 }
@@ -249,7 +256,7 @@ function SectionHead({
   title: string;
   hint: string;
   action: string;
-  onAction: () => void;
+  onAction?: () => void;
   disabled: boolean;
   /** The page's one filled key. */
   primary?: boolean;
@@ -260,17 +267,19 @@ function SectionHead({
         <h2 id={id} className="t-panel">
           {title}
         </h2>
-        <p className="g3-hint">{hint}</p>
+        {onAction && <p className="g3-hint">{hint}</p>}
       </div>
-      <button
-        type="button"
-        onClick={onAction}
-        disabled={disabled}
-        className={`disabled:opacity-50 ${primary ? "btn-primary" : "btn-quiet"} inline-flex items-center gap-1.5 text-sm`}
-      >
-        <Plus aria-hidden className="size-4" />
-        {action}
-      </button>
+      {onAction && (
+        <button
+          type="button"
+          onClick={onAction}
+          disabled={disabled}
+          className={`disabled:opacity-50 ${primary ? "btn-primary" : "btn-quiet"} inline-flex items-center gap-1.5 text-sm`}
+        >
+          <Plus aria-hidden className="size-4" />
+          {action}
+        </button>
+      )}
     </div>
   );
 }
@@ -292,16 +301,18 @@ function EmptyCard({
   icon: "kit" | "character";
   text: string;
   action: string;
-  onAction: () => void;
+  onAction?: () => void;
 }) {
   const Icon = icon === "kit" ? Palette : UserRound;
   return (
     <div className="g3-empty">
       <Icon aria-hidden className="size-6 text-[var(--color-muted)]" strokeWidth={1.5} />
       <p className="m-0 max-w-[46ch] text-base text-[var(--color-muted)]">{text}</p>
-      <button type="button" onClick={onAction} className="disabled:opacity-50 btn-quiet text-sm">
-        {action}
-      </button>
+      {onAction && (
+        <button type="button" onClick={onAction} className="disabled:opacity-50 btn-quiet text-sm">
+          {action}
+        </button>
+      )}
     </div>
   );
 }
@@ -314,6 +325,7 @@ function Card({
   subtitle,
   badge,
   quietBadge,
+  canEdit,
   busy,
   onEdit,
   onDelete,
@@ -326,6 +338,7 @@ function Card({
   subtitle: string;
   badge: string | null;
   quietBadge?: boolean;
+  canEdit: boolean;
   busy: boolean;
   onEdit: () => void;
   onDelete: () => void;
@@ -358,23 +371,25 @@ function Card({
             {fmt(ts.imagesCount, { n: references.length - missing })}
             {missing > 0 && <span style={{ color: "var(--color-warn)" }}> · {fmt(ts.missingRefs, { n: missing })}</span>}
           </p>
-          <div className="mt-auto flex flex-col gap-2 pt-2">
-            {extra}
-            <div className="flex gap-2">
-              <button type="button" onClick={onEdit} disabled={busy} className="btn-quiet flex-1 text-sm disabled:opacity-50">
-                {ts.edit}
-              </button>
-              <button
-                type="button"
-                onClick={onDelete}
-                disabled={busy}
-                className="btn-quiet flex-1 text-sm disabled:opacity-50"
-                style={{ color: "var(--color-fail)" }}
-              >
-                {ts.delete}
-              </button>
+          {canEdit && (
+            <div className="mt-auto flex flex-col gap-2 pt-2">
+              {extra}
+              <div className="flex gap-2">
+                <button type="button" onClick={onEdit} disabled={busy} className="btn-quiet flex-1 text-sm disabled:opacity-50">
+                  {ts.edit}
+                </button>
+                <button
+                  type="button"
+                  onClick={onDelete}
+                  disabled={busy}
+                  className="btn-quiet flex-1 text-sm disabled:opacity-50"
+                  style={{ color: "var(--color-fail)" }}
+                >
+                  {ts.delete}
+                </button>
+              </div>
             </div>
-          </div>
+          )}
         </div>
       }
     >
