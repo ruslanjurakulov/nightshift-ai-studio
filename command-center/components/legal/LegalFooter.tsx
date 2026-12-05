@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePublicI18n } from "@/lib/i18n/public-context";
+import { localeHref } from "@/lib/i18n/locale-path";
 import { LEGAL } from "@/lib/legal";
 import { ViewModeToggle } from "@/components/view-mode/ViewModeToggle";
 
@@ -16,19 +17,19 @@ import { ViewModeToggle } from "@/components/view-mode/ViewModeToggle";
  * the NOT CONFIGURED marker, which is where the owner will look.
  */
 export function LegalFooter({ className = "" }: { className?: string }) {
-  const { t } = usePublicI18n();
+  const { t, locale } = usePublicI18n();
   return (
     <footer
       className={`relative z-10 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 px-4 py-6 text-sm font-light text-[var(--color-muted)] ${className}`}
     >
       {LEGAL.legalName && <span>© {LEGAL.legalName}</span>}
-      <Link href="/pricing" className="inline-flex min-h-11 min-w-11 items-center justify-center underline-offset-4 transition-colors hover:text-[var(--color-primary)] hover:underline">
+      <Link href={localeHref(locale, "/pricing")} className="inline-flex min-h-11 min-w-11 items-center justify-center underline-offset-4 transition-colors hover:text-[var(--color-primary)] hover:underline">
         {t.legal.pricing}
       </Link>
-      <Link href="/privacy" className="inline-flex min-h-11 min-w-11 items-center justify-center underline-offset-4 transition-colors hover:text-[var(--color-primary)] hover:underline">
+      <Link href={localeHref(locale, "/privacy")} className="inline-flex min-h-11 min-w-11 items-center justify-center underline-offset-4 transition-colors hover:text-[var(--color-primary)] hover:underline">
         {t.legal.privacy}
       </Link>
-      <Link href="/terms" className="inline-flex min-h-11 min-w-11 items-center justify-center underline-offset-4 transition-colors hover:text-[var(--color-primary)] hover:underline">
+      <Link href={localeHref(locale, "/terms")} className="inline-flex min-h-11 min-w-11 items-center justify-center underline-offset-4 transition-colors hover:text-[var(--color-primary)] hover:underline">
         {t.legal.terms}
       </Link>
       {LEGAL.contactEmail && (

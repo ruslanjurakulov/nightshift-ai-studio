@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { usePathname } from "next/navigation";
 import { DEFAULT_LOCALE, isLocale } from "@/lib/i18n/core";
+import { splitLocalePath } from "@/lib/i18n/locale-path";
 import { PAGE_VIEW_ENDPOINT, deviceClass, optedOutInBrowser, referrerHost, type PageViewBeacon as Beacon } from "@/lib/page-views";
 
 // Module state, not storage: it lives as long as this tab's JavaScript and is gone on reload. The referrer belongs to the
@@ -26,7 +27,8 @@ export function PageViewBeacon() {
     const nav = navigator as Navigator & { globalPrivacyControl?: boolean };
     if (optedOutInBrowser(nav, window as unknown as { doNotTrack?: string | null })) return;
     const beacon: Beacon = {
-      path: pathname,
+      // The page, not its language URL: the counter's closed SQL list (0104) holds unprefixed paths, and `lang` says which.
+      path: splitLocalePath(pathname).path,
       ref: firstView ? referrerHost(document.referrer, window.location.host) : "",
       device: deviceClass(window.innerWidth),
       lang: isLocale(document.documentElement.lang) ? document.documentElement.lang : DEFAULT_LOCALE,

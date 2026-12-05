@@ -8,6 +8,7 @@ import { AppSkin } from "@/components/shell/AppSkin";
 import { APP_HOME } from "@/lib/session-hint";
 import { getDictionary } from "@/lib/i18n/server";
 import { formatTimecode } from "@/components/ui/Timecode";
+import { localeHref } from "@/lib/i18n/locale-path";
 
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getDictionary();
@@ -24,8 +25,10 @@ const NOT_FOUND_TC = formatTimecode(4 + 4 / 25, "frames", { fps: 25 });
  * action, with the same outcome for any unavailable address.
  */
 export default async function NotFound() {
-  const { t } = await getDictionary();
+  const { t, locale } = await getDictionary();
   const n = t.site.notFound;
+  // A /ru/… URL that is not a page answers this 404 in Russian (lib/locale-routing.ts); its ways out stay in Russian too.
+  const href = (path: string) => localeHref(locale, path);
   const publicView = (
     <PublicShell t={t}>
       <section aria-labelledby="nf-title" className="st-wrap st-slate">
@@ -39,20 +42,20 @@ export default async function NotFound() {
           </h1>
           <p className="st-lead mt-6">{n.body}</p>
           <div className="st-hero-actions">
-            <Link href="/" className="st-key">
+            <Link href={href("/")} className="st-key">
               {n.home}
               <ArrowRight aria-hidden />
             </Link>
-            <Link href="/pricing" className="st-link">
+            <Link href={href("/pricing")} className="st-link">
               {n.pricing}
             </Link>
           </div>
           {/* Somewhere to go from a dead end: the pages a visitor most often wanted, with the header's own words. */}
           <nav aria-label={n.more} className="st-hero-actions" style={{ marginTop: 8 }}>
-            <Link href="/studio" className="st-link">
+            <Link href={href("/studio")} className="st-link">
               {t.site.nav.studio}
             </Link>
-            <Link href="/solutions" className="st-link">
+            <Link href={href("/solutions")} className="st-link">
               {t.site.nav.solutions}
             </Link>
             {/* Signed in, the way on is the app, not a sign-in form (components/legal/SessionSwap). */}
