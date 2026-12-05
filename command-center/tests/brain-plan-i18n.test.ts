@@ -25,6 +25,7 @@ const NEW = [
   "messageCount.one", "messageCount.other", "messagesLeft.one", "messagesLeft.other", "modelVideo", "modelPictures",
   // The model gate's words are by remedy since #898's lib/brain/chat-gate (one wording before a press and after one).
   "gate.retry", "gate.not_in_region", "gate.contact_support", "gate.contact_support_no_email", "gate.contact",
+  "gate.check_connection", "gate.check_connection_no_email",
   ...Object.keys(dictionaries.en.aiChat.shell).map((k) => `shell.${k}`),
   ...Object.keys(dictionaries.en.aiChat.history).map((k) => `history.${k}`),
 ];
