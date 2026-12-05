@@ -57,11 +57,16 @@ export function StatCard({
   );
 }
 
-export function Panel({ title, children, right }: { title: string; children: ReactNode; right?: ReactNode }) {
+export function Panel({ title, children, right, titleFocusId }: {
+  title: string;
+  children: ReactNode;
+  right?: ReactNode;
+  titleFocusId?: string;
+}) {
   return (
     <section className="section-open">
       <header className="section-head">
-        <h2 className="t-panel">{title}</h2>
+        <h2 className="t-panel" id={titleFocusId} tabIndex={titleFocusId ? -1 : undefined}>{title}</h2>
         {right}
       </header>
       <div className="min-h-0 flex-1">{children}</div>

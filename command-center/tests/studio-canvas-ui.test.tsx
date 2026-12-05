@@ -12,6 +12,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { renderToString } from "react-dom/server";
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/chronos/studio",
@@ -66,6 +67,7 @@ import { I18nProvider } from "@/lib/i18n/context";
 import { dictionaries } from "@/lib/i18n";
 import { ShellProvider } from "@/components/shell/ShellContext";
 import { StudioCanvas } from "@/components/studio-canvas/StudioCanvas";
+import { JUST_FINISHED_MS } from "@/components/studio-canvas/parts";
 import { UNKNOWN_TOOLS, type ToolAvailability } from "@/lib/tool-availability";
 import { COMPOSER_W, layoutKey } from "@/lib/studio/canvas";
 import { refreshCredits } from "@/lib/credits-live";
@@ -160,19 +162,24 @@ function mockFetch() {
   }) as typeof fetch;
 }
 
-function mount({ tools = UNKNOWN_TOOLS, filmStudio = false, operator = false }: { tools?: ToolAvailability; filmStudio?: boolean; operator?: boolean } = {}) {
-  return render(
+function canvasTree({ tools = UNKNOWN_TOOLS, filmStudio = false, draftChannel, operator = false, active }: { tools?: ToolAvailability; filmStudio?: boolean; draftChannel?: { id: string; name: string } | null; operator?: boolean; active?: boolean } = {}) {
+  return (
     <I18nProvider locale="en">
       <ShellProvider operator={operator} tools={tools}>
         <StudioCanvas
-          data={{ orgId: ORG, models: [], unavailable: [], plans: null, dna: null, defaultStyleKitId: null }}
+          data={{ orgId: ORG, models: [], unavailable: [], plans: null, dna: null, defaultStyleKitId: null, effects: [] }}
           userId="u1"
           channel="chronos"
           filmStudio={filmStudio}
+          draftChannel={draftChannel}
+          active={active}
         />
       </ShellProvider>
-    </I18nProvider>,
+    </I18nProvider>
   );
+}
+function mount(o: { tools?: ToolAvailability; filmStudio?: boolean; draftChannel?: { id: string; name: string } | null; operator?: boolean; active?: boolean } = {}) {
+  return render(canvasTree(o));
 }
 
 const store = (layout: unknown) => window.localStorage.setItem(KEY, JSON.stringify(layout));
@@ -185,6 +192,7 @@ beforeEach(() => {
   panel.generateClicks = 0;
   gates = null;
   window.localStorage.clear();
+  window.sessionStorage.clear();
   panel.props = [];
   window.matchMedia = ((q: string) => ({ matches: narrow && q.includes("max-width"), media: q, addEventListener() {}, removeEventListener() {} })) as never;
   mockFetch();
@@ -203,6 +211,79 @@ describe("first run", () => {
     cleanup();
     mount({ filmStudio: true });
     expect((await screen.findByTestId("tile-project")).getAttribute("href")).toBe("/chronos/create/projects");
+  });
+
+  it("opens a free editable film draft with the canvas idea, preserving it on cancel without creating a project", async () => {
+    mount({ filmStudio: true, draftChannel: { id: "chronos", name: "Chronos" } });
+    const idea = "Bir soat mexanizmining qanday ishlashi";
+    fireEvent.change(await screen.findByTestId("first-run-words"), { target: { value: idea } });
+    fireEvent.click(screen.getByTestId("tile-project"));
+    const form = await screen.findByTestId("fs-composer");
+    const topic = within(form).getByRole("textbox", { name: "What is the video about?" });
+    expect((topic as HTMLTextAreaElement).value).toBe(idea);
+    expect(form.textContent).toContain("Chronos");
+    fireEvent.change(topic, { target: { value: idea + "?" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Cancel" }));
+    expect((screen.getByTestId("first-run-words") as HTMLTextAreaElement).value).toBe(idea + "?");
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).startsWith("/api/films"))).toBe(false);
+  });
+
+  it("restores the unfinished idea in this tab and transfers it to an editable prompt on the canvas", async () => {
+    const words = "Samarqand tongda";
+    const page = mount();
+    fireEvent.change(await screen.findByTestId("first-run-words"), { target: { value: words } });
+    page.unmount();
+    mount();
+    expect((await screen.findByTestId("first-run-words") as HTMLTextAreaElement).value).toBe(words);
+    fireEvent.click(screen.getByRole("button", { name: c.firstRun.keepIdea }));
+    await waitFor(() => {
+      const layout = JSON.parse(localStorage.getItem(KEY) ?? "null");
+      expect(layout?.nodes).toHaveLength(1);
+      expect(layout.nodes[0]).toMatchObject({ kind: "prompt", draft: words });
+    });
+    expect(sessionStorage.getItem(KEY + ":brief")).toBeNull();
+    expect(panel.generateClicks).toBe(0);
+  });
+
+  it("does not recover another member's tab draft", async () => {
+    sessionStorage.setItem(layoutKey(ORG, "chronos", "someone-else") + ":brief", "Another member's idea");
+    mount();
+    expect((await screen.findByTestId("first-run-words") as HTMLTextAreaElement).value).toBe("");
+  });
+
+  it("accepts a longer idea directly in the launcher, opens it as a script and retains it on Cancel", async () => {
+    const words = "A".repeat(4100);
+    mount({ filmStudio: true, draftChannel: null });
+    const brief = await screen.findByTestId("first-run-words") as HTMLTextAreaElement;
+    expect(brief.hasAttribute("maxlength")).toBe(false);
+    fireEvent.change(brief, { target: { value: words } });
+    expect(screen.getByText(c.firstRun.briefLimitProject)).toBeTruthy();
+    expect((screen.getByTestId("recipe-blank") as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId("tile-image") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByTestId("tile-project"));
+    expect((screen.getByRole("textbox", { name: "Script" }) as HTMLTextAreaElement).value).toBe(words);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect((screen.getByTestId("first-run-words") as HTMLTextAreaElement).value).toBe(words);
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).startsWith("/api/films"))).toBe(false);
+  });
+
+  it("lets a member select overflowing text and continue using the canvas when projects are closed", async () => {
+    mount({ filmStudio: false });
+    const allowed = "A".repeat(3999);
+    const brief = await screen.findByTestId("first-run-words") as HTMLTextAreaElement;
+    fireEvent.change(brief, { target: { value: allowed + "🌃B" } });
+    expect(brief.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByText(c.firstRun.briefLimit)).toBeTruthy();
+    expect(screen.queryByText(c.firstRun.briefLimitProject)).toBeNull();
+    expect((screen.getByTestId("tile-image") as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId("recipe-blank") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: c.firstRun.selectExcess }));
+    expect(document.activeElement).toBe(brief);
+    expect(brief.value.substring(brief.selectionStart, brief.selectionEnd)).toBe("🌃B");
+    fireEvent.change(brief, { target: { value: allowed + "A" } });
+    expect(brief.hasAttribute("aria-invalid")).toBe(false);
+    expect((screen.getByTestId("tile-image") as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByTestId("recipe-blank") as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("the Video tile lays out Prompt → Image → Image → Video, and starts nothing", async () => {
@@ -438,6 +519,35 @@ describe("the board's hand", () => {
   });
 });
 
+describe("the timeline lane under the dock", () => {
+  it("a wired clip is on the lane; pressing its segment selects that card on the board and opens no form", async () => {
+    store({
+      nodes: [node("p", "prompt", -400, { draft: "a fox" }), node("clip", "video", 0), node("alone", "video", 900)],
+      wires: [{ id: "w1", from: "p", to: "clip" }],
+    });
+    mount();
+    await screen.findByTestId("canvas-board");
+    const seg = await screen.findByTestId("lane-seg-clip");
+    // A clip card with no wire is not on the lane.
+    expect(screen.queryByTestId("lane-seg-alone")).toBeNull();
+    fireEvent.click(seg);
+    await waitFor(() => expect(document.querySelector('[data-node-id="clip"]')!.className).toContain("is-sel"));
+    expect(screen.queryByTestId("canvas-inspector")).toBeNull();
+    expect(panel.generateClicks).toBe(0);
+  });
+
+  it("the dock floats inside the board, and the board's keys stay off it: Backspace on a dock key deletes nothing", async () => {
+    store({ nodes: [node("img", "image")], wires: [] });
+    mount();
+    await screen.findByTestId("canvas-board");
+    openNode("img");
+    const key = screen.getByTestId("dock-add");
+    expect(key.closest(".cv-stage")).not.toBeNull();
+    fireEvent.keyDown(key, { key: "Backspace" });
+    expect(document.querySelector('[data-node-id="img"]')).not.toBeNull();
+  });
+});
+
 describe("quick add: \"+\" by a card's output", () => {
   it("lists only the next steps that take this output, and a step with nothing on sale is there but disabled", async () => {
     store({ nodes: [node("img", "image")], wires: [] });
@@ -569,6 +679,46 @@ describe("review fixes", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("the studio effects follow the job: a beam and shimmer only while it runs, a finish ring only for a finish seen here", async () => {
+    // What would break: a beam left running round a finished card, a ring on every result the board merely opened on, or an
+    // effect drawn from a timer instead of the job's status (SYSTEM.md §5: motion must be true).
+    // Only the poll's clock is faked; the ring's own timeout runs on real time.
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      store({ nodes: [node("v", "image", 0, { jobId: JOB_SEQ }), node("d", "image", 400, { jobId: JOB_DONE })], wires: [] });
+      mount();
+      const card = () => document.querySelector('[data-node-id="v"]')!;
+      await waitFor(() => expect(card().getAttribute("data-status")).toBe("working"));
+      expect(card().querySelector("[data-fx=beam]")).toBeTruthy();
+      expect(card().querySelector("[data-fx=shimmer]")?.textContent).toBeTruthy();
+      // The board opened on a finished job: it is done, with no beam and no celebration.
+      await waitFor(() => expect(document.querySelector('[data-node-id="d"]')!.getAttribute("data-status")).toBe("done"));
+      expect(document.querySelector('[data-node-id="d"]')!.classList.contains("is-just-done")).toBe(false);
+      expect(document.querySelector('[data-node-id="d"] [data-fx]')).toBeNull();
+      // The job finishes in front of the person: the beam and shimmer stop, the ring appears for a moment, then goes.
+      await act(async () => {
+        vi.advanceTimersByTime(5000);
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(10_000);
+      });
+      await waitFor(() => expect(card().getAttribute("data-status")).toBe("done"));
+      expect(card().querySelector("[data-fx=beam]")).toBeNull();
+      expect(card().querySelector("[data-fx=shimmer]")).toBeNull();
+      expect(card().classList.contains("is-just-done")).toBe(true);
+      await waitFor(() => expect(card().classList.contains("is-just-done")).toBe(false), { timeout: JUST_FINISHED_MS + 1500 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("the empty studio has no wash behind its question (mono), and the question is still the page's heading", async () => {
+    mount();
+    const first = await screen.findByTestId("canvas-first-run");
+    expect(first.querySelector("[data-fx=gradient]")).toBeNull();
+    expect(within(first).getByRole("heading", { level: 2 })).toBeTruthy();
   });
 
   it("two job reads ending in the same tick both land: a new job never stays \"loading\"", async () => {
@@ -711,6 +861,15 @@ describe("keys and the palette", () => {
 });
 
 describe("the phone", () => {
+  it("keeps the canvas tools clear of first-run tiles and restores them on the blank canvas", async () => {
+    narrow = true;
+    mount();
+    const first = await screen.findByTestId("canvas-first-run");
+    expect(screen.queryByRole("toolbar", { name: c.dock.label })).toBeNull();
+    fireEvent.click(within(first).getByTestId("recipe-blank"));
+    expect(screen.getByRole("toolbar", { name: c.dock.label })).toBeTruthy();
+  });
+
   it("draws the graph as a vertical flow with inputs as chips, and no board", async () => {
     narrow = true;
     store({ nodes: [node("img", "image"), node("clip", "animate", 400)], wires: [{ id: "w1", from: "img", to: "clip" }] });
@@ -896,7 +1055,7 @@ describe("Lens mediums", () => {
     render(
       <I18nProvider locale="ru">
         <ShellProvider operator={false} tools={UNKNOWN_TOOLS}>
-          <StudioCanvas data={{ orgId: ORG, models: [], unavailable: [], plans: null, dna: null, defaultStyleKitId: null }} userId="u1" channel="chronos" filmStudio={false} />
+          <StudioCanvas data={{ orgId: ORG, models: [], unavailable: [], plans: null, dna: null, defaultStyleKitId: null, effects: [] }} userId="u1" channel="chronos" filmStudio={false} />
         </ShellProvider>
       </I18nProvider>,
     );
@@ -940,5 +1099,109 @@ describe("Lens mediums", () => {
     const after = JSON.parse(window.localStorage.getItem(KEY)!);
     expect(after.nodes).toEqual(before.nodes);
     expect(screen.queryByTestId("canvas-palette")).toBeNull();
+  });
+});
+
+describe("hidden behind the Studio's Plan column: each guard pinned (Lens M2)", () => {
+  const press = (init: KeyboardEventInit) =>
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, ...init }));
+    });
+  const stored = () => JSON.parse(window.localStorage.getItem(KEY) ?? "{}") as { nodes?: { id: string; x: number }[] };
+  const selectClip = async () => {
+    store({ nodes: [node("p", "prompt", -400, { draft: "a fox" }), node("clip", "video", 0)], wires: [{ id: "w1", from: "p", to: "clip" }] });
+    const r = mount();
+    await screen.findByTestId("canvas-board");
+    fireEvent.click(await screen.findByTestId("lane-seg-clip"));
+    await waitFor(() => expect(document.querySelector('[data-node-id="clip"]')!.className).toContain("is-sel"));
+    return r;
+  };
+
+  it("a selected card survives Backspace, Delete and the arrows while hidden; shown, Delete removes it", async () => {
+    const { rerender } = await selectClip();
+    rerender(canvasTree({ active: false }));
+    for (const key of ["Backspace", "Delete", "ArrowRight", "ArrowDown"]) press({ key });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 300));
+    });
+    expect(document.querySelector('[data-node-id="clip"]')).not.toBeNull();
+    expect(stored().nodes?.find((n) => n.id === "clip")?.x).toBe(0);
+    rerender(canvasTree({ active: true }));
+    press({ key: "Delete" });
+    expect(document.querySelector('[data-node-id="clip"]')).toBeNull();
+  });
+
+  it("⌘K reaches the app's own listener, with its metaKey, untouched", async () => {
+    const heard: KeyboardEvent[] = [];
+    const app = (e: KeyboardEvent) => heard.push(e);
+    window.addEventListener("keydown", app);
+    mount({ active: false });
+    await screen.findByTestId("canvas-first-run");
+    press({ key: "k", metaKey: true });
+    window.removeEventListener("keydown", app);
+    expect(heard.some((e) => e.key === "k" && e.metaKey && !e.defaultPrevented)).toBe(true);
+    expect(screen.queryByTestId("canvas-palette")).toBeNull();
+  });
+
+  it("a file dropped on the hidden board adds nothing (the add path outside the overlays)", async () => {
+    store({ nodes: [node("img", "image")], wires: [] });
+    const { rerender } = mount();
+    const board = await screen.findByTestId("canvas-board");
+    rerender(canvasTree({ active: false }));
+    const asset = JSON.stringify({ id: PIC, kind: "image", name: "a.png" });
+    const dataTransfer = { types: ["application/x-nightshift-asset"], getData: () => asset, dropEffect: "" };
+    fireEvent.drop(board, { dataTransfer, clientX: 10, clientY: 10 });
+    expect(document.querySelectorAll('[data-kind="asset"]')).toHaveLength(0);
+    rerender(canvasTree({ active: true }));
+    fireEvent.drop(board, { dataTransfer, clientX: 10, clientY: 10 });
+    expect(document.querySelectorAll('[data-kind="asset"]')).toHaveLength(1);
+  });
+
+  it("hydrates the same loading board when the phone switches to Chat before the board arrives", () => {
+    expect(renderToString(canvasTree({ active: false }))).toBe(renderToString(canvasTree({ active: true })));
+  });
+
+  it("the project bar stays in the header with Canvas / Timeline; only its search is gone while hidden (Lens M3)", async () => {
+    const slot = document.createElement("div");
+    slot.id = "studio-bar-slot";
+    document.body.appendChild(slot);
+    try {
+      const { rerender } = mount({ filmStudio: true });
+      await waitFor(() => expect(slot.querySelector("[data-testid=canvas-search]")).not.toBeNull());
+      rerender(canvasTree({ filmStudio: true, active: false }));
+      expect(slot.querySelector("[data-testid=view-timeline]")).not.toBeNull();
+      expect(slot.querySelector("[data-testid=canvas-search]")).toBeNull();
+    } finally {
+      slot.remove();
+    }
+  });
+});
+
+describe("hidden behind the Studio's Plan column (active false)", () => {
+  const press = (init: KeyboardEventInit) =>
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, ...init }));
+    });
+  it("what it had open closes, ⌘K and N open nothing (the app keeps ⌘K), and nothing can be added; shown again, it works", async () => {
+    const appPalette = vi.fn();
+    window.addEventListener("keydown", appPalette);
+    const { rerender } = mount();
+    await screen.findByTestId("canvas-first-run");
+    fireEvent.click(screen.getByTestId("recipe-blank"));
+    press({ key: "n" });
+    expect(await screen.findByTestId("canvas-palette")).toBeTruthy();
+    rerender(canvasTree({ active: false }));
+    expect(screen.queryByTestId("canvas-palette")).toBeNull();
+    press({ key: "k", metaKey: true });
+    press({ key: "n" });
+    expect(screen.queryByTestId("canvas-palette")).toBeNull();
+    expect(appPalette).toHaveBeenCalled();
+    expect(document.querySelector("[data-kind]")).toBeNull();
+    rerender(canvasTree({ active: true }));
+    press({ key: "n" });
+    const pal = await screen.findByTestId("canvas-palette");
+    fireEvent.click(within(pal).getByTestId("add:voice"));
+    expect(document.querySelector('[data-kind="voice"]')).toBeTruthy();
+    window.removeEventListener("keydown", appPalette);
   });
 });

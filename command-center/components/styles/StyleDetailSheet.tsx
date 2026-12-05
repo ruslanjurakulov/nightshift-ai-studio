@@ -1,12 +1,15 @@
 "use client";
 
-import { useEffect, useId, useRef } from "react";
-import { createPortal } from "react-dom";
+import { useId, useLayoutEffect, useRef, type CSSProperties } from "react";
 import Link from "next/link";
 import { Check, X } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 import type { LibraryStyle } from "@/lib/styles/library";
+import { Button } from "@/components/ds/Button";
 import { StyleTile } from "@/components/styles/StyleTile";
+import { Sheet, SheetClose, SheetContent, SheetTitle } from "@/components/ui/Sheet";
+import { focusWasLost } from "@/components/ui/returnFocus";
+import styles from "./StyleDetailSheet.module.css";
 
 export type SheetBusy = "add" | "use" | null;
 
@@ -15,7 +18,8 @@ export type SheetBusy = "add" | "use" | null;
  * for, the suggested formats and the whole art direction (the text that is
  * added to a prompt when the style is picked). A bottom sheet on a phone, a
  * centred dialog from `sm` up; Escape and the scrim close it, focus stays
- * inside and returns to the tile that opened it.
+ * inside and returns to the tile that opened it. The shell is the shared Sheet
+ * (components/ui, Radix Dialog), which brings all of that and the inert page.
  *
  * "Add to my styles" and "Use in Studio" only call back: what they do (create
  * a style kit, open the Studio filled) is decided and explained by the page.
@@ -24,6 +28,7 @@ export function StyleDetailSheet({
   style,
   added,
   canAdd,
+  unavailableReason,
   busy,
   notice,
   error,
@@ -35,6 +40,7 @@ export function StyleDetailSheet({
   style: LibraryStyle;
   added: boolean;
   canAdd: boolean;
+  unavailableReason: string | null;
   busy: SheetBusy;
   notice: string | null;
   error: string | null;
@@ -46,74 +52,42 @@ export function StyleDetailSheet({
   const { t, locale } = useI18n();
   const ts = t.styleLibrary;
   const titleId = useId();
-  const dialog = useRef<HTMLDivElement>(null);
-  const closeRef = useRef<HTMLButtonElement>(null);
-  const opener = useRef<Element | null>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const useButtonRef = useRef<HTMLButtonElement>(null);
+  const restoreAfterAdd = useRef(false);
 
-  useEffect(() => {
-    opener.current = document.activeElement;
-    closeRef.current?.focus();
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = prev;
-      if (opener.current instanceof HTMLElement) opener.current.focus();
-    };
-  }, []);
-
-  function onKeyDown(e: React.KeyboardEvent) {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      onClose();
-      return;
+  useLayoutEffect(() => {
+    if (!added || !restoreAfterAdd.current) return;
+    restoreAfterAdd.current = false;
+    // A successful Add removes the trigger. Leave focus alone if the user moved to another control.
+    if (focusWasLost() || document.activeElement === sheetRef.current) {
+      useButtonRef.current?.focus();
     }
-    if (e.key !== "Tab" || !dialog.current) return;
-    // Keep Tab inside the dialog: it is modal, the page behind is inert to the keyboard too.
-    const items = [
-      ...dialog.current.querySelectorAll<HTMLElement>("button:not([disabled]), a[href], [tabindex]:not([tabindex='-1'])"),
-    ];
-    if (!items.length) return;
-    const first = items[0];
-    const last = items[items.length - 1];
-    if (e.shiftKey && document.activeElement === first) {
-      e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && document.activeElement === last) {
-      e.preventDefault();
-      first.focus();
-    }
-  }
+  }, [added]);
 
-  if (typeof document === "undefined") return null;
-  const working = busy !== null;
-
-  return createPortal(
-    <div className="fixed inset-0 z-[120] flex items-end justify-center sm:items-center sm:p-4" onKeyDown={onKeyDown}>
-      <div aria-hidden className="scrim-enter absolute inset-0 backdrop-blur-[2px]" style={{ background: "var(--ns-scrim)" }} onClick={onClose} />
-      <div
-        ref={dialog}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        className="sheet-enter relative flex max-h-[92dvh] w-full flex-col rounded-t-[var(--ns-r-sheet)] border border-[var(--ns-rule-strong)] bg-[var(--color-panel)] shadow-[var(--shadow-elevated)] sm:max-w-2xl sm:rounded-[var(--ns-r-sheet)]"
+  return (
+    <Sheet open onOpenChange={(open) => !open && onClose()}>
+      <SheetContent
+        ref={sheetRef}
+        side="auto"
+        closeLabel={null}
+        className={styles.sheet}
+        // The palette, colours and direction are the content; no separate description names it.
+        aria-describedby={undefined}
+        style={{ "--ui-sheet-w": "672px" } as CSSProperties}
+        // Escape is this sheet's: the style grid behind must not also act on it.
+        onKeyDown={(e) => {
+          if (e.key === "Escape") e.stopPropagation();
+        }}
       >
-        <header className="flex items-center justify-between gap-3 border-b border-[var(--ns-rule)] px-5 py-3">
-          <h2 id={titleId} className="g2-h2 min-w-0 truncate">
-            {style.name[locale]}
-          </h2>
-          <button
-            ref={closeRef}
-            type="button"
-            onClick={onClose}
-            aria-label={ts.close}
-            className="grid size-11 shrink-0 place-items-center rounded-full text-[var(--color-muted)] hover:bg-[var(--ns-hover)] hover:text-[var(--color-fg)]"
-          >
+        <header className="flex items-center justify-between gap-3 border-b border-[var(--ds-border)] px-5 py-3">
+          <SheetTitle className="g2-h2 min-w-0 truncate">{style.name[locale]}</SheetTitle>
+          <SheetClose aria-label={ts.close} className="ui-close tap-icon shrink-0">
             <X aria-hidden className="size-5" />
-          </button>
+          </SheetClose>
         </header>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-5 py-5">
+        <div className={`${styles.body} flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-5 py-5`}>
           <div className="ns-frame">
             <div className="ns-frame-media">
               <StyleTile style={style} label={ts.previewLabel} className="aspect-[4/3] w-full sm:aspect-[16/7]" />
@@ -179,6 +153,8 @@ export function StyleDetailSheet({
               </span>
             ) : notice ? (
               <span className="g2-ok">{notice}</span>
+            ) : !added && unavailableReason ? (
+              <p className="g2-note">{unavailableReason}</p>
             ) : null}
           </div>
           <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
@@ -188,26 +164,32 @@ export function StyleDetailSheet({
                 {ts.added}
               </span>
             ) : (
-              <button
-                type="button"
-                onClick={onAdd}
-                disabled={!canAdd || working}
-                aria-busy={busy === "add"}
-                className="btn-quiet disabled:opacity-50"
+              <Button
+                onClick={(event) => {
+                  restoreAfterAdd.current = document.activeElement === event.currentTarget;
+                  onAdd();
+                }}
+                disabled={!canAdd || busy === "use"}
+                loading={busy === "add"}
+                busyLabel={ts.adding}
+                variant="secondary"
+                className="min-w-0 !whitespace-normal"
               >
-                {busy === "add" ? ts.adding : ts.add}
-              </button>
+                {ts.add}
+              </Button>
             )}
-            <button
-              type="button"
+            <Button
+              ref={useButtonRef}
               onClick={onUse}
-              disabled={working || (!canAdd && !added)}
-              aria-busy={busy === "use"}
+              disabled={busy === "add" || (!canAdd && !added)}
+              loading={busy === "use"}
+              busyLabel={ts.opening}
               aria-describedby={`${titleId}-use`}
-              className="btn-primary disabled:opacity-50"
+              variant="primary"
+              className="min-w-0 !whitespace-normal"
             >
-              {busy === "use" ? ts.opening : ts.useInStudio}
-            </button>
+              {ts.useInStudio}
+            </Button>
           </div>
           <p id={`${titleId}-use`} className="g2-note sm:ml-auto sm:text-right">
             {ts.useHint}
@@ -218,8 +200,7 @@ export function StyleDetailSheet({
             </Link>
           )}
         </footer>
-      </div>
-    </div>,
-    document.body,
+      </SheetContent>
+    </Sheet>
   );
 }

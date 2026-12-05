@@ -37,17 +37,18 @@ import { SideNav } from "@/components/SideNav";
 import { Header } from "@/components/Header";
 import { SectionShell } from "@/components/SectionShell";
 import { SectionTabs } from "@/components/navigation/SectionTabs";
+import { CreditBalanceChip } from "@/components/credits/CreditBalanceChip";
 import { CreditMenu } from "@/components/shell/CreditMenu";
 import { ShellProvider } from "@/components/shell/ShellContext";
 import {
   CUSTOMER_RAIL,
   CUSTOMER_SIDEBAR,
-  CUSTOMER_TABBAR,
   NAV_ITEMS,
   NO_NAV_FEATURES,
   RAIL_HIDDEN_KEYS,
   STUDIO_TOOLS,
   customerRail,
+  customerTabbar,
   navGroupsFor,
   navShown,
   sectionAllowed,
@@ -108,11 +109,12 @@ describe("customer sidebar model", () => {
     }
   });
 
-  it("marks the row you are on: Studio for every making screen, Library, Brain, Channels, Research, Credits and Settings", () => {
+  it("marks Studio for making screens and Library, and Brain for Channels and Research", () => {
     expect(sidebarCurrent("/home")).toBe("home");
     // Every tool and making screen lives under the one Nightshift Studio entry: no per-tool, per-desk or per-screen rows.
     expect(sidebarCurrent("/studio")).toBe("studio");
     expect(sidebarCurrent("/create")).toBe("studio");
+    expect(sidebarCurrent("/create/projects")).toBe("studio");
     expect(sidebarCurrent("/studio/look")).toBe("studio");
     expect(sidebarCurrent("/series")).toBe("studio");
     expect(sidebarCurrent("/styles")).toBe("studio");
@@ -120,10 +122,10 @@ describe("customer sidebar model", () => {
     expect(sidebarCurrent("/editor/3f2b8c1e-5d6a-4b7c-8d9e-0f1a2b3c4d5e")).toBe("studio");
     expect(sidebarCurrent("/videos/abc")).toBe("studio");
     expect(sidebarCurrent("/trends")).toBe("studio");
-    expect(sidebarCurrent("/library")).toBe("library");
+    expect(sidebarCurrent("/library")).toBe("studio");
     expect(sidebarCurrent("/brain")).toBe("brain");
-    expect(sidebarCurrent("/channels")).toBe("channels");
-    expect(sidebarCurrent("/research")).toBe("research");
+    expect(sidebarCurrent("/channels")).toBe("brain");
+    expect(sidebarCurrent("/research")).toBe("brain");
     // The Inbox is in the avatar menu: no row lights for it.
     expect(sidebarCurrent("/inbox")).toBeNull();
     expect(sidebarCurrent("/credits")).toBe("credits");
@@ -150,8 +152,8 @@ describe("no navigation list links to a 404 or a redirect-only page (audit 2026-
   const DEAD = ["/create/projects", "/character-studio", "/videos", "/editor", "/workflows"];
   it("the rails, the phone bar, the Studio tiles and the console never list them with the switches off", () => {
     const lists = [
-      ...customerRail(NO_NAV_FEATURES, true),
-      ...CUSTOMER_TABBAR,
+      ...customerRail(NO_NAV_FEATURES),
+      ...customerTabbar(),
       ...CUSTOMER_SIDEBAR.footer,
       ...studioTilesFor(false),
       ...studioTilesFor(true),
@@ -178,26 +180,18 @@ describe("prefillFromQuery from a sidebar link", () => {
     expect(prefillFromQuery("edit", undefined)).toMatchObject({ capability: "edit", sourceId: null });
     expect(prefillFromQuery("i2v", "../etc")).toBeNull();
     expect(prefillFromQuery("i2v", [PIC])).toBeNull();
-    expect(prefillFromQuery("sfx", undefined)).toBeNull();
+    expect(prefillFromQuery("captions", undefined)).toBeNull();
     expect(prefillFromQuery("<script>", undefined)).toBeNull();
   });
 });
 
 describe("customer sidebar (rendered)", () => {
-  it("shows Nightshift Studio, Media library, Nightshift Brain, Channels and, on one channel, Research; then Credits and Settings", () => {
+  it("shows Studio and Brain, with Home in the wordmark and Credits and Settings below", () => {
     render(withI18n(<SideNav email="me@example.com" plan={PLAN} />));
     const nav = screen.getByRole("navigation", { name: en.shell.primary });
     const links = within(nav).getAllByRole("link");
-    // Analytics is the owner's one-channel entry too, but /analytics is an operator section a customer is redirected away
-    // from (CUSTOMER_NAV_KEYS): listing it would be a dead link, so it is not drawn until that access decision changes.
-    expect(links.map((a) => a.textContent)).toEqual([en.nav.studio, en.nav.library, en.nav.brain, en.nav.channels, en.nav.research]);
-    expect(links.map((a) => a.getAttribute("href"))).toEqual([
-      "/chronos/studio",
-      "/chronos/library",
-      "/chronos/brain",
-      "/chronos/channels",
-      "/chronos/research",
-    ]);
+    expect(links.map((a) => a.textContent)).toEqual([en.nav.studio, en.nav.brain]);
+    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/chronos/studio", "/chronos/brain"]);
     // No owner-only entry reaches a customer's sidebar, whatever the rail lists.
     const owner = ["margin", "ownerAnalytics", "customers", "billing", "providers", "portfolio", "modelKeys"] as const;
     for (const k of owner) expect(within(nav).queryByRole("link", { name: en.nav[k] }), k).toBeNull();
@@ -206,6 +200,7 @@ describe("customer sidebar (rendered)", () => {
     for (const d of DESKS) expect(within(nav).queryByRole("link", { name: en.desk.names[d] })).toBeNull();
 
     const aside = nav.closest("aside") as HTMLElement;
+    expect(within(aside).getByRole("link", { name: en.brand.name }).getAttribute("href")).toBe("/chronos/home");
     expect(within(aside).getByRole("link", { name: en.shell.plansCredits }).getAttribute("href")).toBe("/chronos/credits");
     expect(within(aside).getByRole("link", { name: en.nav.settings }).getAttribute("href")).toBe("/chronos/organization");
     const card = screen.getByRole("button", { name: en.account.open });
@@ -213,19 +208,65 @@ describe("customer sidebar (rendered)", () => {
     expect(card.textContent).toContain("Creator");
   });
 
-  it("leaves the one-channel entries out on the every-channel roll-up", () => {
+  it("keeps the same primary destinations on the every-channel roll-up", () => {
     pathname = "/all-channels/home";
     render(withI18n(<SideNav email={null} plan={null} />));
     const nav = screen.getByRole("navigation", { name: en.shell.primary });
-    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual([en.nav.studio, en.nav.library, en.nav.brain, en.nav.channels]);
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual([en.nav.studio, en.nav.brain]);
   });
 
-  it("lights Nightshift Studio on a creative screen, whatever the query names", () => {
-    search = "tool=upscale";
+  it.each([
+    ["/chronos/create", "tool=upscale", "studio"],
+    ["/chronos/library", "", "studio"],
+    ["/chronos/trends", "", "studio"],
+    ["/chronos/channels/new", "", "brain"],
+    ["/chronos/research", "", "brain"],
+  ] as const)("lights the same destination in both bars on %s", (url, query, key) => {
+    pathname = url;
+    search = query;
     render(withI18n(<SideNav email={null} plan={null} />));
-    const nav = screen.getByRole("navigation", { name: en.shell.primary });
-    expect(within(nav).getByRole("link", { name: en.nav.studio }).getAttribute("aria-current")).toBe("page");
-    expect(within(nav).getByRole("link", { name: en.nav.library }).getAttribute("aria-current")).toBeNull();
+    for (const name of [en.shell.primary, en.nav.menu]) {
+      const nav = screen.getByRole("navigation", { name });
+      const current = within(nav).getAllByRole("link").filter((link) => link.hasAttribute("aria-current"));
+      const destination = within(nav).getByRole("link", { name: en.nav[key] });
+      expect(current).toEqual([destination]);
+      expect(destination.getAttribute("aria-current")).toBe("location");
+    }
+  });
+
+  it.each([
+    ["ai=new", true, "nightshiftAi"],
+    ["brain=22222222-2222-4222-8222-222222222222", true, "nightshiftAi"],
+    ["brain=invalid-session", true, "studio"],
+    ["ai=new", false, "studio"],
+    ["brain=22222222-2222-4222-8222-222222222222", false, "studio"],
+    ["shelf=projects", true, "studio"],
+    ["shelf=projects&brain=22222222-2222-4222-8222-222222222222", true, "studio"],
+    ["view=timeline&ai=new", true, "studio"],
+  ] as const)("marks the right Studio entry for %s with the AI flag set to %s", (query, aiChat, key) => {
+    pathname = "/chronos/studio";
+    search = query;
+    render(withI18n(
+      <ShellProvider operator={false} features={{ ...NO_NAV_FEATURES, aiChat }}>
+        <SideNav email={null} plan={null} />
+      </ShellProvider>,
+    ));
+    const destination = key === "nightshiftAi" ? "/chronos/studio?ai=new" : "/chronos/studio";
+    const rail = screen.getByRole("navigation", { name: en.shell.primary });
+    expect(within(rail).getAllByRole("link").map((link) => link.textContent)).toEqual([
+      en.nav.studio,
+      ...(aiChat ? [en.nav.nightshiftAi] : []),
+      en.nav.brain,
+    ]);
+    const sidebar = rail.closest("aside") as HTMLElement;
+    expect(within(sidebar).getByRole("link", { name: en.brand.name }).getAttribute("href")).toBe("/chronos/home");
+    expect(within(sidebar).getByRole("link", { name: en.shell.plansCredits }).getAttribute("href")).toBe("/chronos/credits");
+    expect(within(sidebar).getByRole("link", { name: en.nav.settings }).getAttribute("href")).toBe("/chronos/organization");
+    for (const name of [en.shell.primary, en.nav.menu]) {
+      const nav = screen.getByRole("navigation", { name });
+      const current = within(nav).getAllByRole("link").filter((link) => link.getAttribute("aria-current") === "page");
+      expect(current.map((link) => link.getAttribute("href"))).toEqual([destination]);
+    }
   });
 
   it("puts the Owner Console in the avatar menu for the platform owner only (the server's isPlatformOwner, ownerSwitch)", () => {
@@ -316,14 +357,37 @@ describe("credit pill and menu", () => {
     expect(creditPillAmount({ balance: 0, reserved: 0, available: 0 })).toBe(0);
   });
 
+  it.each([
+    ["en", "500 after holds · 0 on hold"],
+    ["ru", "500 за вычетом резерва · 0 в резерве"],
+    ["uz", "Band kreditlar ayirilganda 500 qoladi · 0 band"],
+  ] as const)("describes the payable workspace ledger in both operator chip labels in %s", (locale, title) => {
+    // All 500 credits can be unreserved packs with spending turned off.
+    render(withI18n(<CreditBalanceChip account={{ balance: 500, reserved: 0, available: 500 }} />, locale));
+    const label = `${dictionaries[locale].credits.headerLabel}: ${title}`;
+    const chip = screen.getByRole("link", { name: label });
+    expect(chip.title).toBe(title);
+    expect(chip.textContent).toBe("500");
+    expect(chip.getAttribute("href")).toBe("/chronos/credits");
+  });
+
   it("is hidden in the customer top bar when the layout has no balance", () => {
     render(withI18n(<Header operator={false} credits={null} email="me@example.com" />));
     expect(screen.queryByRole("button", { name: /credits menu/i })).toBeNull();
   });
 
+  it("names Usage in the top bar while it belongs to the Credits section", () => {
+    pathname = "/chronos/usage";
+    const { container } = render(withI18n(<Header operator={false} />));
+    const current = [...container.querySelectorAll("[data-customer-topbar] [aria-current=page]")];
+    expect(current.length).toBeGreaterThan(0);
+    expect(current.every(label => label.textContent === en.nav.usage)).toBe(true);
+    expect(sidebarCurrent("/usage")).toBe("credits");
+  });
+
   it("shows the formatted balance and opens a labelled popover with the balance and plan", () => {
     render(withI18n(<CreditMenu account={ACCOUNT} plan={PLAN} />));
-    const pill = screen.getByRole("button", { name: /1,240 credits available/ });
+    const pill = screen.getByRole("button", { name: /Balance after holds is 1,240 credits/ });
     expect(pill.textContent).toContain("1,240");
     expect(pill.getAttribute("aria-haspopup")).toBe("dialog");
     fireEvent.click(pill);
@@ -335,14 +399,27 @@ describe("credit pill and menu", () => {
     expect(dialog.textContent).toContain("60");
   });
 
+  it.each(["en", "ru", "uz"] as const)("labels unreserved pack credits and links to the usable amount in %s", (locale) => {
+    // With 500 in top-up packs, holdings zero and packs switched off, the account has 500 and a new run can use zero.
+    const t = dictionaries[locale].shell;
+    render(withI18n(<CreditMenu account={{ balance: 500, reserved: 0, available: 500 }} />, locale));
+    const unit = creditUnit(500, locale, t.creditUnit);
+    const open = t.creditsOpen.replace("{n}", "500").replace("{unit}", unit);
+    fireEvent.click(screen.getByRole("button", { name: open }));
+    const menu = within(screen.getByRole("dialog"));
+    expect(menu.getByText(`${unit} ${t.afterHolds}`)).toBeTruthy();
+    expect(menu.getByRole("meter").getAttribute("aria-valuetext")).toBe(`500 ${unit} ${t.afterHolds}`);
+    expect(menu.getByRole("link", { name: t.viewSpendableCredits }).getAttribute("href")?.split("#")[0]).toBe("/chronos/credits");
+  });
+
   it("offers only links to the Credits page — no payment form, no card, no checkout", () => {
     render(withI18n(<CreditMenu account={ACCOUNT} plan={PLAN} />));
     fireEvent.click(screen.getByRole("button", { name: /credits menu/i }));
     const dialog = screen.getByRole("dialog");
     expect(dialog.querySelectorAll("button, form, input, iframe, select, textarea")).toHaveLength(0);
     const hrefs = Array.from(dialog.querySelectorAll("a")).map((a) => a.getAttribute("href"));
-    expect(hrefs).toEqual(["/chronos/credits", "/chronos/usage"]);
-    expect(within(dialog).getByRole("link", { name: en.shell.addCredits })).toBeTruthy();
+    expect(hrefs).toEqual(["/chronos/credits#credits-page-title", "/chronos/usage#usage-page-title"]);
+    expect(within(dialog).getByRole("link", { name: en.shell.viewSpendableCredits })).toBeTruthy();
     expect(within(dialog).getByRole("link", { name: en.shell.usage })).toBeTruthy();
     // Nothing that could open a checkout is even imported.
     const src = readFileSync(path.join(process.cwd(), "components/shell/CreditMenu.tsx"), "utf8");
@@ -360,6 +437,32 @@ describe("credit pill and menu", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(pill);
+  });
+
+  it("releases keyboard handling when a refresh removes the balance", () => {
+    const { rerender } = render(withI18n(<CreditMenu account={ACCOUNT} plan={PLAN} />));
+    const pill = screen.getByRole("button", { name: /credits menu/i });
+    pill.focus();
+    fireEvent.click(pill);
+    expect(screen.getByRole("dialog").contains(document.activeElement)).toBe(true);
+
+    rerender(withI18n(<CreditMenu account={null} plan={PLAN} />));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(fireEvent.keyDown(document, { key: "Tab" })).toBe(true);
+    expect(fireEvent.keyDown(document, { key: "Escape" })).toBe(true);
+
+    rerender(withI18n(<CreditMenu account={ACCOUNT} plan={PLAN} />));
+    expect(screen.getByRole("button", { name: /credits menu/i }).getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("shows the stale balance explanation inside the open menu", () => {
+    render(withI18n(<CreditMenu account={ACCOUNT} plan={PLAN} stale />));
+    fireEvent.click(screen.getByRole("button", { name: /credits menu/i }));
+    const dialog = screen.getByRole("dialog", { name: en.shell.creditsMenu });
+    const notice = within(dialog).getByText(en.shell.creditsStale);
+    expect(dialog.getAttribute("aria-describedby")).toBe(notice.id);
+    expect(within(dialog).getByRole("meter").getAttribute("aria-valuetext")).toContain("1,240");
   });
 
   it("names the unit in the reader's language, plural forms included", () => {
@@ -399,7 +502,7 @@ describe("customer page frame", () => {
     expect(push).not.toHaveBeenCalled();
   });
 
-  it("keeps the operator's panel and its ✕", () => {
+  it("keeps the existing Studio tool panel and its close control", () => {
     pathname = "/chronos/videos";
     render(
       withI18n(
@@ -411,6 +514,45 @@ describe("customer page frame", () => {
       ),
     );
     expect(screen.getByRole("button", { name: en.ops.shortcutsClose })).toBeTruthy();
+    expect(document.querySelector(".operator-workspace")).toBeNull();
+  });
+
+  it("keeps Escape scoped to existing Studio behavior", () => {
+    for (const where of ["/chronos/studio"]) {
+      pathname = where;
+      push.mockClear();
+      render(
+        withI18n(
+          <ShellProvider operator>
+            <SectionShell>
+              <p>page</p>
+            </SectionShell>
+          </ShellProvider>,
+        ),
+      );
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(push, where).not.toHaveBeenCalled();
+      cleanup();
+    }
+    // The Studio's list views and its other pages are pages: Escape there behaves as on any section (Lens L1).
+    for (const [where, search] of [["/chronos/studio", "?shelf=videos"], ["/chronos/studio/look", ""], ["/chronos/videos", ""]] as const) {
+      pathname = where;
+      window.history.replaceState(null, "", `${where}${search}`);
+      push.mockClear();
+      render(
+        withI18n(
+          <ShellProvider operator>
+            <SectionShell>
+              <p>page</p>
+            </SectionShell>
+          </ShellProvider>,
+        ),
+      );
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(push, `${where}${search}`).toHaveBeenCalled();
+      cleanup();
+    }
+    window.history.replaceState(null, "", "/");
   });
 });
 
@@ -422,7 +564,7 @@ describe("shell copy", () => {
       for (const s of strings) expect(s.trim().length, loc).toBeGreaterThan(0);
       expect(strings.join(" ")).not.toMatch(/paddle|stripe|openai|google|eleven|runway|kling|fal\b|replicate/i);
     }
-    expect(dictionaries.ru.shell.addCredits).not.toBe(en.shell.addCredits);
+    expect(dictionaries.ru.shell.viewSpendableCredits).not.toBe(en.shell.viewSpendableCredits);
     expect(dictionaries.uz.shell.gWork).not.toBe(en.shell.gWork);
   });
 });

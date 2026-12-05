@@ -9,6 +9,9 @@ import { join } from "node:path";
 import type { ReactElement, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
+import { CHANNEL_RESEARCH_STARTER, RESEARCH_STARTER_PARAM } from "@/lib/brain/research-starter";
+import { ALL_CHANNELS } from "@/lib/channels";
+import { en } from "@/lib/i18n/en";
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({
@@ -22,7 +25,10 @@ vi.mock("next/navigation", () => ({
     throw new Error(`NEXT_REDIRECT ${url}`);
   },
 }));
-vi.mock("@/lib/channels-path-server", () => ({ getChannelPath: async () => (p: string) => `/chronos${p}` }));
+vi.mock("@/lib/channels-path-server", () => ({
+  getChannelPath: async () => (p: string) => `/chronos${p}`,
+  getChannelSlug: async () => "chronos",
+}));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: ReactNode }) => (
     <a href={href} {...rest}>
@@ -39,12 +45,13 @@ vi.mock("@/lib/i18n/server", async () => {
 const h = vi.hoisted(() => ({ org: vi.fn(), client: vi.fn(), admin: vi.fn(), list: vi.fn(), ctx: vi.fn() }));
 vi.mock("@/lib/orgs-server", () => ({ getOrgContext: h.org }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: h.client, getUser: async () => ({ id: "u1" }) }));
-vi.mock("@/lib/auth/org-roles", () => ({ isPlatformAdmin: h.admin }));
+vi.mock("@/lib/auth/org-roles", () => ({ isPlatformAdmin: h.admin, isOperator: h.admin }));
 vi.mock("@/lib/channels-server", () => ({ getChannelContext: h.ctx }));
 
 const { I18nProvider } = await import("../lib/i18n/context");
 const { ShellProvider } = await import("../components/shell/ShellContext");
 const { DeskBar } = await import("../components/studio/Desks");
+const { default: StudioPage } = await import("../app/(app)/[channel]/studio/page");
 const { STUDIO_PROJECTS } = await import("../lib/navigation");
 const { UNKNOWN_TOOLS } = await import("../lib/tool-availability");
 
@@ -87,6 +94,58 @@ describe("the Studio section", () => {
     expect(link.getAttribute("aria-current")).toBe("page");
     expect(screen.getByText("Scene by scene")).toBeTruthy();
     expect(STUDIO_PROJECTS).toBe("/create/projects");
+  });
+
+  it("returns the new conversation before reading the board's plan catalog", async () => {
+    vi.stubEnv("NIGHTSHIFT_AI_CHAT", "on");
+    vi.stubEnv("NIGHTSHIFT_FILM_STUDIO", "off");
+    const upsell = await import("@/lib/server/upsell");
+    const catalog = vi.spyOn(upsell, "loadUpsellCatalog").mockResolvedValue(null);
+    try {
+      const entry = await StudioPage({ searchParams: Promise.resolve({ ai: "new" }) });
+      const props = (entry as ReactElement<{ chat: ReactElement<{ fresh: boolean }>; dockEntry: string; withCanvas: boolean; column: ReactElement<{ children?: ReactNode }> }>).props;
+      expect(props.dockEntry).toBe("new");
+      expect(props.chat.props.fresh).toBe(true);
+      expect(props.withCanvas).toBe(false);
+      expect(props.column.props.children).toBeUndefined();
+      const studio = await StudioPage({ searchParams: Promise.resolve({}) });
+      expect(studio.props).not.toHaveProperty("chat");
+      expect(catalog).not.toHaveBeenCalled();
+    } finally {
+      catalog.mockRestore();
+    }
+  });
+
+  it.each([
+    ["editor", "chronos", ORG_A, true],
+    ["viewer", "chronos", ORG_A, false],
+    ["editor", "chronos", ORG_B, false],
+    ["editor", ALL_CHANNELS, ORG_A, false],
+  ])("prefills a scoped research draft for %s at %s in %s", async (role, selection, channelOrg, expected) => {
+    vi.stubEnv("NIGHTSHIFT_AI_CHAT", "on");
+    vi.stubEnv("NIGHTSHIFT_FILM_STUDIO", "off");
+    h.org.mockResolvedValue({ supported: true, current: { id: ORG_A, role } });
+    h.ctx.mockResolvedValue({ selection, channels: [{ channel_id: "chronos", org_id: channelOrg }] });
+    const entry = await StudioPage({ searchParams: Promise.resolve({ ai: "new", [RESEARCH_STARTER_PARAM]: CHANNEL_RESEARCH_STARTER }) });
+    const { chat } = (entry as ReactElement<{ chat: ReactElement<{ initialPrompt: string | null; takeIdea: boolean; researchPreview: ReactNode }> }>).props;
+    expect(chat.props.initialPrompt).toBe(expected ? en.brainDash.channel.researchPrompt : null);
+    expect(chat.props.takeIdea).toBe(false);
+    expect(Boolean(chat.props.researchPreview)).toBe(expected);
+  });
+
+  it.each(["channel-analytics", "competitor-research", "audience-themes"] as const)("uses the localized %s draft only for a new scoped chat", async (starter) => {
+    vi.stubEnv("NIGHTSHIFT_AI_CHAT", "on");
+    vi.stubEnv("NIGHTSHIFT_FILM_STUDIO", "off");
+    h.org.mockResolvedValue({ supported: true, current: { id: ORG_A, role: "editor" } });
+    h.ctx.mockResolvedValue({ selection: "chronos", channels: [{ channel_id: "chronos", org_id: ORG_A }] });
+    const promptFor = async (sp: Record<string, string | string[]>) => {
+      const entry = await StudioPage({ searchParams: Promise.resolve(sp) });
+      return (entry as ReactElement<{ chat: ReactElement<{ initialPrompt: string | null }> }>).props.chat.props.initialPrompt;
+    };
+    expect(await promptFor({ ai: "new", starter })).toBe(en.research.aiPlan.prompts[starter]);
+    expect(await promptFor({ ai: "new", starter: [starter, starter] })).toBeNull();
+    expect(await promptFor({ ai: "new", starter: "arbitrary-prompt" })).toBeNull();
+    expect(await promptFor({ ai: "new", starter, brain: "11111111-1111-4111-8111-111111111111" })).toBeNull();
   });
 
   it("the switch is read on the server only", () => {
@@ -257,19 +316,22 @@ describe("the workspace switch under `on` (org_film_settings, 0198)", () => {
   });
 
   it("the Studio's live and timeline views follow the open workspace; a project's own workspace is left to its routes", async () => {
-    const { default: StudioPage } = await import("../app/(app)/[channel]/studio/page");
     const FILM_ID = "0f000000-0000-4000-8000-00000000000f";
     const open = async (sp: Record<string, string>) =>
-      ((await StudioPage({ searchParams: Promise.resolve(sp) })) as ReactElement<{ filmStudio: boolean }>).props.filmStudio;
+      ((await StudioPage({ searchParams: Promise.resolve(sp) })) as ReactElement<{ filmStudio: boolean; userId?: string | null }>).props;
     for (const view of ["live", "timeline"]) {
       // The open workspace off: closed, whatever the project.
       h.client.mockResolvedValue(switchClient(() => rows([ORG_A, false])).client);
-      expect(await open({ view, film: FILM_ID }), view).toBe(false);
+      const closed = await open({ view, film: FILM_ID });
+      expect(closed.filmStudio, view).toBe(false);
+      if (view === "timeline") expect(closed.userId).toBeNull();
       // The open workspace on, a stale project id from another workspace that is off: the section is open (no false "switched off for
       // this workspace"); /api/films/[id] answers 404 for the project, which the view shows as "not found" with a way on.
       const s = switchClient(() => rows([ORG_A, true], [ORG_B, false]), () => ({ data: { org_id: ORG_B }, error: null }));
       h.client.mockResolvedValue(s.client);
-      expect(await open({ view, film: FILM_ID }), view).toBe(true);
+      const permitted = await open({ view, film: FILM_ID });
+      expect(permitted.filmStudio, view).toBe(true);
+      if (view === "timeline") expect(permitted.userId).toBe("u1");
     }
   });
 

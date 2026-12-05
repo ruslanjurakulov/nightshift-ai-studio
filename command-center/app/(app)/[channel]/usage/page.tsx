@@ -1,7 +1,9 @@
 import { isSupabaseConfigured } from "@/lib/config";
 import { NotConfigured } from "@/components/NotConfigured";
 import { PageHeader } from "@/components/PageHeader";
-import { ErrorState } from "@/components/ReadError";
+import { ScrollToHash } from "@/components/navigation/ScrollToHash";
+import { USAGE_HEADING } from "@/lib/navigation";
+import { ErrorState, RestoreReadReloadFocus } from "@/components/ReadError";
 import { UsageView } from "@/components/usage/UsageView";
 import { CreditsLink } from "@/components/usage/CreditsLink";
 import { getOrgContext } from "@/lib/orgs-server";
@@ -13,6 +15,7 @@ import { siteBuyAccess, sitePlanMatrix } from "@/lib/server/payments";
 import { subscribeAccess } from "@/lib/plans";
 import { freeGaps, offerUpgrade } from "@/lib/usage";
 import { planValue, readBillingSummary, readPlanCatalog } from "@/lib/server/plans";
+import { readCreditAccount } from "@/lib/server/credits";
 import { readUsageSummary } from "@/lib/server/usage";
 import "../../app-pages-g4.css";
 
@@ -20,6 +23,11 @@ const FAILED_READ = { state: "failed" as const };
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
+
+export async function generateMetadata() {
+  const { t } = await getDictionary();
+  return { title: `${t.usage.title} · ${t.brand.name}` };
+}
 
 /**
  * The Usage page: how much of the plan's credits this billing period has
@@ -39,7 +47,13 @@ export default async function UsagePage() {
   if (!isSupabaseConfigured) return <NotConfigured />;
   const { t, locale } = await getDictionary();
   const [org, supabase] = await Promise.all([getOrgContext(), createClient()]);
-  const header = <PageHeader icon="usage" title={t.usage.title} subtitle={t.usage.subtitle} actions={<CreditsLink />} />;
+  const header = (
+    <>
+      <ScrollToHash />
+      <RestoreReadReloadFocus fallbackFocusId={USAGE_HEADING} />
+      <PageHeader icon="usage" title={t.usage.title} subtitle={t.usage.subtitle} actions={<CreditsLink />} titleFocusId={USAGE_HEADING} />
+    </>
+  );
   const note = (text: React.ReactNode) => (
     <div className="rhythm ns-open g4">
       {header}
@@ -64,10 +78,12 @@ export default async function UsagePage() {
     );
   }
 
-  const [usageRead, catalogRead, billingRead] = await Promise.all([
+  const packAccess = siteBuyAccess(orgId, role);
+  const [usageRead, catalogRead, billingRead, creditRead] = await Promise.all([
     readUsageSummary(supabase, orgId).catch(() => FAILED_READ),
     readPlanCatalog(supabase).catch(() => FAILED_READ),
     readBillingSummary(supabase, orgId).catch(() => FAILED_READ),
+    packAccess === "allowed" ? readCreditAccount(supabase, orgId).catch(() => null) : null,
   ]);
 
   if (usageRead.state === "unsupported") return note(t.usage.notMigrated);
@@ -76,7 +92,7 @@ export default async function UsagePage() {
       <div className="rhythm ns-open g4">
         {header}
         <div className="panel p-4">
-          <ErrorState compact message={t.usage.readFailed} />
+          <ErrorState compact message={t.usage.readFailed} retryFocusId={USAGE_HEADING} reloadIfStalled />
         </div>
       </div>
     );
@@ -96,11 +112,12 @@ export default async function UsagePage() {
   }
 
   const matrix = sitePlanMatrix(planValue(catalogRead), locale, orgId);
-  // The same two rules the Credits page uses to show packs and plan cards, so
-  // a link here never points at a section that is not there.
-  const canBuy = siteBuyAccess(orgId, role) === "allowed";
-  const planAccess = billingRead.state === "failed" ? "hidden" : subscribeAccess(orgId, role, matrix, planValue(billingRead));
-  const canUpgrade = planAccess !== "hidden" && offerUpgrade(summary, matrix);
+  // Credits needs a readable balance to offer packs and a billing summary to render the plans panel.
+  const canBuy = Boolean(creditRead?.account);
+  // A balance that could not be read (an error, or a read that threw) is a failure to show, not a quiet "no packs".
+  const creditsReadFailed = packAccess === "allowed" && (creditRead === null || creditRead.failed);
+  const planAccess = billingRead.state === "ok" ? subscribeAccess(orgId, role, matrix, billingRead.value) : "hidden";
+  const canUpgrade = (planAccess === "allowed" || planAccess === "manage") && offerUpgrade(summary, matrix);
 
   return (
     <div className="rhythm ns-open g4">
@@ -111,6 +128,7 @@ export default async function UsagePage() {
         orgId={orgId}
         canChange={atLeast(role, "admin")}
         canBuy={canBuy}
+        creditsReadFailed={creditsReadFailed}
         canUpgrade={canUpgrade}
         gaps={freeGaps(matrix)}
       />

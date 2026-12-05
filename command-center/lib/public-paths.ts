@@ -142,6 +142,9 @@ export const PUBLIC_API_PREFIX = "/api/v1";
  */
 export const PAGE_VIEW_PATH = "/api/pv";
 
+/** The local container probe returns an empty readiness response. */
+const WEB_HEALTH_PATH = "/api/health";
+
 /** The MCP endpoint (Streamable HTTP): the same bearer keys, exactly this path. */
 export const MCP_PATH = "/api/mcp";
 
@@ -163,6 +166,7 @@ export function isOAuthPublicPath(pathname: string): boolean {
 export function isPublicApiPath(pathname: string): boolean {
   return (
     pathname === PAGE_VIEW_PATH ||
+    pathname === WEB_HEALTH_PATH ||
     pathname === PUBLIC_API_PREFIX ||
     pathname.startsWith(PUBLIC_API_PREFIX + "/") ||
     pathname === MCP_PATH ||
@@ -196,7 +200,8 @@ export const PUBLIC_FONT_PATHS = [
   "/fonts/onest-latin-ext-v1.woff2",
   "/fonts/onest-cyrillic-v1.woff2",
   "/fonts/onest-cyrillic-ext-v1.woff2",
-  // The display face (Unbounded, OFL; brand/og-fonts/OFL-Unbounded.txt), for display headings only (app/tokens.css).
+  // The former display face (Unbounded, OFL; brand/og-fonts/OFL-Unbounded.txt). No stylesheet names it since 2026-11-22
+  // (app/fonts.css); its files stay until the owner decides, and stay public so an old cached page never hits /login for one.
   "/fonts/unbounded-latin-v1.woff2",
   "/fonts/unbounded-latin-ext-v1.woff2",
   "/fonts/unbounded-cyrillic-v1.woff2",
@@ -208,17 +213,6 @@ export const CRITICAL_FONT_PATHS = {
   en: ["/fonts/onest-latin-v1.woff2"],
   uz: ["/fonts/onest-latin-v1.woff2"],
   ru: ["/fonts/onest-latin-v1.woff2", "/fonts/onest-cyrillic-v1.woff2"],
-} as const satisfies Record<"en" | "ru" | "uz", readonly (typeof PUBLIC_FONT_PATHS)[number][]>;
-
-/**
- * The display face's first-paint files, preloaded only by a page whose first screen sets a display heading
- * (components/site/fonts.ts preloadDisplayFont). Every other page lets unicode-range fetch it on demand, so
- * an app screen never pays 50 KB for a face it does not show. Digits live in the Latin file, so Russian needs both.
- */
-export const DISPLAY_FONT_PATHS = {
-  en: ["/fonts/unbounded-latin-v1.woff2"],
-  uz: ["/fonts/unbounded-latin-v1.woff2"],
-  ru: ["/fonts/unbounded-latin-v1.woff2", "/fonts/unbounded-cyrillic-v1.woff2"],
 } as const satisfies Record<"en" | "ru" | "uz", readonly (typeof PUBLIC_FONT_PATHS)[number][]>;
 
 export function isPublicFontPath(pathname: string): boolean {

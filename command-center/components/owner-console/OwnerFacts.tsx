@@ -1,8 +1,11 @@
 import Link from "next/link";
+import { OwnerTableScroll } from "./OwnerTableScroll";
 import type { OwnerConsoleDictionary } from "@/lib/i18n/owner-console/en";
 import type { Fact } from "@/lib/owner-console/facts-types";
 import type { When } from "@/lib/owner-console/facts-view";
+import { ownerTrendHref, type TrendRange } from "@/lib/owner-console/trend";
 import { fill, tashkentDateTime } from "@/lib/owner-analytics/format";
+import { mfaVerifyUrl } from "@/lib/security/admin-mfa";
 
 /**
  * The pieces every Owner Console page draws its figures with. Server-safe and data-free: a page reads the owner's facts on
@@ -53,12 +56,47 @@ export function Count({ n, f, format }: { n: number | null; f: F; format: (v: nu
   return n === null ? <Tag state="unknown" f={f} /> : <span className="oc-val">{format(n)}</span>;
 }
 
-export function Kpi({ label, children, hint }: { label: string; children: React.ReactNode; hint?: React.ReactNode }) {
+function trendPoints(trend?: readonly (number | null)[]) {
+  if (!trend || trend.length < 2) return null;
+  const values = trend.filter((value): value is number => value !== null && Number.isFinite(value));
+  if (values.length !== trend.length) return null;
+  const floor = Math.min(...values);
+  const range = Math.max(...values) - floor;
+  return range > 0 ? values.map((value, i) => `${i * 78 / (values.length - 1) + 1},${29 - (value - floor) / range * 26}`).join(" ") : null;
+}
+
+function drawTrend(line: string, className?: string) {
   return (
-    <div className="oc-kpi">
-      <dt className="oc-kpi-label">{label}</dt>
+    <svg className={className} viewBox="0 0 80 32" fill="none" aria-hidden>
+      <polygon points={`1,32 ${line} 79,32`} fill="currentColor" opacity=".15" />
+      <polyline points={line} stroke="currentColor" strokeWidth="1.6" vectorEffect="non-scaling-stroke" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function OwnerTrendDrawing({ trend, className }: { trend?: readonly (number | null)[]; className?: string }) {
+  const line = trendPoints(trend);
+  return line ? drawTrend(line, className) : null;
+}
+
+export function Kpi({ label, children, hint, icon, trend, tone }: {
+  label: string;
+  children: React.ReactNode;
+  hint?: React.ReactNode;
+  icon?: React.ReactNode;
+  trend?: readonly (number | null)[];
+  tone?: "ok" | "warn" | "fail";
+}) {
+  const line = trendPoints(trend);
+  return (
+    <div className="oc-kpi" data-tone={tone} data-trend={line ? "true" : undefined}>
+      <dt className="oc-kpi-label">
+        {icon && <span className="oc-kpi-ic" aria-hidden>{icon}</span>}
+        {label}
+      </dt>
       <dd className="oc-kpi-value">{children}</dd>
       {hint && <dd className="oc-kpi-hint">{hint}</dd>}
+      {line && <dd className="oc-kpi-spark" aria-hidden>{drawTrend(line)}</dd>}
     </div>
   );
 }
@@ -94,17 +132,18 @@ export function AsOf({ iso, f }: { iso: string; f: F }) {
 }
 
 /** The facts could not be built for this session: say which, and the way out. Nothing else is drawn. */
-export function FactsUnavailable({ kind, f, verifyHref, retryHref }: { kind: "second_factor" | "failed"; f: F; verifyHref: string; retryHref: string }) {
+export function FactsUnavailable({ kind, f, route, range }: { kind: "second_factor" | "failed"; f: F; route: string; range: TrendRange }) {
+  const returnTo = ownerTrendHref(route, range);
   return (
     <section className="oc-card" role="alert">
       <p className="oc-note">{kind === "second_factor" ? f.needsSecondFactor : f.loadFailed}</p>
       <div className="oc-actions">
         {kind === "second_factor" ? (
-          <Link className="btn-quiet" href={verifyHref}>
+          <Link className="btn-quiet" href={mfaVerifyUrl(returnTo)}>
             {f.verify}
           </Link>
         ) : (
-          <a className="btn-quiet" href={retryHref}>
+          <a className="btn-quiet" href={returnTo}>
             {f.retry}
           </a>
         )}
@@ -114,9 +153,16 @@ export function FactsUnavailable({ kind, f, verifyHref, retryHref }: { kind: "se
 }
 
 /** A table that scrolls inside its card at phone width instead of pushing the page sideways. */
-export function Table({ caption, head, children }: { caption: string; head: string[]; children: React.ReactNode }) {
+export function Table({
+  caption, head, children, scrollRef,
+}: {
+  caption: string;
+  head: string[];
+  children: React.ReactNode;
+  scrollRef?: React.Ref<HTMLDivElement>;
+}) {
   return (
-    <div className="oc-table-wrap" role="region" aria-label={caption} tabIndex={0}>
+    <OwnerTableScroll caption={caption} scrollRef={scrollRef}>
       <table className="oc-table">
         <caption className="sr-only">{caption}</caption>
         <thead>
@@ -130,7 +176,7 @@ export function Table({ caption, head, children }: { caption: string; head: stri
         </thead>
         <tbody>{children}</tbody>
       </table>
-    </div>
+    </OwnerTableScroll>
   );
 }
 

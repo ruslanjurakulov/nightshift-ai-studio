@@ -24,7 +24,10 @@ COMPOSE = DEPLOY / "docker-compose.yml"
 DOCKERFILE = APP / "Dockerfile"
 
 SOURCE_SUFFIXES = {".ts", ".tsx", ".js", ".mjs", ".cjs"}
-SKIP_DIRS = {"node_modules", ".next", "tests", "out", "build"}
+# e2e/ and playwright.config.ts are the opt-in live smoke suite (PR #888): it runs on a developer machine against the
+# deployed site and reads BASE_URL there, never on the server, so the server env template must not have to list it.
+SKIP_DIRS = {"node_modules", ".next", "tests", "e2e", "out", "build"}
+SKIP_FILES = {"vitest.config.ts", "playwright.config.ts"}
 
 # Set by the Dockerfile itself (build or runtime); not something an operator sets.
 BUILD_ONLY = {"NEXT_OUTPUT", "NODE_ENV"}
@@ -50,7 +53,7 @@ def app_sources():
             continue
         if path.suffix not in SOURCE_SUFFIXES or path.name.endswith((".test.ts", ".test.tsx")):
             continue
-        if path.name == "vitest.config.ts":
+        if path.name in SKIP_FILES:
             continue
         yield path
 
@@ -909,6 +912,33 @@ class ComposeBrandScanProfileTests(unittest.TestCase):
     def test_the_other_services_do_not_name_its_env_file(self):
         for name in ("web", "caddy"):
             self.assertNotIn(".env.brandscan", json.dumps(self.config["services"][name]))
+
+
+class FilmWorkerWhisperFolderTests(unittest.TestCase):
+    """S4_GAPS G1: the film-worker inherits the image's Whisper folder; compose must not point it anywhere else."""
+
+    def service_block(self, name):
+        text = COMPOSE.read_text(encoding="utf-8")
+        m = re.search(r"^  " + re.escape(name) + r":\n(.*?)(?=^  [a-z][a-z0-9-]*:\n|^[a-z])", text, re.M | re.S)
+        self.assertIsNotNone(m, name)
+        return m.group(1)
+
+    def test_no_service_overrides_the_whisper_folder_or_its_cache_root(self):
+        keys = compose_environment_keys()
+        self.assertNotIn("NIGHTSHIFT_WHISPER_DIR", keys)
+        self.assertNotIn("XDG_CACHE_HOME", keys)
+
+    def test_the_worker_env_file_does_not_set_it_either(self):
+        # The film-worker reads deploy/.env.worker.example's keys through its env_file, which would override the image ENV.
+        text = (DEPLOY / ".env.worker.example").read_text(encoding="utf-8")
+        for name in ("NIGHTSHIFT_WHISPER_DIR", "XDG_CACHE_HOME"):
+            self.assertNotRegex(text, r"(?m)^\s*#?\s*" + name + r"\s*=", name)
+
+    def test_the_film_worker_runs_the_worker_image_that_sets_it(self):
+        block = self.service_block("film-worker")
+        self.assertIn("image: nightshift-worker:latest", block)
+        self.assertIn("user: \"1000:1000\"", block)
+        self.assertRegex((ROOT / "Dockerfile.worker").read_text(), r"(?m)^ENV NIGHTSHIFT_WHISPER_DIR=/opt/whisper-cache/whisper$")
 
 
 if __name__ == "__main__":

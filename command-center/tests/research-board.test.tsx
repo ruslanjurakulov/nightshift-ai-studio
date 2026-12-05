@@ -8,14 +8,15 @@
  * says a result it did not get); the attribution and the Terms of Service link going missing; a locale missing a string.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 
 const refresh = vi.fn();
 const push = vi.fn();
+const router = { push, refresh, back: vi.fn(), replace: vi.fn(), prefetch: vi.fn() };
 vi.mock("next/navigation", () => ({
   usePathname: () => "/chronos/research",
-  useRouter: () => ({ push, refresh, back: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
+  useRouter: () => router,
 }));
 
 import { I18nProvider } from "@/lib/i18n/context";
@@ -71,9 +72,81 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+describe("Research monitoring", () => {
+  it("checks again after a hidden tab returns and clears the fallback between refreshes", () => {
+    vi.useFakeTimers();
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    const pending = props({
+      own: parsePanel(answer("refreshing", null, { last_request: { status: "running" } }), parseOwn),
+    });
+    const view = show(pending);
+
+    act(() => vi.advanceTimersByTime(330_000));
+    expect(refresh).not.toHaveBeenCalled();
+    expect(screen.queryByText(en.stillWaiting)).toBeNull();
+
+    visibility.mockReturnValue("visible");
+    fireEvent(document, new Event("visibilitychange"));
+    expect(refresh).toHaveBeenCalledTimes(1);
+
+    act(() => vi.advanceTimersByTime(40 * 8_000));
+    expect(refresh).toHaveBeenCalledTimes(40);
+    expect(screen.getByText(en.stillWaiting)).toBeTruthy();
+
+    view.rerender(<I18nProvider locale="en"><ResearchBoard {...props()} /></I18nProvider>);
+    view.rerender(<I18nProvider locale="en"><ResearchBoard {...pending} /></I18nProvider>);
+    expect(screen.queryByText(en.stillWaiting)).toBeNull();
+    act(() => vi.advanceTimersByTime(8_000));
+    expect(refresh).toHaveBeenCalledTimes(41);
+  });
+});
+
+describe("AI planning from research", () => {
+  it("links each section with evidence to its own editable draft in the same channel", () => {
+    show(props({
+      canPlanWithAI: true,
+      competitors: parsePanel(answer("ok", { competitors: [{ id: "rival", status: "resolved",
+        channel: { youtube_channel_id: UC, title: "Rival", video_count: 3 }, videos: [] }] }), parseCompetitors),
+      themes: parsePanel(answer("ok", { total_comments: 18 }, { source: "nightshift" }), parseThemes),
+    }));
+    const sections = { "research-own": "channel-analytics", "research-competitors": "competitor-research", "research-themes": "audience-themes" };
+    for (const [section, starter] of Object.entries(sections)) {
+      const link = within(screen.getByTestId(section)).getByRole("link", { name: /Plan with AI/ });
+      expect(link.getAttribute("href")).toBe(`/chronos/studio?ai=new&starter=${starter}`);
+    }
+    expect(within(screen.getByTestId("research-topic")).queryByRole("link", { name: /Plan with AI/ })).toBeNull();
+  });
+
+  it("offers no starter for unavailable analytics, unresolved competitors, or a zero-comment sample", () => {
+    show(props({
+      canPlanWithAI: true,
+      own: unreadPanel(false),
+      competitors: parsePanel(answer("refreshing", { competitors: [{ id: "pending", status: "pending" }] }), parseCompetitors),
+      themes: parsePanel(answer("ok", { total_comments: 0 }), parseThemes),
+    }));
+    expect(screen.queryByRole("link", { name: /Plan with AI/ })).toBeNull();
+  });
+
+  it("offers no planning action when the server has not enabled it for this viewer", () => {
+    show(props({ canEdit: false, canPlanWithAI: false }));
+    expect(screen.queryByRole("link", { name: /Plan with AI/ })).toBeNull();
+  });
 });
 
 describe("numbers as YouTube reported them", () => {
+  it("keeps stable fragment targets for all three AI answer sources", () => {
+    show(props());
+    for (const id of ["research-own", "research-competitors", "research-themes"]) {
+      const section = screen.getByTestId(id);
+      expect(section.id).toBe(id);
+      expect(section.getAttribute("tabindex")).toBe("-1");
+    }
+  });
+
   it("draws raw counts, hidden as hidden, unknown as not reported, and when they were fetched", () => {
     show(props());
     const own = screen.getByTestId("research-own");
@@ -132,7 +205,7 @@ describe("a panel without numbers says why", () => {
     // One alert for the page, with a way to try again, not one per panel.
     const alerts = screen.getAllByRole("alert");
     expect(alerts.length).toBe(1);
-    fireEvent.click(within(alerts[0]).getByRole("button", { name: en.tryAgain }));
+    fireEvent.click(screen.getByRole("button", { name: en.tryAgain }));
     expect(refresh).toHaveBeenCalled();
   });
 
@@ -142,11 +215,42 @@ describe("a panel without numbers says why", () => {
     expect(screen.queryByTestId("research-own")).toBeNull();
   });
 
-  it("Refresh is disabled, and looks it, while a refresh is running", () => {
+  it("blocks a queue request but keeps Refresh focusable while a refresh is running", () => {
+    const fetcher = vi.fn();
+    vi.stubGlobal("fetch", fetcher);
     show(props({ own: parsePanel({ ...ownOk, status: "refreshing" }, parseOwn) }));
-    const b = within(screen.getByTestId("research-own")).getByRole("button", { name: /Refresh/ }) as HTMLButtonElement;
-    expect(b.disabled).toBe(true);
-    expect(b.className).toContain("disabled:opacity-50");
+    const refreshButton = within(screen.getByTestId("research-own")).getByRole("button", { name: /Refresh/ }) as HTMLButtonElement;
+    expect(refreshButton.disabled).toBe(false);
+    expect(refreshButton.getAttribute("aria-disabled")).toBe("true");
+    expect(refreshButton.className).toContain("aria-disabled:opacity-50");
+    fireEvent.click(refreshButton);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("keeps focus while a refresh request is pending and can retry after failure", async () => {
+    let respond!: (response: Response) => void;
+    const fetcher = vi.fn()
+      .mockImplementationOnce(() => new Promise<Response>((resolve) => { respond = resolve; }))
+      .mockImplementationOnce(() => json({ status: "queued" }));
+    vi.stubGlobal("fetch", fetcher);
+    show(props());
+
+    const refreshButton = within(screen.getByTestId("research-own")).getByRole("button", { name: /Refresh/ });
+    refreshButton.focus();
+    fireEvent.click(refreshButton);
+    fireEvent.click(refreshButton);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(refreshButton.getAttribute("aria-busy")).toBe("true");
+    expect(document.activeElement).toBe(refreshButton);
+
+    respond(new Response(JSON.stringify({ error: "failed" }), { status: 503 }));
+    expect(await screen.findByText(en.errors.failed)).toBeTruthy();
+    expect(document.activeElement).toBe(refreshButton);
+    expect(refreshButton.getAttribute("aria-disabled")).toBeNull();
+
+    fireEvent.click(refreshButton);
+    expect(await screen.findByText(en.queued)).toBeTruthy();
+    expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
   it("refreshing says it is refreshing, with the numbers it already has", () => {
@@ -199,6 +303,30 @@ describe("competitors", () => {
     expect(refresh).toHaveBeenCalled();
   });
 
+  it("keeps the add control focusable and preserves a newer draft after a delayed response", async () => {
+    let accept!: (value: Response) => void;
+    const fetchMock = vi.fn(() => new Promise<Response>((resolve) => { accept = resolve; }));
+    vi.stubGlobal("fetch", fetchMock);
+    show(props());
+
+    const field = screen.getByLabelText(en.competitors.label) as HTMLInputElement;
+    fireEvent.change(field, { target: { value: "@rival" } });
+    const add = screen.getByRole("button", { name: en.competitors.add });
+    add.focus();
+    fireEvent.click(add);
+    fireEvent.submit(add.closest("form")!);
+    expect(add.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(add);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    field.focus();
+    fireEvent.change(field, { target: { value: "@another" } });
+    accept(new Response(JSON.stringify({ ok: true })));
+    expect(await screen.findByText(en.competitors.added)).toBeTruthy();
+    expect(field.value).toBe("@another");
+    expect(document.activeElement).toBe(field);
+  });
+
   it("a viewer sees the list but every control is disabled", () => {
     show(props({ canEdit: false, competitors: parsePanel(list, parseCompetitors) }));
     expect(screen.getByText(en.viewerOnly)).toBeTruthy();
@@ -209,6 +337,16 @@ describe("competitors", () => {
 });
 
 describe("refresh and topic search", () => {
+  it("describes empty research panels for a viewer with disabled editor controls", () => {
+    show(props({ canEdit: false, own: parsePanel(answer("no_data", null, { fetched_at: null }), parseOwn) }));
+    const own = within(screen.getByTestId("research-own"));
+    expect(own.getByText(en.status.no_data_viewer)).toBeTruthy();
+    expect(own.queryByText(en.status.no_data)).toBeNull();
+    expect((own.getByRole("button", { name: /Refresh/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(within(screen.getByTestId("research-competitors")).getByText(en.competitors.emptyViewer)).toBeTruthy();
+    expect(within(screen.getByTestId("research-topic")).getByText(en.topic.emptyViewer)).toBeTruthy();
+  });
+
   it("a refresh press says it was asked; a refusal says why", async () => {
     const fetchMock = vi.fn()
       .mockImplementationOnce(() => json({ ok: true, status: "queued", request_id: 1 }))
@@ -231,6 +369,31 @@ describe("refresh and topic search", () => {
     await waitFor(() => expect(screen.getByText(en.errors.daily_limit)).toBeTruthy());
   });
 
+  it("preserves a return to the conversation when searching for another topic", async () => {
+    const conversation = "aaaaaaaa-0000-4000-8000-000000000001";
+    vi.stubGlobal("fetch", vi.fn(() => json({ ok: true, status: "queued" })));
+    show(props({ conversation }));
+    fireEvent.change(screen.getByLabelText(en.topic.label), { target: { value: "deep sea" } });
+    fireEvent.click(screen.getByRole("button", { name: en.topic.search }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith(
+      `/chronos/research?topic=deep+sea&conversation=${conversation}`, { scroll: false },
+    ));
+  });
+
+  it("opens recent topics in the same conversation and reflects the current URL in the form", () => {
+    const conversation = "aaaaaaaa-0000-4000-8000-000000000001";
+    const topic = parsePanel(answer("ok", { topic: "deep sea", recent_topics: [{ topic: "planet gardens" }], channels: [] }), parseTopic);
+    const view = show(props({ conversation, topic, topicQuery: "deep sea" }));
+    const field = screen.getByLabelText(en.topic.label) as HTMLInputElement;
+    expect(field.value).toBe("deep sea");
+    expect(screen.getByRole("link", { name: "planet gardens" }).getAttribute("href")).toBe(
+      `/chronos/research?topic=planet+gardens&conversation=${conversation}`,
+    );
+
+    view.rerender(<I18nProvider locale="en"><ResearchBoard {...props({ conversation, topic, topicQuery: "planet gardens" })} /></I18nProvider>);
+    expect(field.value).toBe("planet gardens");
+  });
+
   it("topic results keep YouTube's order and link the channel on YouTube", () => {
     const res = answer("ok", { topic: "deep sea", recent_topics: [{ topic: "deep sea", fetched_at: null }], channels: [
       { youtube_channel_id: UC, title: "Second by views", subscriber_count: 10, subscribers_hidden: false, view_count: 1, video_count: 1 },
@@ -251,7 +414,10 @@ describe("fix round", () => {
     const list = answer("ok", { max: 20, competitors: [{ id: "33333333-3333-4333-8333-333333333333", input_ref: UC, status: "resolved",
       videos: [], channel: { youtube_channel_id: UC, title: "Rival", subscriber_count: 1, subscribers_hidden: false, view_count: 1, video_count: 1 } }] });
     show(props({ own, competitors: parsePanel(list, parseCompetitors) }));
-    expect(screen.getAllByTestId("research-privacy").map((x) => x.textContent)).toEqual([en.own.privacy.private, en.own.privacy.unknown]);
+    const visibility = screen.getAllByTestId("research-privacy");
+    expect(visibility.map((item) => item.textContent)).toEqual([en.own.privacy.private, en.own.privacy.unknown]);
+    expect(visibility.map((item) => [item.previousElementSibling?.tagName, item.previousElementSibling?.textContent]))
+      .toEqual([["DT", en.own.visibility], ["DT", en.own.visibility]]);
     expect(screen.getByText(en.competitors.publicOnly)).toBeTruthy();
   });
 
@@ -333,5 +499,40 @@ describe("every locale", () => {
       expect(screen.getByRole("heading", { name: title })).toBeTruthy();
     }
     expect(document.body.textContent).not.toMatch(/\{[a-z]+\}/);
+  });
+});
+
+describe("reading research status after polling stops", () => {
+  it("offers a viewer one read-only check, including when another panel failed to load", () => {
+    vi.useFakeTimers();
+    const visible = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    const fetcher = vi.fn();
+    vi.stubGlobal("fetch", fetcher);
+    try {
+      const pending = props({
+        canEdit: false,
+        own: parsePanel(answer("refreshing", null, { last_request: { status: "running" } }), parseOwn),
+      });
+      const view = show(pending);
+      act(() => vi.advanceTimersByTime(330_000));
+      refresh.mockClear();
+
+      expect(screen.getByText(en.stillWaiting)).toBeTruthy();
+      const check = screen.getByRole("button", { name: en.checkStatus });
+      fireEvent.click(check);
+      expect(refresh).toHaveBeenCalledTimes(1);
+      expect(fetcher).not.toHaveBeenCalled();
+
+      view.rerender(<I18nProvider locale="en"><ResearchBoard {...pending} topic={unreadPanel(false)} /></I18nProvider>);
+      expect(screen.getAllByRole("button", { name: en.checkStatus })).toHaveLength(1);
+      expect(screen.queryByRole("button", { name: en.tryAgain })).toBeNull();
+      expect(screen.getByRole("alert").textContent).toContain(en.pageError);
+
+      view.rerender(<I18nProvider locale="en"><ResearchBoard {...props({ canEdit: false })} /></I18nProvider>);
+      expect(screen.queryByRole("button", { name: en.checkStatus })).toBeNull();
+    } finally {
+      visible.mockRestore();
+      vi.useRealTimers();
+    }
   });
 });

@@ -3,6 +3,7 @@ import { isSupabaseConfigured } from "@/lib/config";
 import { NotConfigured } from "@/components/NotConfigured";
 import { PageHeader } from "@/components/PageHeader";
 import { Note } from "@/components/g3/Section";
+import { ErrorState } from "@/components/ReadError";
 import { CommentInbox, type InboxPrice } from "@/components/inbox/CommentInbox";
 import { getChannelContext } from "@/lib/channels-server";
 import { scopeQuery } from "@/lib/channels";
@@ -42,6 +43,12 @@ export default async function InboxPage() {
   const { t } = await getDictionary();
   const { channels, scope } = await getChannelContext();
   const header = <PageHeader icon="inbox" title={t.inbox.title} subtitle={t.inbox.subtitle} />;
+  const readError = (
+    <div className="rhythm ns-open stagger-enter">
+      {header}
+      <ErrorState message={t.inbox.readFailed} retryFocusId="main" />
+    </div>
+  );
   const supabase = await createClient();
   if (!supabase) return <NotConfigured />;
 
@@ -49,10 +56,11 @@ export default async function InboxPage() {
     .order("published_at", { ascending: false, nullsFirst: false })
     .limit(INBOX_LIMITS.listMax);
   if (res.error) {
+    if (!isMissingRelation(res.error)) return readError;
     return (
       <div className="rhythm ns-open stagger-enter">
         {header}
-        <Note>{isMissingRelation(res.error) ? t.inbox.notEnabled : t.inbox.readFailed}</Note>
+        <Note>{t.inbox.notEnabled}</Note>
       </div>
     );
   }
@@ -73,14 +81,7 @@ export default async function InboxPage() {
     posts = await supabase.from("reply_posts").select(POST_COLUMNS_0081).in("comment_id", ids).limit(400);
   }
   // A read that failed is unknown: the page says so rather than showing comments with no state.
-  if (drafts?.error || intents?.error || posts?.error) {
-    return (
-      <div className="rhythm ns-open stagger-enter">
-        {header}
-        <Note>{t.inbox.readFailed}</Note>
-      </div>
-    );
-  }
+  if (drafts?.error || intents?.error || posts?.error) return readError;
 
   const videoTitles: Record<string, string> = {};
   for (const v of (Array.isArray(videos?.data) ? videos.data : []) as Array<{ video_id?: unknown; title?: unknown }>) {

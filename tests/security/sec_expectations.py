@@ -177,6 +177,7 @@ TABLES: Dict[str, Kind] = {
     # probe runs are the operator's evidence
     "model_registry": Public(),
     "model_probe_runs": Platform(),
+    "model_terms_acceptance": Service(),
     # creative generations (0036) and their provider cost (0037: operator economics)
     "creative_jobs": Org(),
     "creative_job_events": Org(),
@@ -388,6 +389,9 @@ FUNCTIONS: Dict[str, Tuple[bool, bool]] = {
     # what a video costs in credits, for the public price pages (0089)
     "public_video_rates": PRICE_LIST,
     "model_registry_admin": USER,
+    "model_terms_acceptance_admin": USER,
+    "owner_accept_model_terms": USER,
+    "owner_revoke_model_terms": USER,
     "record_model_probe": SERVICE,
     "sync_model_registry": SERVICE,
     # creative jobs (0036): members quote / create / cancel; the worker runs them
@@ -417,6 +421,9 @@ FUNCTIONS: Dict[str, Tuple[bool, bool]] = {
     # the source of a job it holds and attaches the job's library outputs
     "creative_source_problem": SERVICE,
     "creative_job_source": SERVICE,
+    "creative_job_source_checked": SERVICE,
+    "creative_job_segment_source": SERVICE,
+    "video_edit_valid_range": SERVICE,
     "attach_creative_job_assets": SERVICE,
     # voice tools (0050): a recording's length prices the job; read inside
     # creative_price only, never through the API
@@ -804,6 +811,8 @@ sec_owner_brain_0197.extend(TABLES, FUNCTIONS)
 import sec_ai_chat_0199  # noqa: E402
 
 sec_ai_chat_0199.extend(TABLES, FUNCTIONS)
+# Migration 0261 returns only the author’s request state through the public invoker wrapper.
+FUNCTIONS["ai_chat_research_attempt"] = USER
 
 # Migration 0201 (the customer's Nightshift Brain dashboard facts): tests/security/sec_brain_org_facts_0201.py
 import sec_brain_org_facts_0201  # noqa: E402
@@ -820,3 +829,117 @@ sec_research_0202.extend(TABLES, FUNCTIONS)
 import sec_owner_ai_0203  # noqa: E402
 
 sec_owner_ai_0203.extend(TABLES, FUNCTIONS)
+
+# Migration 0208 (the database's country gate for Google models): geo_claim_country reads the web server's signed claim from the
+# request headers for the gate trigger. No API role may call it, service_role included: a caller who could ask it directly could
+# probe which claims the database accepts (tests/test_geo_gate_image_size_migration.py pins the revoke).
+FUNCTIONS.update({"geo_claim_country": SERVICE})
+
+# Migration 0209 (the owner's Nightshift AI conversation history): tests/security/sec_owner_ai_history_0209.py
+import sec_owner_ai_history_0209  # noqa: E402
+
+sec_owner_ai_history_0209.extend(TABLES, FUNCTIONS)
+
+# Migration 0214 (does a film's voice model speak the film's language): tests/security/sec_voice_language_0214.py
+import sec_voice_language_0214  # noqa: E402
+
+sec_voice_language_0214.extend(TABLES, FUNCTIONS)
+
+# Migration 0211 (one storyboard plan at a time per Nightshift AI conversation): tests/security/sec_ai_chat_plan_0211.py
+import sec_ai_chat_plan_0211  # noqa: E402
+
+sec_ai_chat_plan_0211.extend(TABLES, FUNCTIONS)
+
+# Migration 0219 (the operator route for connected assistants, the ByteDance refusal, the recorded exposure): three internal
+# helpers; tests/security/sec_operator_models_0219.py
+import sec_operator_models_0219  # noqa: E402
+
+sec_operator_models_0219.extend(TABLES, FUNCTIONS)
+
+# Migration 0212 (the recorded film sweep: one row per runner, film_sweep and film_sweep_status for the service role only):
+# tests/security/sec_film_sweep_0212.py
+import sec_film_sweep_0212  # noqa: E402
+
+sec_film_sweep_0212.extend(TABLES, FUNCTIONS)
+
+# Migration 0215 (Film Studio: archive a paused or cancelled film, resume a paused one; the worker's id kept out of members' reads):
+# tests/security/sec_film_resume_0215.py
+import sec_film_resume_0215  # noqa: E402
+
+sec_film_resume_0215.extend(TABLES, FUNCTIONS)
+
+# Migration 0224 (dated credit prices, owner decision D7): credit_price_schedule is the owner's, written in the SQL editor; RLS on, no
+# policy and no privilege for any API role, service_role included (tests/security/test_sec_dated_price_0224.py). credits_per_unit_now
+# is creative_price's internal reader: no API role may call it (the schedule's future rows are the owner's plans).
+TABLES.update({"credit_price_schedule": Service()})
+FUNCTIONS.update({"credits_per_unit_now": SERVICE})
+
+# Migration 0226 (only a member spends an organization's credits, on every path): tests/security/sec_org_spender_0226.py. No table and
+# no function of its own (twenty-eight bodies replaced, each keeping its entry above); the hook keeps the pattern every migration follows.
+import sec_org_spender_0226  # noqa: E402
+
+sec_org_spender_0226.extend(TABLES, FUNCTIONS)
+
+# Migration 0232 (one storyboard plan per film, its turns reserved at begin): tests/security/sec_film_lease_0232.py
+import sec_film_lease_0232  # noqa: E402
+
+sec_film_lease_0232.extend(TABLES, FUNCTIONS)
+
+# Migration 0230 (the country gate reads an allow-list vendor's own list, BR-S6-04): no table, no new function; 0208's trigger
+# function is replaced in place. tests/security/sec_geo_allowlist_0230.py
+import sec_geo_allowlist_0230  # noqa: E402
+
+sec_geo_allowlist_0230.extend(TABLES, FUNCTIONS)
+
+# Migration 0231 (cancel audit: a workflow step's job asks the run's rule, every cancel recorded, no browser-written cancel row):
+# tests/security/sec_cancel_audit_0231.py. No table and no function of its own.
+import sec_cancel_audit_0231  # noqa: E402
+
+sec_cancel_audit_0231.extend(TABLES, FUNCTIONS)
+
+# Migration 0228 (music per request, S6): no new table or function; creative_price and creative_params_problem stay internal.
+# tests/security/sec_music_per_request_0228.py
+import sec_music_per_request_0228  # noqa: E402
+
+sec_music_per_request_0228.extend(TABLES, FUNCTIONS)
+
+# Migration 0233 (nobody adds, re-roles or removes a person on the platform roster from a browser, BR-L-213): no table, no new
+# function; 0107's three roster functions become SERVICE. tests/security/sec_platform_roster_0233.py
+import sec_platform_roster_0233  # noqa: E402
+
+sec_platform_roster_0233.extend(TABLES, FUNCTIONS)
+
+# Migration 0238 (0142's CHECK narrowed: a country-listed row may go on sale with its vendor's allow-list, behind 0230's gate): no
+# table, no function. tests/security/sec_country_sale_0238.py
+import sec_country_sale_0238  # noqa: E402
+
+sec_country_sale_0238.extend(TABLES, FUNCTIONS)
+
+# Migration 0235 (Film Studio: the operator's preview models, in the operator's own organization only): two internal four-argument
+# overloads of 0166's film_check_model and 0171's film_model_problem, revoked from every API role. tests/security/sec_film_operator_preview_0235.py
+import sec_film_operator_preview_0235  # noqa: E402
+
+sec_film_operator_preview_0235.extend(TABLES, FUNCTIONS)
+
+# Migrations 0246 (film_takes / film_segments progress columns, two service-role writers) and 0248 (a members' median read of take
+# timings): tests/security/sec_take_progress_0246_0248.py
+import sec_take_progress_0246_0248  # noqa: E402
+
+sec_take_progress_0246_0248.extend(TABLES, FUNCTIONS)
+
+# 0247 advertises the private topic to an allowed Film Studio viewer.
+FUNCTIONS.update({"film_realtime_topic": USER})
+
+# 0258's rollout setter is for the SQL Editor only.
+FUNCTIONS.update({"set_film_studio_new_orgs_enabled": SERVICE})
+
+# 0257's source and request records are private even to the worker's table API.
+TABLES.update({"film_editor_cuts": Service(), "film_editor_import_requests": Service()})
+FUNCTIONS.update({
+    "film_editor_media_ready": SERVICE,  # internal only
+    "film_editor_cut_for": SERVICE,  # internal only
+    "film_record_editor_assembly": SERVICE,  # only service_role
+    "get_film_editor_cut": USER,
+    "import_film_editor_cut": USER,
+    "get_editor_film_source": USER,
+})

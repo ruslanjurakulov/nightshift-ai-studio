@@ -14,12 +14,10 @@ on:
       - "supabase/**"
       - "tests/security/**"
       - ".github/workflows/security.yml"
+  # Every main commit, unfiltered: deploy/require-green-ci.py waits for this run before Deploy web may ship the
+  # commit, and a filtered-out run would read as "did not run", never as "passed".
   push:
     branches: [main]
-    paths:
-      - "supabase/**"
-      - "tests/security/**"
-      - ".github/workflows/security.yml"
   workflow_dispatch:
 
 permissions:
@@ -28,7 +26,9 @@ permissions:
 jobs:
   rls:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # The lab took 14m16s on main (22 Nov) against a 15-minute cap, and 0218/0219 add about 310 tests: at 15 a passing run
+    # was cancelled as a timeout, which reads like a failure and hides the real result.
+    timeout-minutes: 30
 
     services:
       postgres:
@@ -58,7 +58,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Python 3.11
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
 

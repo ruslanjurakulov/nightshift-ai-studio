@@ -1,13 +1,15 @@
 import "server-only";
 import { existsSync } from "node:fs";
 import { createClient } from "@/lib/supabase/server";
-import { isCreditExempt, type PriceMap } from "@/lib/credits";
+import { isCreditExempt } from "@/lib/credits";
 import { readCreditAccount, readCreditPrices } from "@/lib/server/credits";
 import {
   DOWNLOAD_REQUEST_COLUMNS,
   coerceDownloadRequests,
   coerceMaster,
+  downloadPrices,
   type DownloadMaster,
+  type DownloadRates,
   type DownloadRequestRow,
 } from "@/lib/downloads";
 
@@ -30,15 +32,20 @@ export function downloadsDir(): string | null {
 export interface DownloadPanelData {
   /** 0030 applied and readable. */
   available: boolean;
+  /** A transient read failure, as opposed to an older schema without HD downloads. */
+  readFailed?: boolean;
   /** This host can serve HD files (the shared volume is mounted). */
   host: boolean;
   master: DownloadMaster | null;
-  prices: PriceMap;
+  prices: DownloadRates;
   requests: DownloadRequestRow[];
   /** Credits available to the video's organization (null = unknown). */
   balance: number | null;
   exempt: boolean;
 }
+
+/** 42P01 / PGRST205: no table; 42703 / PGRST204: no column. */
+const MISSING_SCHEMA = new Set(["42P01", "PGRST205", "42703", "PGRST204"]);
 
 /**
  * What the Download menu starts from, read as the signed-in user (RLS): the
@@ -56,6 +63,7 @@ export async function loadDownloads(videoId: string, channelId: string): Promise
     exempt: false,
   };
   const supabase = await createClient();
+  // No client is a deployment without a database: permanent, so "not available here", never a Retry that cannot succeed.
   if (!supabase) return empty;
   try {
     const [masterRes, reqRes, chRes, prices] = await Promise.all([
@@ -69,7 +77,12 @@ export async function loadDownloads(videoId: string, channelId: string): Promise
       supabase.from("channels").select("org_id").eq("channel_id", channelId).maybeSingle(),
       readCreditPrices(supabase),
     ]);
-    if (masterRes.error || reqRes.error) return empty;
+    const errors = [masterRes.error, reqRes.error].filter((error) => error !== null);
+    if (errors.length) {
+      // A missing table or column (an older schema) is the same permanent state as no client.
+      const missingSchema = errors.some((error) => MISSING_SCHEMA.has(error.code ?? ""));
+      return missingSchema ? empty : { ...empty, readFailed: true };
+    }
     const orgId = (chRes.data as { org_id?: string | null } | null)?.org_id ?? null;
     const exempt = isCreditExempt(orgId);
     let balance: number | null = null;
@@ -82,12 +95,12 @@ export async function loadDownloads(videoId: string, channelId: string): Promise
       ...empty,
       available: true,
       master: coerceMaster(masterRes.data),
-      prices: prices.prices,
+      prices: downloadPrices(prices.prices),
       requests: coerceDownloadRequests(reqRes.data),
       balance,
       exempt,
     };
   } catch {
-    return empty;
+    return { ...empty, readFailed: true };
   }
 }

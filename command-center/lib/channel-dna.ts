@@ -23,7 +23,7 @@
  * Unit-tested in tests/channel-dna.test.ts.
  */
 import { HOME_LANGUAGES } from "@/lib/home";
-import { VOICES } from "@/lib/ttsModels";
+import { VOICES } from "@/lib/voices";
 import { charLength, parseChannelRef, parseStyleId } from "@/lib/style-kits";
 import type { StudioPrefill } from "@/lib/creative/studio";
 import type { ChannelRow } from "@/lib/types";
@@ -92,7 +92,7 @@ export function languageValue(code: DnaLanguage): string {
   return HOME_LANGUAGES.find((l) => l.id === code)?.value ?? "English";
 }
 
-/** The language's own name ("O'zbek"), the same in every locale. */
+/** The language's own name ("Oʻzbek"), the same in every locale. */
 export function languageLabel(code: DnaLanguage): string {
   return HOME_LANGUAGES.find((l) => l.id === code)?.label ?? code;
 }

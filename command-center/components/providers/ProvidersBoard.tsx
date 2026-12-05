@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { Check } from "lucide-react";
 import { operatorFailureText } from "@/lib/setup-errors";
 import { postOperator } from "@/lib/operator-post";
@@ -13,7 +13,7 @@ import {
   PROVIDER_CATEGORIES,
   type ProviderCategory,
   type ProviderDef,
-} from "@/lib/providers";
+} from "@/lib/provider-types";
 
 /**
  * The Providers board: one card per external provider, grouped by capability.
@@ -118,6 +118,7 @@ function ProviderCard({
   onSaved: () => void;
 }) {
   const { t } = useI18n();
+  const rowId = useId();
   const [value, setValue] = useState("");
   const [state, setState] = useState<SaveState>("idle");
   const [errorKey, setErrorKey] = useState<"unauthorized" | "failed" | "invalid" | null>(null);
@@ -185,7 +186,7 @@ function ProviderCard({
       {dialog}
       <div className="g2-key-id">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          <h3 className="g2-strong">{provider.name}</h3>
+          <h3 id={rowId} className="g2-strong">{provider.name}</h3>
           <StatusLamp
             tone={configured ? "ok" : "idle"}
             label={configured ? t.providers.statusSet : t.providers.statusUnset}
@@ -250,6 +251,8 @@ function ProviderCard({
         </div>
         <button
           type="button"
+          id={`${rowId}-save`}
+          aria-labelledby={`${rowId}-save ${rowId}`}
           onClick={save}
           disabled={!canSave || !value.trim() || state === "saving"}
           className="btn-quiet shrink-0 disabled:opacity-40"

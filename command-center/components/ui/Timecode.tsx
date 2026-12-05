@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { formatCredits } from "@/lib/credits";
 import { formatNumber } from "@/lib/number-format";
 
@@ -22,6 +23,7 @@ export function Timecode({
   unknown = "—",
   label,
   className,
+  wrapGroups = false,
 }: {
   value: number | null | undefined;
   format?: TimecodeFormat;
@@ -36,13 +38,20 @@ export function Timecode({
   /** A spoken name when the figure alone would be read oddly ("1:05" → "1 minute 5 seconds"). */
   label?: string;
   className?: string;
+  /** Allow long formatted numbers to wrap at their grouping marks. */
+  wrapGroups?: boolean;
 }) {
   const known = typeof value === "number" && Number.isFinite(value);
   const text = known ? formatTimecode(value, format, { fps, locale }) : unknown;
   return (
-    <span className={`ns-tc${className ? ` ${className}` : ""}`} data-format={format} data-unknown={known ? undefined : "true"}>
+    <span
+      className={`ns-tc${className ? ` ${className}` : ""}`}
+      style={wrapGroups ? { whiteSpace: "normal" } : undefined}
+      data-format={format}
+      data-unknown={known ? undefined : "true"}
+    >
       {/* A span's aria-label is not reliably read, so a spoken form is real text. */}
-      <span aria-hidden={label ? true : undefined}>{text}</span>
+      <span aria-hidden={label ? true : undefined}>{known && wrapGroups ? <NumberGroups text={text} locale={locale} /> : text}</span>
       {known && unit && (
         <span className="ns-tc-unit" aria-hidden={label ? true : undefined}>
           {unit}
@@ -51,6 +60,20 @@ export function Timecode({
       {label && <span className="sr-only">{label}</span>}
     </span>
   );
+}
+
+/** Keep the final group and its decimals together when a figure wraps. */
+export function NumberGroups({ text, locale }: { text: string; locale: string }) {
+  const language = locale.toLowerCase().split(/[-_]/)[0];
+  const separator = language === "ru" || language === "uz" ? "\u00a0" : ",";
+  const groups = text.split(separator);
+  if (groups.length === 1) return text;
+  return groups.map((group, index) => (
+    <Fragment key={index}>
+      {index > 0 && <wbr />}
+      <span className="whitespace-nowrap">{group}{index < groups.length - 1 && separator}</span>
+    </Fragment>
+  ));
 }
 
 const pad = (n: number, w = 2) => String(Math.floor(n)).padStart(w, "0");

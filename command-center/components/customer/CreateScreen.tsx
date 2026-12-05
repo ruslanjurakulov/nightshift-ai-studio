@@ -28,6 +28,8 @@ import {
 import { Director } from "@/components/customer/Director";
 import { IDEA_PARAM, takeIdea } from "@/lib/site/idea-handoff";
 import { attachWords } from "@/lib/creative/attach";
+import { StudioExplore } from "@/components/studio/StudioExplore";
+import type { ExploreData } from "@/lib/creative/explore";
 import "@/components/studio/desk.css";
 import "@/components/customer/customer.css";
 
@@ -51,7 +53,7 @@ type TemplateState =
   | { state: "failed" };
 
 /**
- * The customer's Create screen (Krea/Higgsfield-style): the kind tabs, the prompt with its chips (model cards, format,
+ * The customer's Create screen (in the style of the leading studios): the kind tabs, the prompt with its chips (model cards, format,
  * length, quality, the reference "+"), a live price pill, the Director, and the results grid.
  *
  * Everything that prices or spends is the existing composer (components/studio/GeneratePanel): it asks the server's
@@ -73,6 +75,7 @@ export function CreateScreen({
   templateSlug = null,
   bottomBar = true,
   idea = false,
+  explore = null,
 }: {
   orgId: string;
   models: StudioModel[];
@@ -87,6 +90,9 @@ export function CreateScreen({
   bottomBar?: boolean;
   /** `?idea=1`: the landing's idea box or the app's start box kept the words in this browser (lib/site/idea-handoff.ts). */
   idea?: boolean;
+  /** Below the fold: the samples on sale here (built on the server, no model names) and the catalogue the formats are kept to, or
+   *  "unread"; null = no grid. */
+  explore?: ExploreData | null;
 }) {
   const { t, fmt } = useI18n();
   const c = t.customerApp.create;
@@ -348,6 +354,10 @@ export function CreateScreen({
           </div>
         </div>
       </div>
+
+      {/* Below the fold, after the composer and the results: samples and ready-made formats, media first; a card only opens this
+          channel's Studio form (components/studio/StudioExplore.tsx). */}
+      {explore && <StudioExplore data={explore} />}
     </div>
   );
 }

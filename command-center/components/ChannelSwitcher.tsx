@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
+import { WorkspacePicker } from "@/components/shell/WorkspacePicker";
 import { selectionSlug, type ChannelSelection } from "@/lib/channels";
 import { channelSwitchHref, rememberChannel } from "@/lib/context-switch";
 import { navigate } from "@/lib/editor-nav";
@@ -35,9 +36,11 @@ import type { ChannelRow } from "@/lib/types";
 export function ChannelSwitcher({
   channels,
   selection,
+  workspacePicker = false,
 }: {
   channels: ChannelRow[];
   selection: ChannelSelection;
+  workspacePicker?: boolean;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -46,7 +49,7 @@ export function ChannelSwitcher({
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || workspacePicker) return;
     function onDoc(e: MouseEvent) {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     }
@@ -59,18 +62,61 @@ export function ChannelSwitcher({
       document.removeEventListener("mousedown", onDoc);
       document.removeEventListener("keydown", onKey);
     };
-  }, [open]);
+  }, [open, workspacePicker]);
 
   if (channels.length < 2) return null;
 
   const current = channels.find((c) => c.channel_id === selection);
-  const label = current ? current.name : t.channels.allChannels;
+  // The table allows an empty name (only the save function refuses one): a blank pill reads as "no channel", so use the id.
+  const nameOf = (channel: ChannelRow) => channel.name || channel.channel_id;
+  const label = current ? nameOf(current) : t.channels.allChannels;
 
   function choose(next: string) {
     setOpen(false);
+    if (next === selection) return;
     rememberChannel(selectionSlug(next, channels));
     // Out of (or into) the editor's project page by a full load (lib/editor-nav.ts).
-    navigate(channelSwitchHref(next, channels, pathname), router);
+    navigate(channelSwitchHref(next, channels, pathname, window.location.search), router);
+  }
+
+  const triggerClass = "btn-sky is-quiet pill h-10 max-w-[104px] gap-2 px-3 sm:max-w-[220px] sm:gap-3 sm:px-4";
+  const trigger = (
+    <>
+      <span
+        aria-hidden
+        className="size-2 shrink-0 rounded-full"
+        style={{
+          background: current
+            ? current.status === "ACTIVE"
+              ? "var(--color-ok)"
+              : "var(--color-idle)"
+            : "var(--color-primary)",
+        }}
+      />
+      <span className="truncate text-sm font-light">{label}</span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-3.5 shrink-0 text-[var(--color-muted)]">
+        <path d="m6 9 6 6 6-6" />
+      </svg>
+    </>
+  );
+
+  if (workspacePicker) {
+    return (
+      <WorkspacePicker
+        label={t.channels.switcherLabel}
+        value={current?.channel_id ?? ""}
+        choices={channels.map((channel) => ({
+          value: channel.channel_id,
+          label: nameOf(channel),
+          detail: channel.niche || channel.channel_id,
+          tone: channel.status === "ACTIVE" ? "active" : "idle",
+        }))}
+        className={triggerClass}
+        onChoose={choose}
+      >
+        {trigger}
+      </WorkspacePicker>
+    );
   }
 
   return (
@@ -81,23 +127,9 @@ export function ChannelSwitcher({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={t.channels.switcherLabel}
-        className="btn-sky is-quiet pill h-10 max-w-[104px] gap-2 px-3 sm:max-w-[220px] sm:gap-3 sm:px-4"
+        className={triggerClass}
       >
-        <span
-          aria-hidden
-          className="size-2 shrink-0 rounded-full"
-          style={{
-            background: current
-              ? current.status === "ACTIVE"
-                ? "var(--color-ok)"
-                : "var(--color-idle)"
-              : "var(--color-primary)",
-          }}
-        />
-        <span className="truncate text-sm font-light">{label}</span>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-3.5 shrink-0 text-[var(--color-muted)]">
-          <path d="m6 9 6 6 6-6" />
-        </svg>
+        {trigger}
       </button>
 
       {open && (
@@ -108,7 +140,7 @@ export function ChannelSwitcher({
           {channels.map((c) => (
             <li key={c.channel_id}>
               <Option
-                label={c.name}
+                label={nameOf(c)}
                 sub={c.niche || c.channel_id}
                 tone={c.status === "ACTIVE" ? "ok" : "idle"}
                 active={selection === c.channel_id}
