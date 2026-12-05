@@ -13,6 +13,7 @@ import path from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { en } from "../lib/i18n/en";
 import { fmt } from "../lib/i18n";
+import { configHints } from "../lib/server/config-hints";
 import { I18nContext } from "../lib/i18n/public-context";
 
 type Answer = { data: unknown; error: { code?: string; message?: string } | null };
@@ -227,7 +228,11 @@ describe("the price edit", () => {
     s.model = "kling-a";
     const p = section(await page(), "price");
     expect(p).toContain('data-price-edit="flag_off"');
-    expect(p).toContain(h.priceSec.editOff);
+    // The owner's page names the switch (lib/server/config-hints.ts); the shared dictionary's plain sentence does not.
+    const hint = configHints("en")!.modelsHub.editOff;
+    expect(hint).toContain("NIGHTSHIFT_OWNER_RPC");
+    expect(h.priceSec.editOff).not.toContain("NIGHTSHIFT_OWNER_RPC");
+    expect(p).toContain(hint);
     expect(p).toContain('href="/credits#credit-prices"');
     // No editor at all: nothing to save, nothing to delete.
     expect(p).not.toContain(en.credits.savePrice);
@@ -251,7 +256,7 @@ describe("the price edit", () => {
     s.model = "kling-a";
     const p = section(await page(), "price");
     expect(p).toContain(h.priceSec.unread);
-    expect(p).not.toContain(h.priceSec.editOff);
+    expect(p).not.toContain(configHints("en")!.modelsHub.editOff);
     expect(p).not.toContain(en.credits.savePrice);
   });
 
@@ -269,7 +274,11 @@ describe("the owner switch", () => {
   it("is not read while NIGHTSHIFT_MODEL_SWITCH is off, and says why", async () => {
     s.model = "kling-a";
     const html = await page();
-    expect(section(html, "status")).toContain(h.status.switchOff);
+    // The owner's page names the variable (lib/server/config-hints.ts); the shared dictionary's plain sentence does not.
+    const hint = configHints("en")!.modelsHub.switchOff;
+    expect(hint).toContain("NIGHTSHIFT_MODEL_SWITCH");
+    expect(h.status.switchOff).not.toContain("NIGHTSHIFT_MODEL_SWITCH");
+    expect(section(html, "status")).toContain(hint);
     expect(s.calls).not.toContain("rpc:owner_model_switches");
   });
 });
