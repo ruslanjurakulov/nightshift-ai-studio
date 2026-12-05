@@ -3835,10 +3835,11 @@ those are applied** (number order; it is on hold with that queue). The file is o
 - **What changes, live on apply.** `advance_creative_job(job, worker, 'submitting')` refuses a Film Studio take's job
   (`creative_jobs.film_take_id` set) that is this worker's, running and not yet sent, while `film_studio_on_for(org)` is false
   (the platform's or the organization's switch). The word is `film_take_job`'s own: `film_studio_disabled`, NS409, "Film Studio is
-  switched off: no new take is sent". The call writes nothing, so the job stays unsent; the next claim's `film_take_job` refuses
-  the same word, and the worker ends the take `film_studio_off` (charged 0, its retry never begun, the segment settles
-  `film_studio_off`). The worker's REST client reads the refused call as the database out of reach, so the claim that met it is
-  left (logged `CreativeUnavailable`) and the take ends on the next claim. Ledger BR-0198-01.
+  switched off: no new take is sent". The call writes nothing, so the job stays unsent. The worker shipped with this PR reads the
+  word and ends the take at once with `film_studio_off` (charged 0, its retry never begun, the segment settles `film_studio_off`
+  and the rest of the hold is returned), as it does for `film_take_job`'s refusal. A worker deployed before this PR reads the
+  refusal as the database out of reach and leaves the claim; the next claim's `film_take_job` then ends the take the same way.
+  Nothing is sent either way, so the migration may be applied before or after the worker is deployed. Ledger BR-0198-01.
 - **What does not change.** Every job without `film_take_id` (Studio, API, workflows, connected apps) is advanced as before. A
   film job whose submit already began, or whose task id is stored, is polled and settled as before (0198, #1013).
 - **How.** One marked hunk (`-- 0287 film studio switch at submit {` ... `-- } 0287`) inserted right after 0124's model switch

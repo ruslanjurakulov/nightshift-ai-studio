@@ -20,10 +20,11 @@
 --   0124's model switch gate (the anchor is that gate's last four lines, which 0124's body holds exactly once) and before the job is
 --   locked. A film take's job that is this worker's, running and not sent, while film_studio_on_for(org) is false, is refused with
 --   film_take_job's own word and text: film_studio_disabled, NS409, "Film Studio is switched off: no new take is sent". The refusal
---   writes nothing (the call raises), so the job stays unsent. The worker's REST client reads any refusal of this call as the
---   database being out of reach (CreativeUnavailable): the claim is left, and the next claim's film_take_job refuses the same word,
---   which the worker already maps to film_studio_off (the take ends charged 0, its retry is never begun, the segment settles
---   film_studio_off). The switch read and the 'sent' mark are one call: a switch that goes off after the read is "off after the
+--   writes nothing (the call raises), so the job stays unsent. The worker (modules/film_orchestrator.py, _submitting) reads the
+--   word and ends the take at once with film_studio_off, exactly as it does for film_take_job's refusal: charged 0, its job
+--   ended, its retry never begun, the segment settled film_studio_off and the hold's rest returned (0171). A worker without that
+--   change reads the refusal as the database out of reach and leaves the claim; the next claim's film_take_job then refuses the
+--   same word and ends the take the same way. Either way nothing is sent. The switch read and the 'sent' mark are one call: a switch that goes off after the read is "off after the
 --   submit began", which 0198 and #1013 already treat as sent (polled, never abandoned).
 -- WITH 0273. 0273 (vendor balance guard) puts its own hunk before the job lock line. The two do not overlap: this file's anchor is
 --   0124's gate, which 0273 leaves as it is, and 0273's anchor is the job lock line, which this file leaves as it is. Either may be
@@ -80,7 +81,7 @@ $a$;
   hunk := $h$  -- 0287 film studio switch at submit {
   -- BR-0198-01: a Film Studio take's job is not sent while its organization's Film Studio is off (film_studio_on_for, 0198), even
   -- when film_take_job made it while on and the worker asked again just before. Refused with film_take_job's own word, before
-  -- anything is written: the job stays unsent and the next claim's film_take_job ends the take film_studio_off (0171 charges it 0).
+  -- anything is written: the job stays unsent and the worker ends the take film_studio_off (0171 charges it 0).
   -- A job whose submit began does not match (it is polled, never abandoned). Every other job (no film_take_id) is unchanged.
   if p_step = 'submitting' and g0.id is not null and g0.film_take_id is not null and g0.worker_id is not distinct from w
      and g0.status = 'running' and g0.submit_started_at is null and g0.provider_task_id is null

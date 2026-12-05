@@ -900,6 +900,17 @@ class FilmOrchestrator:
             lease.job_id = None
             shutil.rmtree(self.out_dir / str(seg["id"]) / tid, ignore_errors=True)
 
+    def _submitting(self, job: str) -> bool:
+        """0036's 'submitting' step, the last database call before the paid one. 0287 refuses it with film_studio_disabled (the
+        word film_take_job uses) when the organization's Film Studio went off after this worker's own check: the take ends now
+        with the switch's word, its retry is left unstarted and its hold returned (0171), not left for the next claim."""
+        try:
+            return bool(self.db.advance_job(job, self.worker_id, "submitting"))
+        except FilmRefused as r:
+            if r.word == "film_studio_disabled":
+                raise _TakeFailed("film_studio_off", "Film Studio was switched off before this take was sent") from None
+            raise
+
     def _fail(self, take_id: str, job_id: Optional[str], code: str, message: str, units_done: Optional[int] = None) -> str:
         code = code if code in FILM_ERROR_CODES else "provider_error"
         text = self.scrub(message or code)[:MAX_ERROR_CHARS]
@@ -949,8 +960,7 @@ class FilmOrchestrator:
         # film_take_job checked the switch when it made the job, but 0124's advance_creative_job('submitting') checks only the
         # model switch: an org switched off in between would still be sent (Probe on #1013). Asked again right before the paid
         # call; the window left between this read and 'submitting' is closed by 0287, where 'submitting' itself refuses
-        # film_studio_disabled (BR-0198-01). That refusal reaches this worker as CreativeUnavailable (the claim is left, nothing
-        # sent), and the next claim's take_job ends the take film_studio_off.
+        # film_studio_disabled (BR-0198-01): _submitting ends the take with the switch's word, as take_job's refusal does.
         if not self.db.studio_on_for(str(seg["org_id"])):
             raise _TakeFailed("film_studio_off", "Film Studio was switched off before this take was sent")
         if kind == "narration":
@@ -959,7 +969,7 @@ class FilmOrchestrator:
         request = with_dialogue(request, kind, scene)
         request = self._inputs(request, tj, adapter, work)
         self._still_on_sale(request)
-        if not self.db.advance_job(job, self.worker_id, "submitting"):
+        if not self._submitting(job):
             raise _TakeFailed("provider_error", "the take's job could not be sent (the model may be switched off)")
         try:
             task = adapter.submit(request)
@@ -1147,7 +1157,7 @@ class FilmOrchestrator:
         if not plan:
             raise _TakeFailed("bad_request", "the film has no narration text")
         self._still_on_sale(request)
-        if not self.db.advance_job(job, self.worker_id, "submitting"):
+        if not self._submitting(job):
             raise _TakeFailed("provider_error", "the narration's job could not be sent (the model may be switched off)")
         voiced, clips, segments, first_task = 0, [], [], None
         for n, (s, text, scene_start) in enumerate(plan):
@@ -1393,6 +1403,11 @@ class FilmRest:
         return self.creative.heartbeat(job, worker_id)
 
     def advance_job(self, job, worker_id, step, task=None, route=None) -> bool:
+        if step == "submitting":
+            # Through this client's rpc, which reads a refusal's word (FilmRefused): 0287 refuses a film take's 'submitting' with
+            # film_studio_disabled, which CreativeRest would report only as the database out of reach. Same function, same body.
+            return bool(self.rpc("advance_creative_job", {"p_job": job, "p_worker": worker_id, "p_step": step,
+                                                          "p_provider_task_id": task, "p_route": route}))
         return self.creative.advance(job, worker_id, step, task, route)
 
     def attach_job_assets(self, job, worker_id, assets) -> bool:

@@ -15,6 +15,7 @@ import pytest
 
 import sec_db
 from modules import creative_worker as cw
+from modules import film_orchestrator as fo
 
 from test_sec_film_e2e_lab import a, adapters, db, lab  # noqa: F401 — fixtures reused as they are
 
@@ -221,11 +222,16 @@ def test_the_platform_switch_off_is_refused_the_same_way(lab, a):
     assert _job(db, job)[2] is False
 
 
-def test_the_worker_reads_the_refusal_as_db_unavailable_and_leaves_the_claim(lab, a):
-    """What the worker does with the refused call today: CreativeRest answers any error status as CreativeUnavailable, so the claim
-    is left (nothing recorded, nothing sent) and the next claim's film_take_job ends the take film_studio_off (the off lab pins it)."""
+def test_the_workers_film_client_reads_the_refusals_word_and_creative_rest_does_not(lab, a):
+    """FilmRest sends 'submitting' through its own rpc, so 0287's refusal reaches the worker as FilmRefused('film_studio_disabled')
+    (the orchestrator then ends the take film_studio_off). CreativeRest, the client a worker before this change used, reads the
+    same answer as CreativeUnavailable (test_sec_film_studio_off_lab.py pins that the next claim then ends the take)."""
     job = _film_job_left_before_submitting(lab, a)
+    lab.rest.advance_job = type(lab.rest).advance_job.__get__(lab.rest)
     _switch(lab.d, a.org, False)
+    with pytest.raises(fo.FilmRefused) as e:
+        lab.rest.advance_job(job, "w-1", "submitting")
+    assert e.value.word == "film_studio_disabled"
     with pytest.raises(cw.CreativeUnavailable):
         lab.rest.creative.advance(job, "w-1", "submitting")
     assert _job(lab.d, job)[2] is False
