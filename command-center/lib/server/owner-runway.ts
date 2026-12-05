@@ -131,6 +131,7 @@ export const readRunway = cache(async (nowMs: number, pre?: RunwayPreRead): Prom
     probesUnread: Boolean(probes.error),
     probesFromMs: probes.truncated ? (oldestRowMs(probes.rows.map((x) => ({ recorded_at: x.created_at }))) ?? nowMs) : sinceMs,
     activityUnread: [actAll, act7, act1].some((r) => r.error !== null && !notThere(r.error)),
+    activitySecondFactor: [actAll, act7, act1].some((r) => (r.error as { code?: string } | null)?.code === "NS401"),
     registry: readFailed(reg) || !Array.isArray(reg?.data) ? null : registryPrices(reg.data),
     activity: { all: act(actAll), d7: act(act7), d1: act(act1), missing: notThere(actAll.error) },
   };

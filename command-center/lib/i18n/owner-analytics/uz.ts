@@ -9,6 +9,8 @@ export const ownerAnalyticsUz: OwnerAnalyticsDictionary = {
   readFailed: "Maʼlumotlar bazasi javob bermadi. Hozir bu sahifada birorta ham oʻlchov yoʻq.",
   sessionEnded: "Sessiya tugadi. Raqamlarni koʻrish uchun qayta kiring.",
   signInAgain: "Qayta kirish",
+  needsSecondFactor: "Egasining bu raqamlari uchun ikkinchi omil kerak. Autentifikator kodini tasdiqlang, shunda shu sahifaga qaytasiz. Agar kod soʻralmasdan darhol qaytarilsangiz, chiqib, kod bilan qayta kiring.",
+  verifySecondFactor: "Kodni tasdiqlash",
   loading: "Raqamlar yuklanmoqda…",
   tabOverview: "Umumiy",
   tabRevenue: "Daromad",

@@ -2,7 +2,7 @@ import { ReportTableRegion } from "@/components/owner-analytics/ReportTableRegio
 import { CardHead, HubFrame, HubState, hubContext } from "@/components/owner-analytics/HubFrame";
 import { DataTable } from "@/components/owner-analytics/DataTable";
 import { FxForm } from "@/components/owner-analytics/CostForms";
-import { readCostEntriesCounted, readFxRates, readSpend } from "@/lib/server/owner-analytics";
+import { readCostEntriesCounted, readFxRates, readSpend, secondFactorAsked } from "@/lib/server/owner-analytics";
 import { readMoneyFor } from "@/lib/server/owner-analytics-data";
 import { applyScope } from "@/lib/owner-analytics/money";
 import { companyLine, monthlyTotals, periodTotals, quarterlyTotals, registerRows, registerTable, totalsNotes, totalsSummaryTable, totalsTable } from "@/lib/owner-analytics/tax";
@@ -31,6 +31,8 @@ export default async function OwnerAnalyticsTax({ searchParams }: { searchParams
     readCostEntriesCounted(`${p.startDay.slice(0, 7)}-01`, `${p.endDay.slice(0, 7)}-01`),
     readSpend(p.from, p.to),
   ]);
+  // 0286: one read refused for the code means the session is refused; nothing from the others is drawn as if measured.
+  if (secondFactorAsked(money, fx, entries, spend)) return <HubState state="second_factor" ctx={ctx} />;
   if (!money.ok) return <HubState state={money.reason} ctx={ctx} />;
   const scoped = applyScope(money.data, sel.includeInternal);
   const rows = registerRows(scoped, fx.ok ? fx.data : [], p);

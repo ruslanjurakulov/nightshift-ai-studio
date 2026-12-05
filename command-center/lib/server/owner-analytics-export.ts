@@ -90,6 +90,7 @@ export async function buildExport(
     const period = { ...p, to: new Date(Math.min(Date.now(), Date.parse(p.to))).toISOString() };
     const [money, spend] = await Promise.all([readMoney(HISTORY_FROM, period.to), readSpend(period.from, period.to)]);
     if (!money.ok) return money;
+    if (!spend.ok && spend.reason === "second_factor") return spend;
     if (money.truncated) return { ok: false, reason: "error" };
     const providerSpend = spend.ok && !spend.truncated ? providerSpendActivity(applyScope(spend.data, inc), period) : undefined;
     const rows = applyScope(money.data, inc);
@@ -121,6 +122,7 @@ export async function buildExport(
     const nowMs = Date.now();
     const data = await readRunway(nowMs);
     if (!data) return { ok: false, reason: "error" };
+    if (data.activitySecondFactor) return { ok: false, reason: "second_factor" };
     const rows = providerRunways(data);
     return done(what === "runway.providers" ? runwayProvidersTable(d, rows, nowMs, present) : runwayModelsTable(d, rows, nowMs, present));
   }
@@ -140,6 +142,8 @@ export async function buildExport(
       readCostEntriesCounted(`${p.startDay.slice(0, 7)}-01`, `${p.endDay.slice(0, 7)}-01`),
       readSpend(p.from, p.to),
     ]);
+    // 0286: a read refused for the code refuses the file; it never becomes an "unknown" cell in a file that looks complete.
+    for (const r of [fx, entries, spend]) if (!r.ok && r.reason === "second_factor") return r;
     const totals = periodTotals(
       scoped,
       {
@@ -225,6 +229,8 @@ export async function buildReport(
     const r = await buildExport(what, sel, t, present);
     if (r.ok) tables.push(r.table);
     else if (what === "overview.kpis") return r; // without the headline figures there is no report
+    // 0286: the session is refused, not one part missing: the owner is asked for the code, never handed a thinner report.
+    else if (r.reason === "second_factor") return r;
     else missing.push(what);
   }
   return { ok: true, tables, missing };
