@@ -45,16 +45,16 @@
 --   api_adjust_balance(uuid, bigint, text)                               0031's 1730db1120c9d2932c0b2045b64c003a -> 0271's 0b20011c3136196e15ef93dee7f21516
 --   set_friend_invite_settings(boolean, integer, numeric, integer, integer) 0092's c43dfde36e2359e72e446382579f1613 -> 0271's 0fb3794898b638a5762c61ef7865e9fa
 --   No migration between those files and this one replaces any of the three.
--- IDEMPOTENT. A second run finds 0271's bodies, which the guards accept, and drops and recreates the same twenty policies.
+-- IDEMPOTENT. A second run finds 0271's bodies, which the guards accept, writes the same bodies and recreates the same twenty policies.
 -- NUMBER. 0271, assigned by Atlas. Needs 0012 (provider billing, top-ups), 0018 (is_platform_admin), 0020, 0031 (API balance and
 --   prices), 0034 (plans, entitlements, credit lot policies), 0035 (model_registry), 0092 and 0107 (admin_aal_ok); the preflight
 --   names what is missing.
 -- Rollback: docs/sql/rollback_0271_legacy_finance_mfa.sql (owner-applied; puts the three bodies back, drops the twenty policies).
 --   Run it before docs/sql/rollback_0107_owner_safety.sql: the policies depend on admin_aal_ok(), so 0107's rollback stops at its drop.
 
--- APPLY AS ONE TRANSACTION (the Supabase SQL editor, apply_migration, or psql --single-transaction -v ON_ERROR_STOP=1).
-begin;
-set local lock_timeout = '5s';
+-- APPLIED BY THE SUPABASE INTEGRATION when this file is merged, as one implicit transaction: nothing here is run by hand, and the
+--   file carries no begin / commit of its own. The guard below comes first and raises before anything is changed; everything after
+--   it is idempotent (create or replace, drop policy if exists then create, an end-state check), so a re-run changes nothing.
 
 do $$
 declare
@@ -105,6 +105,9 @@ begin
     raise exception '0271 found a set_friend_invite_settings() that is neither 0092''s body nor 0271''s (md5 %): read the live body first', h;
   end if;
 end $$;
+
+-- Inside the integration's transaction: a write that would wait on a busy table fails instead of queueing behind it.
+set local lock_timeout = '5s';
 
 -- ───────────────────────────────────────────────────────────────────────────
 -- 1. grant_credits: 0020's body, with 0271's check after the role check
@@ -340,9 +343,8 @@ begin
   end if;
 end $$;
 
-commit;
 
--- Verify (the SQL editor, after applying; every column should read true):
+-- Verify (read-only, in the SQL editor once the integration has applied it; every column should read true):
 --   select
 --     (select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) from pg_proc p
 --        where p.oid = 'public.grant_credits(uuid, numeric, text)'::regprocedure) = '7d7d047b58f413f1395541fb6eac22f6' as grant_0271,

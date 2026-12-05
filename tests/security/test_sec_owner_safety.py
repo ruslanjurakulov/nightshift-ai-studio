@@ -464,7 +464,7 @@ def test_the_legacy_finance_gate_replay_and_rollback(conn):
 def finance_verify_block() -> str:
     """0271's commented Verify query, uncommented, exactly as an owner would paste it."""
     text = FINANCE_MFA.read_text(encoding="utf-8")
-    block = text[text.index("-- Verify (the SQL editor"):].splitlines()[1:]
+    block = text[text.index("-- Verify (read-only"):].splitlines()[1:]
     return "\n".join(line[len("--   "):] for line in block if line.startswith("--   "))
 
 

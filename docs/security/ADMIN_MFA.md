@@ -526,9 +526,9 @@ update public.owner_security_settings set grant_max_per_call = 20000, grant_max_
 
 ### What 0107 does NOT do
 
-* It does not close the old paths. 0271 (a separate migration) puts the gate in front of them: the
-  three functions refuse `mfa_required` and the restrictive policies refuse the table writes for an
-  enrolled administrator without a fresh `aal2` session, **only while the gate is on**. The old paths
+* It does not close the old paths. 0271 (a separate migration, applied by the Supabase integration on merge, never by
+  hand) puts the gate in front of them: the three functions refuse `mfa_required` and the restrictive
+  policies refuse the table writes for an enrolled administrator without a fresh `aal2` session, **only while the gate is on**. The old paths
   stay open to a fresh administrator: `grant_credits` and `api_adjust_balance` are still uncapped, have
   no reason and no request key, and are recorded only by their ledgers; a direct price write is
   recorded by the triggers and price history. Not gated at all (named residuals, LEDGER BR-S-026): an
@@ -596,7 +596,8 @@ the top-up ledger balance).
 
 ### Taking it out again
 
-To undo both migrations, apply `docs/sql/rollback_0271_legacy_finance_mfa.sql` first.
+To undo both migrations, the owner runs `docs/sql/rollback_0271_legacy_finance_mfa.sql` first (its own transaction, in the SQL
+editor; rollbacks are the one part still run by hand).
 `docs/sql/rollback_0107_owner_safety.sql` removes its objects (including the security trail) and puts the
 audit list back to 0093's. Nothing needs it for the gate to be off: the flag is already false.
 
