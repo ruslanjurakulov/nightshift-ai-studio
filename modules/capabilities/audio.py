@@ -168,9 +168,10 @@ class ElevenLabsTTSAdapter(_ElevenLabs):
         if not VOICE_ID.fullmatch(request.voice_id or ""):
             out.append("a voice_id from the account's voice list is required")
         # Uzbek text on a model that does not speak Uzbek: refused before the vendor call,
-        # never answered with another model (rule 4). This runs after the credit hold (the
-        # quote is SQL), and today no job stores a language, so it only bites once the
-        # film studio passes one. The refusal before the hold is
+        # never answered with another model (rule 4). Neither is a language a v3/v4 model
+        # would have to be told but cannot be (tts_languages.refusal). This runs after the
+        # credit hold (the quote is SQL); a film's narration job carries the film's language
+        # (0198), a Studio tts job carries none. The refusal before the hold is
         # public.voice_language_problem (migration 0214), read from the registry's
         # tts languages; it bites once quote_film calls it (S2 owns that function).
         # Text with no language named is not judged.

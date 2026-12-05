@@ -128,6 +128,12 @@ class RefusedBeforeAnyCall(Rig):
         self.assertIn("elevenlabs-dialogue-v3 does not speak fr",
                       self.adapter().problems(request(language="fr"), self.v3))
 
+    def test_a_language_v3_cannot_be_told_is_refused_not_guessed(self):
+        """A dialogue is told its language (language_code); one that cannot be told would be guessed by the model (rule 4)."""
+        for model in ("eleven_v3", "eleven_v4"):
+            msg = self.refused(request(language="ar"), model=model)
+            self.assertIn("only English, Russian and Uzbek", msg)
+
     def test_an_empty_line(self):
         self.assertIn("line 2 is empty", self.refused(request((("c1", AZIZA, "Salom."), ("c2", BOBUR, "   ")))))
 
@@ -335,6 +341,20 @@ class RegistryOnly(Rig):
                 seen += 1
                 self.assertNotIn("'dialogue'", body, f"{path.name}: {name}")
         self.assertGreater(seen, 0)
+
+    def test_nothing_can_price_quote_or_sell_it(self):
+        # No credit price may exist for either unit (a quote reads credit_prices; an unpriced quote is refused), the creative
+        # layer resolves no adapter for it, and the vendor price stays empty: ElevenLabs is off for customers until the owner
+        # has the written answer.
+        from modules import creative_adapters as ca
+        root = reg.Path(reg.__file__).resolve().parent.parent
+        for mid in ("elevenlabs-dialogue-v3", "elevenlabs-dialogue-v4"):
+            e = self.entries[mid]
+            for path in [*(root / "supabase" / "migrations").glob("*.sql"), *(root / "docs" / "sql").glob("*.sql")]:
+                self.assertNotIn(e.credit_unit, path.read_text(), path.name)
+            self.assertIsNone(ca.resolve(mid, env=ENV), mid)
+            self.assertIsNone(e.raw["pricing"]["provider_usd_per_unit"], mid)
+            self.assertNotRegex(json.dumps(e.raw), r"\$\s?\d", mid)
 
     def test_the_probe_request_is_one_line_in_the_probe_voice(self):
         req = self.v3.probe_request(voice_id=AZIZA)

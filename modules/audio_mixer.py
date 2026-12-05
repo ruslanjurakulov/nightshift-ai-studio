@@ -482,6 +482,14 @@ class AudioMixer:
         if self.elevenlabs_model != "eleven_v4":
             stability = 0.5 if self.elevenlabs_model == "eleven_v3" else 0.45
             settings["voice_settings"] = VoiceSettings(stability=stability, similarity_boost=0.82)
+        # v3/v4 guess the language from the text unless told, and Uzbek in Latin letters can come out with another
+        # language's numbers and stress. _tts_elevenlabs refused a language those models cannot be told before this
+        # (tts_languages.refusal), so a v3/v4 call here always carries the code; Multilingual v2 refuses the field.
+        channel = getattr(self, "channel", None)
+        language = tts_languages.vendor_language_code(
+            self.elevenlabs_model, script_language(channel.agent if channel is not None else None))
+        if language:
+            settings["language_code"] = language
         try:
             audio = client.text_to_speech.convert(
                 voice_id=voice_id,
@@ -589,6 +597,12 @@ class AudioMixer:
             voice_key += f":{self._elevenlabs_voice_for(voice_role)}"
         if self.tts_provider == "elevenlabs" and self.elevenlabs_model != "eleven_multilingual_v2":
             voice_key += f":{self.elevenlabs_model}"
+            # And the language a v3/v4 model was told: a segment from before it was told is the guessed reading, not this one.
+            channel = getattr(self, "channel", None)
+            told = tts_languages.vendor_language_code(
+                self.elevenlabs_model, script_language(channel.agent if channel is not None else None))
+            if told:
+                voice_key += f":lang={told}"
         digest = hashlib.sha1(f"{voice_key}:{voice_role}:{text}".encode("utf-8")).hexdigest()[:12]
         out = self.work_dir / f"seg_{digest}_{voice_role}.mp3"
         if out.exists():

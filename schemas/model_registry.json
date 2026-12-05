@@ -7559,7 +7559,7 @@
         "source_url": "https://elevenlabs.io/pricing/api",
         "as_of": "2026-11-22",
         "confirmed": false,
-        "note": "UNVERIFIED on purpose: the pricing page lists no Text to Dialogue rate. That it bills the model's TTS rate per character ($0.08 per 1K for v3/v4) is a guess, so no vendor price and no credit price are recorded."
+        "note": "UNVERIFIED on purpose: the pricing page lists no Text to Dialogue rate. That it is billed per character at the model's TTS rate is a guess (unverified), so no vendor price and no credit price are recorded."
       },
       "credit_unit": "model_elevenlabs_dialogue_v3_character",
       "entitlement": "models_audio:premium",
@@ -7618,7 +7618,7 @@
         "source_url": "https://elevenlabs.io/pricing/api",
         "as_of": "2026-11-22",
         "confirmed": false,
-        "note": "UNVERIFIED on purpose: the pricing page lists no Text to Dialogue rate. That it bills the model's TTS rate per character ($0.08 per 1K for v3/v4) is a guess, so no vendor price and no credit price are recorded."
+        "note": "UNVERIFIED on purpose: the pricing page lists no Text to Dialogue rate. That it is billed per character at the model's TTS rate is a guess (unverified), so no vendor price and no credit price are recorded."
       },
       "credit_unit": "model_elevenlabs_dialogue_v4_character",
       "entitlement": "models_audio:premium",

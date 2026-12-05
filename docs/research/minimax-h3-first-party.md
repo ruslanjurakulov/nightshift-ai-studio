@@ -56,7 +56,7 @@ Sources (`platform.minimax.io`, markdown, read 2026-10-25): `/docs/api-reference
 
 ## Prices (all ESTIMATES, `confirmed: false`, as of 2026-10-25)
 
-`platform.minimax.io/docs/pricing/overview`, pay-as-you-go API only (the video packages do not include H3), USD per second of output for H3 (2K, 768P), Highspeed (768P), Lite (768P, 480P) and Max (768P, 480P); the figures are on the vendor pricing page and in the model registry, not in prose. Input video is billed per second as well and input pictures past the free quota cost extra each; neither is sent beyond first and last frame. Rate limit (rate-limits page): Video Generation V2 `MiniMax-H3` 300 RPM, 30 tasks in flight; the other variants are not listed, so the registry allows 2 per organization.
+`platform.minimax.io/docs/pricing/overview`, pay-as-you-go API only (the video packages do not include H3), priced per second of output for H3 (2K, 768P), Highspeed (768P), Lite (768P, 480P) and Max (768P, 480P); the figures are on the vendor pricing page and in the model registry, not in prose. Input video is billed per second as well and input pictures past the free quota cost extra each; neither is sent beyond first and last frame. Rate limit (rate-limits page): Video Generation V2 `MiniMax-H3` 300 RPM, 30 tasks in flight; the other variants are not listed, so the registry allows 2 per organization.
 
 `quality_tier` / `speed_tier` are judgement from the research report (H3 4/3, Highspeed 3/4, Lite 3/4, Max 3/4); no benchmark was read.
 
