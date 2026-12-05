@@ -11,14 +11,17 @@ real ``_record_held_run`` closure is lifted out of main.py and run against it.
 """
 
 import ast
+import json
 import logging
 import os
+import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from modules import held_video
+from modules import held_video, run_checkpoint, run_request
 from modules.held_video import HeldVideos, held_video_id
 from modules.video_review import VideoReview
 from tests.test_video_review_record import FakeSupabase, KEY, URL, _patched, _record, _review
@@ -33,6 +36,7 @@ def _held_runner(**over):
               if isinstance(n, ast.FunctionDef) and n.name == "_record_held_run")
     ns = dict(
         held_video=held_video, VideoReview=VideoReview, logger=logging.getLogger("t"),
+        datetime=datetime, timezone=timezone, run_checkpoint=run_checkpoint,
         claim_scenes=SimpleNamespace(annotate_scenes=lambda *a: [{"name": "Hook"}]),
         script=SimpleNamespace(full_narration=lambda: "the narration"),
         section_claims=[], fact_results=[], channel_id="news", slug="the-lost-city",
@@ -74,6 +78,15 @@ class HeldRunsGetAPreview(unittest.TestCase):
                 self.assertEqual(row["review_state"], "pending")
                 self.assertIsNone(row["published_at"])  # still reads as not uploaded
                 self.assertIsNone(row["privacy"])
+
+    def test_the_render_receipt_names_the_acknowledged_version_of_the_held_row(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "result.json"
+            with mock.patch.dict(os.environ, {run_request.RESULT_FILE_ENV: str(path)}):
+                fake = _run(held_video.STATE_HELD, {"allowed": True})
+            receipt = json.loads(path.read_text())
+            self.assertEqual(receipt["video_id"], self.HID)
+            self.assertEqual(receipt["held_at"], fake.rows[self.HID]["held_at"])
 
     def test_a_storage_outage_still_leaves_the_held_row(self):
         fake = FakeSupabase()

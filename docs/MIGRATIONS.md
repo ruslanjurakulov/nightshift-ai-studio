@@ -4044,3 +4044,26 @@ Until now, when the creative worker could not copy a finished image, video or au
 - **Tests.** `tests/test_film_output_preflight_migration.py`, `tests/test_film_orchestrator.py` (`Stops`),
   `tests/security/test_sec_film_output_preflight_0269.py`, `tests/security/test_sec_film_output_preflight_0269_breach.py`,
   `command-center/tests/film-output-resolution.test.tsx`, `film-create-button.test.tsx`, `studio-timeline-ui.test.tsx`.
+
+## 0270 — A job names the exact primary video its run made (BR-LIVE-05)
+
+`0270_render_job_primary_video.sql` needs 0003, 0016 and 0189. It refuses to apply over a `render_job_video_id` body that is
+neither 0189's nor its own.
+
+- **Why.** 0189 resolved a job's video by channel and topic slug. A slug names a topic, not a run: a second job of the same topic
+  named the first job's upload, and a run's own Short could be named instead of its long video (`api_get_job`, `oauth_get_job`,
+  MCP `get_job_status`).
+- **Change.** Two columns on `render_jobs`: `result_video_id` (the upload id, or the held row's `run-` id) and `result_held_at`
+  (the held row's exact `held_at`, held ids only). The queue worker writes them once, in the same update that marks the job
+  succeeded; a trigger refuses every other write, including any from a browser. `render_job_video_id` now answers only that exact
+  row, in the job's own channel, long format, no parent; an upload only when the row is an upload, a hold only at that `held_at`.
+- **What reads null.** A job still running or failed; a job finished before 0270 (slug only); an upload the mirror has not
+  written yet (the id appears once it does); a held row that was held again or promoted since (it is no longer this run's cut).
+- **Not changed.** Who may see a job or a video, every price, hold and capture, every publish and privacy rule.
+- **Rollout.** The Supabase integration applies 0270 on merge (one implicit transaction, nothing by hand), about a minute before
+  the worker deploy the same merge starts. A worker ahead of it still finishes its jobs: when the update with the
+  result columns is refused, it finishes the job without them (no video id). The SQL can stay if the worker is rolled back.
+- **Undo.** `docs/sql/rollback_0270_render_job_primary_video.sql` (owner-applied): 0189's `render_job_video_id` back verbatim and
+  the write guard dropped; both columns and their values stay.
+- **Order.** Roll back 0270 before 0189, never the other way round: 0189's own drift check accepts only its own
+  `render_job_video_id` body, so 0189 cannot be replayed (or rolled back cleanly) over 0270. Re-apply 0270 after any replay of 0189.
