@@ -76,12 +76,37 @@ STATUS_PAUSED = "PAUSED"
 _STATUSES = (STATUS_ACTIVE, STATUS_PAUSED)
 
 
+#: Ids that are pages of the site's own: the first URL segment of /{channel}/{section}, so a channel of one of these
+#: ids would have every screen shadowed by the page of the same name (/privacy, /ru). The same words, in three places
+#: that agree (CLAUDE.md rule 7's pattern): the wizard (command-center/lib/public-paths.ts RESERVED_ROOT_SEGMENTS,
+#: through isValidChannelId), the database (migration 0279, is_reserved_channel_id, a CHECK on public.channels and
+#: create_channel's refusal), and here. tests/test_reserved_channel_ids_three_places.py holds the three lists equal:
+#: a word added to one needs adding to the other two (and a migration for the database's).
+#: "i" and "r" can never pass _ID_RE (2 characters minimum); they are listed so the three lists stay equal as sets.
+RESERVED_CHANNEL_IDS: frozenset[str] = frozenset({
+    "login", "signup", "forgot-password", "reset-password", "auth", "welcome", "privacy", "terms", "pricing",
+    "solutions", "api", "docs", "oauth", "mcp", "i", "invite", "unsubscribe", "r", "fonts", "atelier",
+    "agent-builder", "owner", "roadmap", "refund", "data-deletion", "referral", "trust", "en", "ru", "uz",
+})
+
+
+def is_reserved_channel_id(value: str) -> bool:
+    """True for an id that is a page of the site's own. Case-insensitive, like the database's function."""
+    return isinstance(value, str) and value.lower() in RESERVED_CHANNEL_IDS
+
+
 def validate_channel_id(value: str) -> ChannelId:
-    """Return `value` as a ChannelId, or raise ValueError if it isn't a slug."""
+    """Return `value` as a ChannelId, or raise ValueError if it isn't a slug or is a reserved page name."""
     if not isinstance(value, str) or not _ID_RE.fullmatch(value):
         raise ValueError(
             f"Invalid channel id {value!r} — expected a lowercase slug like "
             "'extinct-world' (2-39 chars, a-z 0-9 and dashes, not leading with a dash)"
+        )
+    if is_reserved_channel_id(value):
+        # Same prefix as create_channel's refusal (0279), so a log line reads the same wherever the id was refused.
+        raise ValueError(
+            f"reserved_channel_id: {value!r} is a page of the site (/{value}), so a channel of that id could never be "
+            "opened in the Command Center — choose another id, for example by adding a word to it"
         )
     return ChannelId(value)
 
@@ -780,6 +805,15 @@ class ChannelRegistry:
 
         by_id: dict[ChannelId, ChannelContext] = {}
         for ctx in contexts:
+            # from_dict already refuses a reserved id (validate_channel_id) and _parse_rows logs the skip; a context
+            # built directly (an explicit list) never went through it, so it is checked here too, never silently.
+            if is_reserved_channel_id(str(ctx.channel_id)):
+                logger.warning(
+                    "Skipping channel %r: reserved_channel_id — it is a page of the site (/%s), so it could never be "
+                    "opened in the Command Center and the database refuses it (migration 0279). Give it another id.",
+                    str(ctx.channel_id), str(ctx.channel_id),
+                )
+                continue
             by_id[ctx.channel_id] = ctx
 
         # The default channel always exists. If a source defined it, that
@@ -923,8 +957,10 @@ def _parse_rows(rows, *, source: str) -> list[ChannelContext]:
         try:
             out.append(ChannelContext.from_dict(dict(row)))
         except Exception as e:
+            # A reserved id is a well-formed row the site cannot serve (migration 0279), not a malformed one: say so.
+            what = "reserved" if str(e).startswith("reserved_channel_id") else "malformed"
             logger.warning(
-                "Skipping malformed channel row from %s (%s: %s)", source, type(e).__name__, e
+                "Skipping %s channel row from %s (%s: %s)", what, source, type(e).__name__, e
             )
     return out
 
