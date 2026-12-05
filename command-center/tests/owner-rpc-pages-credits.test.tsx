@@ -27,10 +27,13 @@ vi.mock("@/lib/i18n/context", async () => {
   const { fmt } = await import("../lib/i18n");
   return { useI18n: () => ({ t: en, locale: "en", fmt, setLocale: () => {} }) };
 });
-vi.mock("@/lib/i18n/public-context", async () => {
+// The credits sheets' sign-out action (0271's MFA remedy) imports I18nContext from this module, so the mock keeps
+// the real exports and replaces only the hook.
+vi.mock("@/lib/i18n/public-context", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/i18n/public-context")>();
   const { en } = await import("../lib/i18n/en");
   const { fmt } = await import("../lib/i18n");
-  return { usePublicI18n: () => ({ t: en, locale: "en", fmt, setLocale: () => {} }) };
+  return { ...actual, usePublicI18n: () => ({ t: en, locale: "en", fmt, setLocale: () => {} }) };
 });
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }), usePathname: () => "/x/credits" }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined, getAll: () => [] }), headers: async () => new Headers() }));

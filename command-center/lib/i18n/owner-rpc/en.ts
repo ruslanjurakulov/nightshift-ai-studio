@@ -7,7 +7,7 @@
 export const ownerRpcEn = {
   /** One sentence per refusal. Every refusal also says nothing was changed, or that the history must be checked. */
   err: {
-    mfa_required: "Type your authenticator code again: sign in again, enter the code, then retry. Nothing was changed.",
+    mfa_required: "Confirm your authenticator code: sign in again, enter the code, then retry. Nothing was changed.",
     rate_limited: "Too many requests. Wait a few minutes and try again. Nothing was changed.",
     per_call_cap: "One grant may give at most {cap} credits; you asked for {requested}. Nothing was changed.",
     daily_cap:
