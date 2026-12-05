@@ -635,7 +635,10 @@ too, not only for a failed assembly (Probe, S4: a film paused by `film_studio_of
 reached" steps). The stored word is never shown; a word this build does not know reads "The run stopped, and its reason is not one
 this screen knows", never a guess. On a paused film the remedy follows LiveView's recovery offer: **"Recover"** below means the panel
 for an owner or admin ("check whether it can be retried in Recover paused project"), "ask an owner or admin" for anyone else, and,
-while the page has no offer (the run has not settled yet), a line naming the panel for owners and admins without "on this page". On
+"this run is still being settled; once it has, an owner or admin can recover it" while its newest segment has not settled, "recover it
+from its Live view" for an owner or admin on a page without the panel (the Studio's plan column), and a line naming who can continue
+it when the page cannot say (`recoveryOfferFor` in `liveLaneRows.ts`, one rule for LiveView and the plan column). A re-runnable
+word never reads "contact support" on a paused film; only a word routed "support" does. On
 a draft, a reason this build does not know (or none recorded) reads "nothing was charged; start it again, and contact support if it
 stops the same way", since nothing is named to change; `film_studio_off` on a draft says nothing was charged and only support can
 switch it back on. "Ours" is "this is on our side: contact support", used only where no recovery is offered.

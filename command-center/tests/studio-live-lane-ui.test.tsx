@@ -374,7 +374,7 @@ describe("the master", () => {
     const text = screen.getByTestId("lane-master").textContent!;
     expect(text).toContain(fmt(c.lane.failedWith, { state: c.lane.state.failed, reason: c.lane.assembly.reasons.assembly_failed }));
     expect(text).not.toContain("assembly_failed");
-    expect(screen.getByTestId("live-lane-remedy").textContent).toBe(c.lane.assembly.remedyOurs);
+    expect(screen.getByTestId("live-lane-remedy").textContent).toBe(c.lane.assembly.remedyPaused);
     // A failed assembly already says why on the master: the run-level stop note does not repeat it.
     expect(screen.queryByTestId("live-lane-stop")).toBeNull();
     expect(screen.getByTestId("live-lane-remedy").closest("button")).toBeNull();
@@ -391,6 +391,17 @@ describe("the master", () => {
     expect(screen.getByTestId("live-lane-remedy").textContent).toBe(c.lane.assembly.remedyAskAdmin);
     rerender(lane(failed, { recovery: null }));
     expect(screen.getByTestId("live-lane-remedy").textContent).not.toMatch(/recover/i);
+    // Still settling: says so, and that an owner or admin can recover it then (Pixel on #1284).
+    rerender(lane(failed, { recovery: "settling" }));
+    expect(screen.getByTestId("live-lane-remedy").textContent).toBe(c.lane.assembly.remedySettling);
+  });
+
+  it("a cause no re-run cures links the storyboard and a new project, as the recovery panel does", () => {
+    const noSpeech = loadOf({ ...MORE, status: "paused", pauseReason: "captions_no_speech", segment: { status: "settled", assembly_status: "failed", assembly_charged_credits: 0 } });
+    render(lane(noSpeech, { recovery: "offered" }));
+    expect(screen.getByTestId("live-lane-remedy").textContent).toBe(c.lane.assembly.remedyNewProject);
+    expect(screen.getByTestId("live-lane-open-storyboard").getAttribute("href")).toContain(`/create/projects/${FILM}`);
+    expect(screen.getByTestId("live-lane-new-project").getAttribute("href")).toContain("/studio?shelf=projects");
   });
 });
 

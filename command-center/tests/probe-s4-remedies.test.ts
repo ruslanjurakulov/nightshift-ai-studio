@@ -88,7 +88,8 @@ describe("every stop word × every film state names a remedy that exists", () =>
       }
       expect(assemblyReasonText("captions_failed", w, "offered").remedy).toBe(w.remedyPanel);
       expect(assemblyReasonText("captions_failed", w, "admin_only").remedy).toBe(w.remedyAskAdmin);
-      expect(assemblyReasonText("captions_failed", w, null).remedy).toBe(w.remedyOurs);
+      // No offer known: who can continue it, never "contact support" for a re-runnable cause (Pixel on #1284).
+      expect(assemblyReasonText("captions_failed", w, null).remedy).toBe(w.remedyPaused);
     });
 
     it(`${loc}: film_studio_off is support on every state and every offer (a resume is refused while it is off)`, () => {

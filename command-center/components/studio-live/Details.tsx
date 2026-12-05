@@ -19,6 +19,7 @@ import { assemblyReasonText, stopReasonText, takeFailureText, type RecoveryOffer
 import type { LiveNode, RunVideoRef } from "@/lib/studio/liveGraph";
 import type { MasterSound } from "@/lib/studio/masterSound";
 import { nodeName, TONE } from "./StoryBoard";
+import { NewProjectLinks } from "./NewProjectLinks";
 
 type T = ReturnType<typeof useI18n>["t"];
 
@@ -265,6 +266,7 @@ export function Details({
             <div className="lv-fail" role="status" data-testid="live-failure">
               <p>{f.reason}</p>
               {f.remedy ? <p>{f.remedy}</p> : null}
+              {f.remedy && f.remedy === c.lane.assembly.remedyNewProject && filmId ? <NewProjectLinks filmId={filmId} testIdPrefix="live-failure" /> : null}
             </div>
           );
         })()
@@ -277,6 +279,7 @@ export function Details({
             <div className="lv-fail" role="status" data-testid="live-stop">
               <p>{why.text}</p>
               <p>{why.remedy}</p>
+              {why.remedy === c.lane.assembly.remedyNewProject && filmId ? <NewProjectLinks filmId={filmId} testIdPrefix="live-stop" /> : null}
             </div>
           );
         })()

@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { coerceTimelineFilm } from "../lib/studio/timeline";
 import type { FilmReading, LiveSegment } from "../lib/studio/liveGraph";
 import { liveLane, type LanePiece } from "../lib/studio/liveLane";
-import { assemblyReasonText, filmLength, flightIds, landedSeconds, laneRows, masterCell, masterRow, pieceLength, stopReasonText, takeFailureText, type LaneRowWords, type MasterWords } from "../lib/studio/liveLaneRows";
+import { assemblyReasonText, filmLength, flightIds, landedSeconds, laneRows, masterCell, masterRow, pieceLength, recoveryOfferFor, stopReasonText, takeFailureText, type LaneRowWords, type MasterWords } from "../lib/studio/liveLaneRows";
 import { filmGraph } from "../lib/studio/liveGraph";
 import { fmt } from "../lib/i18n";
 import { studioLiveEn, studioLiveEn as c } from "../lib/i18n/studio-live/en";
@@ -216,11 +216,14 @@ describe("assemblyReasonText", () => {
     }
   });
 
-  it("a cause on our side says contact support; a cause in the project, or an unknown one, says what works on a paused project", () => {
+  it("support only where no re-run can help; a re-runnable cause with no known offer names who can continue it, never support", () => {
     const w = c.lane.assembly;
-    for (const r of ["assembly_failed", "assembly_unavailable", "assembly_not_enabled", "disk_low", "film_studio_off", "store_failed", "render_degraded",
-      "output_mismatch", "render_failed", "render_timed_out", "captions_failed"]) {
+    for (const r of ["assembly_unavailable", "assembly_not_enabled", "film_studio_off"]) {
       expect(assemblyReasonText(r, w), r).toEqual({ text: w.reasons[r], remedy: w.remedyOurs });
+    }
+    // Pixel on #1284: these said "contact support" while the failed clip beside them said an owner or admin can continue.
+    for (const r of ["assembly_failed", "disk_low", "store_failed", "render_degraded", "output_mismatch", "render_failed", "render_timed_out", "captions_failed"]) {
+      expect(assemblyReasonText(r, w), r).toEqual({ text: w.reasons[r], remedy: w.remedyPaused });
     }
     // captions_no_speech: the same narration repeats it, so only a new project (a new narration) changes it.
     expect(assemblyReasonText("captions_no_speech", w)).toEqual({ text: w.reasons.captions_no_speech, remedy: w.remedyNewProject });
@@ -256,6 +259,43 @@ describe("assemblyReasonText", () => {
   });
 });
 
+describe("a paused run that is still settling, and a page without the panel (Pixel on #1284)", () => {
+  const w = c.lane.assembly;
+  const T = { ...c, fmt, assembly: w };
+
+  it("the offer: settling until the newest segment settles; offered here or elsewhere for an owner or admin; else ask one", () => {
+    expect(recoveryOfferFor("paused", { status: "running" }, "me", true)).toBe("settling");
+    expect(recoveryOfferFor("paused", { status: "draining" }, null, false)).toBe("settling");
+    expect(recoveryOfferFor("paused", { status: "settled" }, "me", true)).toBe("offered");
+    expect(recoveryOfferFor("paused", { status: "released" }, "me", false)).toBe("offered_elsewhere");
+    expect(recoveryOfferFor("paused", { status: "settled" }, null, true)).toBe("admin_only");
+    expect(recoveryOfferFor("running", { status: "running" }, "me", true)).toBeNull();
+    expect(recoveryOfferFor("paused", null, "me", true)).toBeNull();
+  });
+
+  it("while settling, the lane, the stop and the failed take all say the same thing: settling, then an owner or admin", () => {
+    for (const r of ["deadline", "render_failed", "disk_low", "worker_lost", "takes_failed"]) {
+      expect(stopReasonText(r, "paused", w, "settling").remedy, r).toBe(w.remedySettling);
+      expect(assemblyReasonText(r, w, "settling").remedy, r).toBe(w.remedySettling);
+    }
+    expect(takeFailureText("timeout", "paused", T, "settling").remedy).toBe(w.remedySettling);
+    // Never support, never the panel, for a run that will be recoverable once it settles.
+    expect(w.remedySettling).not.toBe(w.remedyOurs);
+    // What no re-run cures still says so while settling.
+    expect(assemblyReasonText("captions_no_speech", w, "settling").remedy).toBe(w.remedyNewProject);
+    expect(assemblyReasonText("review_copy_too_large", w, "settling").remedy).toBe(w.remedyOurs);
+  });
+
+  it("an owner or admin on a page without the panel is pointed at the project's Live view, in every language", async () => {
+    const { dictionaries } = await import("../lib/i18n");
+    for (const loc of ["en", "ru", "uz"] as const) {
+      const a = dictionaries[loc].studioLive.lane.assembly;
+      expect(stopReasonText("takes_failed", "paused", a, "offered_elsewhere").remedy, loc).toBe(a.remedyLiveView);
+      expect(new Set([a.remedyLiveView, a.remedySettling, a.remedyPanel, a.remedyAskAdmin, a.remedyPaused, a.remedyOurs]).size, loc).toBe(6);
+    }
+  });
+});
+
 describe("a failed take's words depend on whether the project can still be started (Lens on #1284)", () => {
   const T = { ...c, fmt, assembly: c.lane.assembly };
   const CODES = Object.keys(c.errors);
@@ -284,7 +324,7 @@ describe("a failed take's words depend on whether the project can still be start
       expect(takeFailureText(null, "paused", words)).toEqual({ reason: d.failedNoCode, remedy: d.lane.assembly.remedyPaused });
     }
     expect(takeFailureText("timeout", "paused", T).reason).not.toMatch(/try again/i);
-    expect(takeFailureText("auth", "paused", T).remedy).toBe(c.lane.assembly.remedyOurs);
+    expect(takeFailureText("auth", "paused", T).remedy).toBe(c.lane.assembly.remedyPaused);
     expect(takeFailureText("bad_request", "paused", T).remedy).toBe(c.lane.assembly.remedyPaused);
   });
 
@@ -344,7 +384,7 @@ describe("a run that stopped before its assembly (Probe, S4: only 'Not reached' 
     const w = c.lane.assembly;
     expect(stopReasonText("takes_failed", "paused", w)).toEqual({ text: w.reasons.takes_failed, remedy: w.remedyPaused });
     expect(stopReasonText("takes_failed", "draft", w)).toEqual({ text: w.reasons.takes_failed, remedy: w.remedyDraft });
-    expect(stopReasonText("deadline", "paused", w).remedy).toBe(w.remedyOurs);
+    expect(stopReasonText("deadline", "paused", w).remedy).toBe(w.remedyPaused);
     expect(stopReasonText("deadline", "draft", w).remedy).toBe(w.remedyOursDraft);
     expect(stopReasonText("worker_unavailable", "draft", w).remedy).toBe(w.remedyOursDraft);
   });
@@ -398,7 +438,7 @@ describe("a run that stopped before its assembly (Probe, S4: only 'Not reached' 
       }
       // A film with no recovery on this page never hears about "this page's" panel, and is never told to start again.
       expect(assemblyReasonText("gpu_on_fire", w, null).remedy).toBe(w.remedyPaused);
-      expect(assemblyReasonText("disk_low", w, null).remedy).toBe(w.remedyOurs);
+      expect(assemblyReasonText("disk_low", w, null).remedy).toBe(w.remedyPaused);
       expect(new Set([w.remedyPaused, w.remedyOurs, w.remedyPanel, w.remedyAskAdmin, w.remedyNewProject]).size).toBe(5);
       // A stop before the assembly points the same way (Lens on #1284).
       expect(stopReasonText("takes_failed", "paused", w, "offered").remedy).toBe(w.remedyPanel);

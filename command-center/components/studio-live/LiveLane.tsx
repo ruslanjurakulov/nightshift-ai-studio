@@ -10,6 +10,7 @@ import { useChannelPath } from "@/lib/channels-client";
 import { AssetDownloads } from "@/components/media/AssetDownloads";
 import { LiveCutPanel } from "./LiveCutPanel";
 import { FilmEditorHandoff } from "./FilmEditorHandoff";
+import { NewProjectLinks } from "./NewProjectLinks";
 import { filmEditorChannelMatches, type FilmEditorScope } from "@/lib/studio/filmEditor";
 import { liveSceneStills } from "@/lib/studio/liveCut";
 import { useMediaUrls } from "@/components/studio-timeline/useTimelineData";
@@ -289,6 +290,7 @@ export function LiveLaneWithMedia({
             <div className="ll-stop" role="status" data-testid="live-lane-stop" data-on={lane.stop.on}>
               <p className="ll-note" data-testid="live-lane-stop-reason">{why.text}</p>
               <p className="ll-note" data-testid="live-lane-stop-remedy">{why.remedy}</p>
+              {why.remedy === w.assembly.remedyNewProject ? <NewProjectLinks filmId={film.id} testIdPrefix="live-lane-stop" /> : null}
             </div>
           );
         })()
@@ -319,7 +321,11 @@ export function LiveLaneWithMedia({
               </>
             ) : cell?.state === "failed" ? (
               // Words only (rule 3): where the recovery panel is offered, it is the one place that asks the server whether to retry.
-              <p className="ll-note" data-testid="live-lane-remedy">{assemblyReasonText(cell.reason, w.assembly, recovery).remedy}</p>
+              <>
+                <p className="ll-note" data-testid="live-lane-remedy">{assemblyReasonText(cell.reason, w.assembly, recovery).remedy}</p>
+                {assemblyReasonText(cell.reason, w.assembly, recovery).remedy === w.assembly.remedyNewProject
+                  ? <NewProjectLinks filmId={film.id} testIdPrefix="live-lane" /> : null}
+              </>
             ) : cell?.state === "unknown" ? (
               <p className="ll-note" data-testid="live-lane-unknown">{w.master.unknownNote}</p>
             ) : cell?.state === "pending" || cell?.state === "assembling" ? (

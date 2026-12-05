@@ -28,7 +28,10 @@
 .ll-stale { color: var(--caution); }
 .ll-grow { flex: 1; }
 .ll-note { margin: 0; color: var(--dim); font-size: 13px; }
-.ll-stop { display: grid; gap: 4px; padding: 8px 0; overflow-wrap: anywhere; }
+/* Why the run stopped: inset like the transport, set off like the details' failure (studio-live.css .lv-fail). */
+.ll-stop { display: grid; gap: 4px; margin: 10px 14px 0; padding: 10px 12px; border-radius: 10px; background: var(--tally-soft); color: var(--text); overflow-wrap: anywhere; }
+.ll-stop .ll-note { color: var(--text); }
+.ll-root.is-phone .ll-stop { margin: 8px 10px 0; }
 .ll-empty { padding: 16px 14px; }
 .ll-skeleton { display: grid; gap: 8px; padding: 14px; }
 .ll-skeleton i { display: block; height: 40px; border-radius: 8px; background: color-mix(in srgb, var(--rule) 70%, transparent); animation: ll-pulse 1.4s ease-in-out infinite; }

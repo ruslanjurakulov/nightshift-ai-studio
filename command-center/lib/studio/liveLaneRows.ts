@@ -135,14 +135,44 @@ export interface AssemblyReasonWords {
   remedyPanel: string;
   /** A paused film this reader may not recover (the panel is for owners and admins only). */
   remedyAskAdmin: string;
+  /** This reader may recover it, from the project's Live view (this page has no panel). */
+  remedyLiveView: string;
+  /** Paused, but its run is still being settled: no panel yet, and recovery comes once it has. */
+  remedySettling: string;
 }
 
 /**
- * Whether the Live view offers recovery for this film: `offered` when it mounts the recovery panel for this reader, `admin_only` when
- * the film is recoverable but the reader is not an owner or admin of its open workspace, null otherwise (not paused). Pointing a
- * person at a panel they cannot see is a remedy with no way to act on it (rule 6).
+ * Whether recovery is offered for this film, for this reader: `offered` when this page mounts the recovery panel for them,
+ * `offered_elsewhere` when they may recover it but the panel is on the project's Live view (the Studio's plan column has none),
+ * `admin_only` when the film is recoverable but the reader is not an owner or admin of its open workspace, `settling` when it is
+ * paused but its newest segment has not settled yet (no panel until it has), null otherwise (not paused, or not known). Pointing a
+ * person at a panel they cannot see, or saying "contact support" for a run that will be recoverable in a moment, is a remedy with
+ * no way to act on it (rule 6; Pixel on #1284).
  */
-export type RecoveryOffer = "offered" | "admin_only" | null;
+export type RecoveryOffer = "offered" | "offered_elsewhere" | "admin_only" | "settling" | null;
+
+/**
+ * The offer for a film, from its status, its newest segment and whether the route named this reader as the open workspace's owner or
+ * admin (`viewer`). `panelHere`: this page mounts FilmRecovery (LiveView) or not (PlanColumn). One rule for both, so the lane, the
+ * details and the panel never disagree.
+ */
+export function recoveryOfferFor(filmStatus: string | null | undefined, newest: { status: string } | null | undefined, viewer: unknown, panelHere: boolean): RecoveryOffer {
+  if (filmStatus !== "paused" || !newest) return null;
+  if (newest.status !== "settled" && newest.status !== "released") return "settling";
+  if (!viewer) return "admin_only";
+  return panelHere ? "offered" : "offered_elsewhere";
+}
+
+/** The remedy a paused film's offer gives, or null when the page does not know (the caller's own fallback). */
+function offerRemedy(recovery: RecoveryOffer, w: AssemblyReasonWords): string | null {
+  switch (recovery) {
+    case "offered": return w.remedyPanel;
+    case "offered_elsewhere": return w.remedyLiveView;
+    case "admin_only": return w.remedyAskAdmin;
+    case "settling": return w.remedySettling;
+    default: return null;
+  }
+}
 
 const has = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
 
@@ -173,9 +203,9 @@ function remedyFor(reason: string | null, on: StoppedOn, w: AssemblyReasonWords,
   const route = reasonRoute(reason);
   if (route === "new_project") return w.remedyNewProject;
   if (route === "support") return w.remedyOurs;
-  if (recovery === "offered") return w.remedyPanel;
-  if (recovery === "admin_only") return w.remedyAskAdmin;
-  return ours ? w.remedyOurs : w.remedyPaused;
+  // Every other word on a paused film is the recovery's to decide (its quote), so it follows the offer; with none known, the generic
+  // pointer to the owners and admins, never "contact support" for a run that may be recoverable (Pixel on #1284).
+  return offerRemedy(recovery, w) ?? w.remedyPaused;
 }
 
 /** The live view's take-failure words: `errors` (cause and remedy) and `errorCauses` (cause only), keyed by film_takes.error_code. */
@@ -189,9 +219,6 @@ export interface TakeFailureWords {
   assembly: AssemblyReasonWords;
 }
 
-/** Take error codes whose cause is on our side: on a paused project the remedy is support, not a new project. */
-const TAKE_OURS = new Set(["auth", "worker_lost", "film_studio_off", "assembly_unavailable", "assembly_failed"]);
-
 /**
  * A failed step's reason and remedy on a film in `filmStatus`. `errors` carry their own remedy ("Try again", "start again", "pick
  * another voice"), which is true while the project can still be edited and started. A PAUSED project can be neither (start_film and
@@ -204,8 +231,7 @@ export function takeFailureText(code: string | null, filmStatus: string | null |
   if (filmStatus === "paused") {
     const cause = code !== null && has(w.errorCauses, code) ? w.errorCauses[code] : unknown;
     const a = w.assembly;
-    const remedy = code === "film_studio_off" ? a.remedyOurs : recovery === "offered" ? a.remedyPanel : recovery === "admin_only" ? a.remedyAskAdmin
-      : code !== null && TAKE_OURS.has(code) ? a.remedyOurs : a.remedyPaused;
+    const remedy = code === "film_studio_off" ? a.remedyOurs : offerRemedy(recovery, a) ?? a.remedyPaused;
     return { reason: cause, remedy };
   }
   if (code !== null && has(w.errors, code)) return { reason: w.errors[code], remedy: null };
