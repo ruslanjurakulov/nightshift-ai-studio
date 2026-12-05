@@ -235,3 +235,12 @@ def test_a_paused_film_over_600_seconds_is_told_to_archive_and_nothing_is_held(d
     _code, word, _ = err(lambda: db.save(rich.editor, fid, db.version(fid), {"scenes": scenes[:-1]}))
     assert word == "film_not_editable", word  # the scenes of a paused film still never change
     assert db.holds(rich.org) == holds
+
+
+@pytest.mark.parametrize("sig,price", [("public.start_film(uuid, text, text)", "public.film_price(f)"),
+                                       ("public.start_film_resume(uuid, text, text)", "public.film_resume_price(f)")])
+def test_both_live_starts_price_through_film_price_before_any_hold(db, sig, price):
+    # 0269's refusal lives in film_price; it holds nothing only while every start prices again before reserve_credits. 0266 replaced
+    # both starts (the country carry); a later file that moved the hold above the price would make 0269 a hold-then-refuse.
+    src = db.su("select prosrc from pg_proc where oid = %s::regprocedure", [sig])[0][0]
+    assert 0 < src.index(price) < src.index("public.reserve_credits("), sig

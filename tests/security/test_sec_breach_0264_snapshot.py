@@ -191,6 +191,7 @@ def test_the_rollback_restores_0198s_film_take_job_and_drops_the_snapshot_and_ev
     fid = started(db, a)
     assert snap(db, fid) is not None
     with psycopg.connect(db.dsn, autocommit=False) as c:
+        sec_db.take_off_0266(c)  # 0266 sits on 0264's film_take_job; take_off_0264 would take it off too
         assert _md5(c, TAKE_SIG) == TAKE_0264
         sec_db.take_off_0264(c)
         assert _md5(c, TAKE_SIG) == TAKE_0198
@@ -204,7 +205,8 @@ def test_the_rollback_restores_0198s_film_take_job_and_drops_the_snapshot_and_ev
         assert c.execute("select has_function_privilege('service_role', %s, 'EXECUTE'), "
                          "has_function_privilege('authenticated', %s, 'EXECUTE')", [TAKE_SIG, TAKE_SIG]).fetchone() == (True, False)
         sec_db.put_back_0264(c)
-        assert _md5(c, TAKE_SIG) == TAKE_0264 and sec_db.has_0264(c)
+        # put_back_0264 puts 0266 (0264's body with the country carry) back on top of it.
+        assert _md5(c, TAKE_SIG) in (TAKE_0264, sec_db.FOLDED_0266[TAKE_SIG]) and sec_db.has_0264(c)
         c.rollback()
     assert snap(db, fid) is not None
 
@@ -219,6 +221,7 @@ def test_the_rollback_refuses_while_a_film_under_way_holds_its_start_pictures_un
         sec_db.take_off_0269(c)  # 0269 sits on 0264's film_price; rolled back with the rest below
         # Only this film counts here (the module's other tests leave their own films behind).
         c.execute("update public.films set ref_snapshot = null where id <> %s", [fid])
+        sec_db.take_off_0266(c)  # 0266 sits on 0264's film_take_job, which 0264's rollback refuses: off first (rolled back below)
         c.execute("savepoint s")
         with pytest.raises(psycopg.Error) as e:
             c.execute(text)
@@ -240,7 +243,8 @@ def test_the_rollback_refuses_while_a_film_under_way_holds_its_start_pictures_un
     with psycopg.connect(db.dsn, autocommit=False) as c:
         sec_db.take_off_0269(c)  # 0269 sits on 0264's film_price; rolled back with the rest below
         c.execute("update public.films set ref_snapshot = null where id <> %s", [fid])
-        # And the lab's take-off, which sets both flags.
+        # And the lab's take-off, which sets both flags (0266 off first: it sits on 0264's film_take_job).
+        sec_db.take_off_0266(c)
         c.execute(sec_db.rollback_0264_body())
         assert _md5(c, TAKE_SIG) == TAKE_0198
         c.rollback()
@@ -250,6 +254,7 @@ def test_the_rollback_refuses_while_a_film_under_way_holds_its_start_pictures_un
         c.execute("update public.films set ref_snapshot = null where id <> %s", [fid])
         c.execute("update public.films set status = 'draft' where id = %s", [fid])
         assert c.execute("select ref_snapshot is not null from public.films where id = %s", [fid]).fetchone()[0] is True
+        sec_db.take_off_0266(c)
         c.execute(text)
         assert _md5(c, TAKE_SIG) == TAKE_0198
         c.rollback()

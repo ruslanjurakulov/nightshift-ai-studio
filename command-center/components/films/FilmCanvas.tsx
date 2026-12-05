@@ -19,6 +19,7 @@ import { FilmErrorNotice } from "@/components/films/FilmErrorNotice";
 import { CommandPalette, ShortcutsHelp, type CanvasCommand } from "@/components/films/CanvasOverlays";
 import { useFilmProject, type FilmProject } from "@/components/films/useFilmProject";
 import { costText, readCheck, refusalText, setsText, type PlanCheck, type Refusal } from "@/lib/brain/film-plan-view";
+import { supportHref } from "@/lib/legal";
 
 const isField = (el: EventTarget | null) =>
   el instanceof HTMLElement && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
@@ -1084,6 +1085,11 @@ export function AiWriter({
   // Check again where it can change something: the server could not be reached, a check that failed, or a cap that lifts in time.
   const showCheck = !progress && !local && (lost || (!!alertR && (!!alertR.check || (alertR === blockedR && alertR.retry))));
   const label = failure && failure.retry && enabled ? w.retry : t.canvas.aiWrite;
+  const supportLink = (
+    <a className="btn-quiet inline-flex min-h-11 items-center self-start px-4 text-sm" href={supportHref()} data-testid="fs-ai-support">
+      {w.contactSupport}
+    </a>
+  );
 
   return (
     <div className="fs-key-reason" style={{ marginBottom: 14, maxWidth: "none" }} data-testid="fs-ai-panel">
@@ -1121,6 +1127,8 @@ export function AiWriter({
                   {w.signIn}
                 </a>
               )}
+              {/* With Check again on offer, support comes after it (the first thing to try is the check: Pixel N6). */}
+              {alertR.support && !showCheck && supportLink}
             </div>
           </div>
         )}
@@ -1130,6 +1138,7 @@ export function AiWriter({
           {w.checkAgain}
         </button>
       )}
+      {showCheck && alertR?.support && supportLink}
       {offerReload && !dirty && !progress && (
         <button
           type="button"
