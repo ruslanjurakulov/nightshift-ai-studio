@@ -217,3 +217,27 @@ describe("the live answer carries 0246 and 0248, read through the person's own s
     expect(studioLiveUz.typicalNightshift).toContain("Nightshift\u02bcda");
   });
 });
+
+describe("viewer_id: who is offered the paused film's recovery panel", () => {
+  function paused(status = "paused") {
+    setup();
+    h.rpc.mockImplementation(async (name: string) => (name === "film_take_typical_seconds" ? { data: [], error: null } : { data: filmJson({ status }), error: null }));
+  }
+
+  it("names the caller only for an owner or admin of the film's own open workspace, and only while it is paused", async () => {
+    paused();
+    h.org.mockResolvedValue({ supported: true, orgs: [], current: { id: ORG, role: "admin" } });
+    expect((await (await live.GET(req(), params)).json()).viewer_id).toBe("u1");
+    h.org.mockResolvedValue({ supported: true, orgs: [], current: { id: ORG, role: "owner" } });
+    expect((await (await live.GET(req(), params)).json()).viewer_id).toBe("u1");
+  });
+
+  it("an editor, or a film that is not paused, gets no panel (null)", async () => {
+    paused();
+    h.org.mockResolvedValue({ supported: true, orgs: [], current: { id: ORG, role: "editor" } });
+    expect((await (await live.GET(req(), params)).json()).viewer_id).toBeNull();
+    paused("running");
+    h.org.mockResolvedValue({ supported: true, orgs: [], current: { id: ORG, role: "admin" } });
+    expect((await (await live.GET(req(), params)).json()).viewer_id).toBeNull();
+  });
+});
