@@ -1616,6 +1616,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
             // Character sheets (lib/brain/ref-sheets): their own route and their own confirm; attaching them re-prices the film,
             // and the Create below is remounted with that quote.
             <RefSheetsPanel key={`${session}:${film.id}:${charactersKey(brief)}`} brief={brief} sessionId={session} filmId={film.id} channelSlug={channelSlug}
+              onNewChat={newChat}
               onFilmQuote={(q, version) => setFilm((f) => (f && f.id === film.id ? { ...f, quote: coerceQuote(q), version } : f))} />
           ) : null}
           create={brief.kind === "short" && film ? (
