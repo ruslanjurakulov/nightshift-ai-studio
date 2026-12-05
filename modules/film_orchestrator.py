@@ -9,7 +9,8 @@
         narration                 one film-level take, last
       once a take failed for good (or cannot begin for a failed input) nothing new begins: P4a refuses that film, so it settles
       'takes_failed' before charging for takes no film can use (rule 6)
-      film_studio_on_for(org)     the platform's switch and the organization's (0198), asked again before every take: off = stop
+      film_studio_on_for(org)     the platform and tenant switches (0198), checked before starting new takes or assembly
+      running takes              go through film_take_job even while off, so previously submitted work can be reconciled
       film_begin_take             marked running BEFORE the billable call
       film_take_job               the take's creative job (0198): payer 'film', no hold of its own, the inputs decided by the database
       the adapter                 the take's named model and nothing else (CLAUDE.md #4: no fallback model, ever)
@@ -32,10 +33,17 @@ and fails as no_output. Both are charged 0 (0171), and 0171 plans the retry.
 Cost rows (0037, reporting only): every call that reached a vendor (a task id or a synchronous answer came back) gets exactly one
 creative_job_costs row, whatever the take's outcome, because the takes that fail are the ones whose vendor spend the platform absorbs.
 A delivered answer writes the vendor's usage; a failed one, a timeout, an answer without a file, or a call abandoned with nobody left
-to poll it writes the adapter's usage for what was asked (``price_source`` failed_call, usd None: an estimate, never a measurement). A
-take left with its task id stored writes nothing: the claim that polls it next writes its row. A retry is a second call and a second
-row; each narration scene is one call and one row. Not covered: a submit that raised (nothing says whether the vendor took it), and a
-worker that died between storing a ``sync:`` key and polling it.
+to poll it writes the adapter's usage for what was asked (``price_source`` failed_call, usd None, a picture count NULL: an estimate,
+never a measurement). A delivered answer's row is written as soon as the poll returns it, before anything that can be refused or
+lost (the job's 'processing' step, the storing): a job 0171 then ends as worker_lost still holds the vendor's measured usage, never
+an estimate in its place. A take left with its task id stored before its poll answered writes nothing, and the claim that polls it
+next writes its row, after asking the database whether the call has one already (cw.resumed_call), so a resumed delivered call is
+never written twice. A take 0171 ended as worker_lost with a task id stored and no row gets its failed_call estimate from the claim
+that finds it.
+A retry is a second call and a second row; each narration scene is one call and one row. Not covered: a submit that raised (nothing
+says whether the vendor took it), and a worker that died between storing a ``sync:`` key and polling it. A 'submitted' step that
+raised writes the estimate only once the database says no task id was stored (cw.task_may_be_stored, asked twice); unreadable
+both times, it writes nothing, and the take reads as a not_recorded unknown line in the spend watch.
 
 The narration is voiced one scene at a time and laid out on the film's clock (docs/FILM_STUDIO.md, P4a): each scene's words start
 NARRATION_LEAD_S into the scene. The file's provenance carries the per-scene ``segments`` and the measured ``loudness_lufs`` /
@@ -48,12 +56,14 @@ the scrubber the CLI provides.
 from __future__ import annotations
 
 import importlib
+import json
 import logging
 import os
 import re
 import shutil
 import threading
 import time
+import unicodedata
 import uuid
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -61,6 +71,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from modules import creative_worker as cw
+from modules import credits as credit_rules
 
 logger = logging.getLogger("film_worker")
 
@@ -108,6 +119,7 @@ OUTPUT_KIND = {"keyframe": "image", "clip": "video", "extend": "video", "narrati
 #: Each scene's narration starts this far into the scene (modules/film_timeline.NARRATION_LEAD_S), and ends at least this far before it.
 NARRATION_LEAD_S = 0.25
 NARRATION_TAIL_S = 0.25
+_NARRATION_DECODE = "aresample=48000,asetpts=N/SR/TB"
 #: Asset ids of a take's files come from its job id, so a retried store reuses the same rows.
 ASSET_NS = uuid.UUID("5b0c1d1e-0198-4f11-9c3e-f11a5e6e0a01")
 #: The segment's lease goes stale after 0171's 10 minutes; the heartbeat runs every minute, through the assembly too.
@@ -116,6 +128,11 @@ DEFAULT_HEARTBEAT_SECONDS = 60.0
 DEFAULT_POLL_SECONDS = 5.0
 DEFAULT_MAX_POLL_SECONDS = 45 * 60
 MAX_POLL_ERRORS = 10
+#: A running take's vendor percent and status word (0246) are written at most once per this many seconds, and only when one
+#: of them changed; a new status word is written at once. Why 15: the vendors are polled every 5 s (DEFAULT_POLL_SECONDS), so
+#: every poll would be three writes a take-minute, each a row update the live view (and 0247's broadcast) fans out; a video
+#: take runs one to several minutes, and a percent that moves every 15 s reads as live. The heartbeat (60 s) is too slow.
+TAKE_PROGRESS_SECONDS = 15.0
 MAX_ERROR_CHARS = 2000
 _WORD = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 
@@ -209,6 +226,9 @@ class AssemblyOutcome:
     detail: Optional[str] = None
     #: Whether film_record_assembly took the outcome (S11). Read for the log only: the settle follows any returned outcome.
     recorded: Optional[bool] = None
+    #: Whether the editable cut (0257) was stored with the master: "recorded", or why not ("snapshot_invalid", "not_built",
+    #: "unsupported"). None when the assembly did not say (an older module, or a failed assembly): unknown, not "recorded".
+    editor: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -218,9 +238,51 @@ class DriveOutcome:
     #: the hold was lost, a refund waits) | left (the lease is gone or the worker is stopping; nothing settled here)
     result: str
     reason: Optional[str] = None
+    #: A completed film's editable cut, as AssemblyOutcome.editor says it: set only after an assembly that completed the film.
+    editor: Optional[str] = None
 
 
 # ── the lease ───────────────────────────────────────────────────────────────
+
+class TakeProgress:
+    """What a running take reports of its vendor (0246's film_take_progress), throttled (TAKE_PROGRESS_SECONDS). Reporting
+    only: a write that fails is logged by its type and never changes the take; a database without 0246 (the function is
+    missing) switches this reporter off for the take. Nothing is written until the vendor said something (both unknown is
+    the column's own null); after that a None is written as it is, because "not known now" must not leave an old figure."""
+
+    def __init__(self, write: Callable[[Optional[float], Optional[str]], Any], *, clock: Callable[[], float],
+                 every: float = TAKE_PROGRESS_SECONDS, what: str = "take"):
+        self._write, self._clock, self._every, self._what = write, clock, float(every), what
+        self._last: Optional[Tuple[Optional[float], Optional[str]]] = None
+        self._at: Optional[float] = None
+        self.off = False
+
+    def report(self, progress: Optional[float], state: Optional[str]) -> bool:
+        """True when a write was made. ``progress`` and ``state`` are already checked (cw.vendor_percent, cw.vendor_word)."""
+        if self.off:
+            return False
+        key = (progress, state)
+        if self._last is None and key == (None, None):
+            return False
+        if key == self._last:
+            return False
+        now = self._clock()
+        new_word = self._last is None or state != self._last[1]
+        if self._at is not None and not new_word and now - self._at < self._every:
+            return False
+        self._at = now
+        try:
+            self._write(progress, state)
+        except FilmFunctionMissing:
+            self.off = True
+            logger.warning("%s progress is not recorded: film_take_progress is missing (is 0246 applied?)", self._what)
+            return False
+        except Exception as e:  # noqa: BLE001 — reporting only; the next change tries again after the interval
+            logger.warning("%s progress not recorded (%s)", self._what, type(e).__name__)
+            return False
+        self._last = key
+        return True
+
 
 class _Lease:
     """Keeps the segment's lease (and the running take's creative job) alive while this worker drives it. ``lost`` is set the moment
@@ -318,6 +380,24 @@ class Media:
         d = info.duration
         return float(d) if d and d > 0 else None
 
+    def narration_duration(self, path: Path, scene_seconds: float) -> Optional[float]:
+        """Measure decoded audio on the same sample clock as the narration mix."""
+        from modules import ffmpeg_limits  # noqa: PLC0415
+
+        # Provider MP3 duration headers include codec padding. Measure the samples that
+        # the mix will actually use, capped at the scene length so an oversized response
+        # still fails the lead/tail check without decoding its whole file.
+        argv = [self.tools.ffmpeg, "-v", "error", "-nostdin", "-nostats", "-protocol_whitelist", "file",
+                *ffmpeg_limits.decode_thread_options(), "-i", str(path), "-map", "0:a:0", "-af", _NARRATION_DECODE,
+                "-t", str(scene_seconds), "-progress", "pipe:2", "-f", "null", "-"]
+        res = self._ffmpeg(argv, 120)
+        positions = re.findall(r"^out_time_us=(\d+)$", res.tail, re.MULTILINE) if res.ok else []
+        if not positions:
+            return None
+        # Round down to Film's millisecond clock so the last cut cannot extend past the mixed file.
+        measured_ms = int(positions[-1]) // 1000
+        return measured_ms / 1000 if measured_ms else None
+
     def narration_mix(self, clips: Sequence[Tuple[Path, float]], out: Path) -> Path:
         """One audio file on the film's clock: each scene's clip delayed to its start, mixed without normalisation (amix would
         otherwise lower every clip by the number of inputs)."""
@@ -325,8 +405,9 @@ class Media:
 
         argv: List[str] = [self.tools.ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin"]
         for path, _ in clips:
-            argv += [*ffmpeg_limits.decode_thread_options(), "-i", str(path)]
-        parts = [f"[{i}:a]adelay={int(round(start * 1000))}:all=1[a{i}]" for i, (_, start) in enumerate(clips)]
+            argv += ["-protocol_whitelist", "file", *ffmpeg_limits.decode_thread_options(), "-i", str(path)]
+        parts = [f"[{i}:a:0]{_NARRATION_DECODE},adelay={int(round(start * 1000))}:all=1[a{i}]"
+                 for i, (_, start) in enumerate(clips)]
         graph = ";".join(parts) + ";" + "".join(f"[a{i}]" for i in range(len(clips))) + \
             f"amix=inputs={len(clips)}:normalize=0:duration=longest[out]"
         argv += [*ffmpeg_limits.thread_options(), "-filter_complex", graph, "-map", "[out]", "-c:a", "aac", "-b:a", "192k",
@@ -346,6 +427,135 @@ class Media:
         if not res.ok:
             return None, None
         return parse_ebur128(res.tail)
+
+
+def _bool_switch(adapter: Any, capability: str) -> bool:
+    """A single-price model that makes sound and whose adapter has a sound switch for this capability (LTX, Grok Imagine, Vidu,
+    Seedance 2.x send ``generate_audio``/``audio``; Gemini Omni and MiniMax H3 have none). A silent model may refuse the field
+    outright, and a model priced by its sound (kling-v3, seedance-1.5-pro) carries the sound the quote priced in ``params.audio``."""
+    entry, inner = getattr(adapter, "entry", None), getattr(adapter, "adapter", None)
+    if entry is None or getattr(entry, "priced_by_audio", True) is not False or getattr(entry, "audio_out", False) is not True:
+        return False
+    return capability in tuple(getattr(inner, "audio_capabilities", ()) or ())
+
+
+def without_unused_sound(request: cw.GenerationRequest, adapter: Any,
+                         scene: Optional[Mapping[str, Any]]) -> cw.GenerationRequest:
+    """A clip on a single-price model asks the vendor for its sound exactly when its scene has lines (Atlas, 28 Nov).
+
+    The film plays such a clip's sound only in a ``dialogue`` scene (modules/film_timeline.py, "A shot's own sound"), and a model
+    that speaks may put unasked words into a scene that has none, so outside a dialogue scene the sound is not asked for at all where
+    the adapter has a switch for it (``_bool_switch``), and in a dialogue scene it is asked for explicitly, never left to the vendor's
+    default. It is never a price: these models' one price does not depend on it (schemas/model_registry.json), and ``params.audio``
+    already set (a model priced by its sound: the option the quote priced) is never touched here.
+
+    The role is the scene's saved ``sound_role`` (migration 0264), which ``FilmRest.scenes`` must select, or a dialogue scene's clip
+    would be made silent and without its lines (tests/test_film_clip_sound.py RolesAreDefaultsToday and the lab's
+    test_a_scene_sound_role_column_never_lands_without_the_worker_reading_it pin the read)."""
+    if request.capability not in ("t2v", "i2v") or "audio" in request.params:
+        return request
+    if not _bool_switch(adapter, request.capability):
+        return request
+    speaks = (scene or {}).get("sound_role") == "dialogue"
+    return replace(request, params={**request.params, "audio": speaks})
+
+
+#: How a clip prompt names a line's language (0264's film_dialogue_prompt says the same words).
+DIALOGUE_LANGS = {"uz": "Uzbek", "ru": "Russian", "en": "English"}
+
+
+def _lines(scene: Optional[Mapping[str, Any]]) -> List[Mapping[str, Any]]:
+    raw = (scene or {}).get("dialogue")
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            raw = None
+    return [x for x in raw if isinstance(x, Mapping)] if isinstance(raw, list) else []
+
+
+#: What 0166's film_clean_text strips beyond the control and format categories (fillers and selectors that render as nothing).
+_HIDDEN = frozenset("\u034f\u115f\u1160\u17b4\u17b5\u2800\u3164\uffa0") | frozenset(chr(c) for c in range(0x180b, 0x1810)) \
+    | frozenset(chr(c) for c in range(0xfe00, 0xfe10)) | frozenset(chr(c) for c in range(0xfff0, 0xfffc))
+#: A speaker is a name (0264, BR-0241-02): letters, combining marks U+0300-U+036F, digits, spaces, hyphens, periods and these apostrophes.
+_NAME_EXTRA = frozenset(" .-\u02bb\u02bc\u2019")
+_SAYS_IN = re.compile(r"says\s+in", re.I)
+
+
+def _hidden(text: str) -> bool:
+    if text != text.strip(" ") or "  " in text:
+        return True
+    for c in text:
+        cat = unicodedata.category(c)
+        if c in _HIDDEN or cat in ("Cc", "Cf", "Co", "Cs", "Cn", "Zl", "Zp") or (cat == "Zs" and c != " "):
+            return True
+    return False
+
+
+def line_problem(line: Mapping[str, Any]) -> Optional[str]:
+    """Why a saved line cannot go into a clip prompt, or None: 0264's film_dialogue rule, applied again before the paid call so the
+    worker never sends what the database would refuse. Every check reads the text as written AND its NFKC form (BR-0241-01: U+FF02
+    is a double quote after NFKC); the speaker must be a name (BR-0241-02)."""
+    for field in ("speaker", "line"):
+        raw = line.get(field)
+        if not isinstance(raw, str):
+            return f"{field} is not text"
+        nf = unicodedata.normalize("NFKC", raw)
+        if _hidden(raw) or _hidden(nf):
+            return f"{field} holds a hidden character, a line break or a repeated space"
+        if not raw.strip(" "):
+            return f"{field} is empty"
+        if '"' in nf:
+            return f"{field} holds a double quote"
+        if field == "speaker":
+            if ":" in nf or _SAYS_IN.search(nf):
+                return "speaker reads like part of the clip prompt"
+            if any(not (c.isalpha() or c in "0123456789" or c in _NAME_EXTRA or 0x300 <= ord(c) <= 0x36f) for c in nf):
+                return "speaker holds a character a name does not"
+    if line.get("lang") not in DIALOGUE_LANGS:
+        return "lang is not uz, ru or en"
+    return None
+
+
+def dialogue_prompt(lines: Sequence[Mapping[str, Any]]) -> str:
+    """The lines as a clip prompt says them, one quoted line with its speaker and language each, joined by a space: the same text as
+    0264's ``film_dialogue_prompt``, which the quote counts against the model's prompt limit (the lab pins the two equal). One form for
+    every model family: each i2v adapter sends the prompt as written (stripped), and a quoted line with the speaker is how the vendors'
+    own prompt guides show speech; nothing vendor-specific is guessed here."""
+    return " ".join(f'{x["speaker"]} says in {DIALOGUE_LANGS[x["lang"]]}: "{x["line"]}"' for x in lines)
+
+
+def clip_prompt(visual: str, lines: Sequence[Mapping[str, Any]]) -> str:
+    """A spoken scene's clip prompt: the visual prompt, a line break, the lines (0264's ``film_clip_prompt``)."""
+    if not lines:
+        return visual
+    if not (visual or "").strip(" "):
+        return dialogue_prompt(lines)
+    return f"{visual}\n{dialogue_prompt(lines)}"
+
+
+def with_dialogue(request: cw.GenerationRequest, kind: str, scene: Optional[Mapping[str, Any]]) -> cw.GenerationRequest:
+    """A dialogue scene's lines in its CLIP's prompt, and nowhere else.
+
+    film_take_job (0198) sends the scene's one visual prompt to the key frame and the clip alike; the lines live in their own column
+    (0264) so that an image model is never told 'says: "..."' (it draws the words). A key frame, a narration and a scene without lines
+    are returned as they are. A dialogue scene is one shot (0264's film_save_scenes): an extend there, or a dialogue scene whose lines
+    did not arrive, fails the take before the paid call rather than making the clip without its lines (rule 4)."""
+    if (scene or {}).get("sound_role") != "dialogue" or request.capability not in ("t2v", "i2v"):
+        return request
+    lines = _lines(scene)
+    if kind != "clip":
+        raise _TakeFailed("bad_request", "a spoken scene is one shot, and this one has more: set the scene to one shot and start again")
+    if any(line_problem(x) for x in lines):
+        lines = []
+    try:
+        prompt = clip_prompt(str(request.params.get("prompt") or ""), lines)
+    except (KeyError, TypeError):
+        lines = []
+    if not lines:
+        raise _TakeFailed("bad_request", "the scene is spoken, but its lines could not be read: save the scene's lines again and "
+                                         "start again")
+    return replace(request, params={**request.params, "prompt": prompt})
 
 
 def parse_ebur128(text: str) -> Tuple[Optional[float], Optional[float]]:
@@ -455,6 +665,8 @@ class FilmOrchestrator:
             if nxt is None:
                 break
             take, ready = nxt
+            if stopped == "film_studio_off" and take["status"] == "planned":
+                break
             if take["status"] == "planned":
                 if deadline is not None and self.now() >= deadline:
                     stopped = "deadline"
@@ -469,9 +681,11 @@ class FilmOrchestrator:
                     # planned attempt 2 still runs. Takes already running were driven first (_next_take) and are unaffected.
                     stopped = "takes_failed"
                     break
-            if not self.db.studio_on_for(org):
-                stopped = "film_studio_off"
-                break
+                if not self.db.studio_on_for(org):
+                    stopped = "film_studio_off"
+                    break
+            # film_begin_take is idempotent for a running take. film_take_job
+            # checks the switch and only hands back an already-submitted job while off.
             attempted.add(str(take["id"]))
             try:
                 began = self.db.begin_take(str(take["id"]), self.worker_id)
@@ -488,10 +702,10 @@ class FilmOrchestrator:
             if began.get("began") is False:
                 # 0171 settled the segment itself (the hold is gone, or a refund waits on it): nothing more to do here.
                 return DriveOutcome(sid, "settled_by_db", str(began.get("reason") or ""))
-            if self._run_take(seg, take, lease) == "film_studio_off":
+            if self._run_take(seg, take, lease, scenes.get(str(take.get("scene_id")))) == "film_studio_off":
                 stopped = "film_studio_off"
-                break
-        return self._finish(sid, stopped)
+                # Another running take may still have a task to reconcile.
+        return self._finish(sid, org, stopped)
 
     def _next_take(self, takes: Sequence[Mapping[str, Any]], scenes: Mapping[str, Mapping[str, Any]],
                    attempted: set) -> Optional[Tuple[Mapping[str, Any], bool]]:
@@ -549,11 +763,13 @@ class FilmOrchestrator:
 
     # -- the end of the takes ----------------------------------------------------
 
-    def _finish(self, sid: str, stopped: Optional[str]) -> DriveOutcome:
+    def _finish(self, sid: str, org: str, stopped: Optional[str]) -> DriveOutcome:
         takes = self.db.takes(sid)
         live = [t for t in takes if t["status"] != "superseded"]
         clips = any(t["kind"] in ("clip", "extend") and t["status"] == "completed" for t in live)
         if stopped is None and live and clips and all(t["status"] == "completed" for t in live):
+            if not self.db.studio_on_for(org):
+                return self._settle(sid, "film_studio_off")
             installed = self._assemble is not None or self._assembly_module() is not None
             if installed and not switch_on(self.env, ASSEMBLY_FLAG):
                 # The assembly is installed but switched off: it is not begun, and the segment is left as it is (its takes are
@@ -572,6 +788,10 @@ class FilmOrchestrator:
             return self._settle(sid, "assembly_failed")
         if stopped:
             return self._settle(sid, stopped)
+        if any(t["status"] == "planned" for t in live) and not self.db.studio_on_for(org):
+            # Takes were left unbegun because Film Studio is off (a running take reconciled while off can end the loop without
+            # setting `stopped`): "takes_failed" would tell the person their takes failed when they were never tried (rule 5).
+            return self._settle(sid, "film_studio_off")
         return self._settle(sid, "takes_failed" if any(t["status"] in ("failed", "planned", "skipped") for t in live)
                             else "incomplete")
 
@@ -579,7 +799,16 @@ class FilmOrchestrator:
         outcome = self._run_assembly(seg, sid)
         reason = "completed" if outcome.ok else (outcome.reason if isinstance(outcome.reason, str) and _WORD.match(outcome.reason)
                                                   else "assembly_failed")
-        return self._settle(sid, reason)
+        editor = outcome.editor if outcome.ok and isinstance(outcome.editor, str) else None
+        if editor is not None and editor != "recorded":
+            # The film completes and is charged for its master (film_assembly._record_completed says why), but the person gets no
+            # "Open in editor". The settle word stays "completed", so this line and the outcome's `editor` are what name it: a
+            # refused cut is a disagreement between this worker and the database, and must not read as a plain success. No
+            # durable record yet (a film_events row needs a service-role function that does not exist).
+            logger.error("segment %s: completed WITHOUT an editable cut (editor=%s): %s", sid,
+                         editor if _WORD.match(editor) else "unrecognised", outcome.detail or "no detail")
+        out = self._settle(sid, reason)
+        return replace(out, editor=editor) if editor is not None else out
 
     @staticmethod
     def _assembly_module():
@@ -624,7 +853,8 @@ class FilmOrchestrator:
         recorded = getattr(out, "recorded", None)
         if recorded is False:
             logger.warning("segment %s: the assembly says its outcome was not recorded", sid)
-        return AssemblyOutcome(ok, getattr(out, "asset_id", None), getattr(out, "reason", None), getattr(out, "detail", None), recorded)
+        return AssemblyOutcome(ok, getattr(out, "asset_id", None), getattr(out, "reason", None), getattr(out, "detail", None), recorded,
+                               getattr(out, "editor", None))
 
     def _record_assembly_failed(self, sid: str) -> None:
         try:
@@ -641,7 +871,8 @@ class FilmOrchestrator:
 
     # -- one take ----------------------------------------------------------------
 
-    def _run_take(self, seg: Mapping[str, Any], take: Mapping[str, Any], lease: _Lease) -> str:
+    def _run_take(self, seg: Mapping[str, Any], take: Mapping[str, Any], lease: _Lease,
+                  scene: Optional[Mapping[str, Any]] = None) -> str:
         tid = str(take["id"])
         try:
             tj = self.db.take_job(tid, self.worker_id)
@@ -649,8 +880,8 @@ class FilmOrchestrator:
             if r.word == "lease_lost":
                 raise
             if r.word == "film_studio_disabled":
-                # Switched off between film_begin_take and the job (0198 refuses a new job): the take ends with the switch's own
-                # word, never as a provider error, and the run stops (rule 6: the remedy is the switch, not a retry).
+                # 0198 refuses a running take without a submission while off.
+                # End it with the switch's own word and leave its retry unstarted.
                 self._fail(tid, None, "film_studio_off", "Film Studio was switched off before this take was sent")
                 return "film_studio_off"
             return self._fail(tid, None, film_error_code(r.word), f"the take's job could not be made ({r.word})")
@@ -660,9 +891,11 @@ class FilmOrchestrator:
         job = str(tj["job_id"])
         lease.job_id = job
         try:
-            return self._make(seg, take, tj, job, lease)
+            return self._make(seg, take, tj, job, lease, scene)
         except _TakeFailed as f:
-            return self._fail(tid, job, f.code, f.message, f.units_done)
+            out = self._fail(tid, job, f.code, f.message, f.units_done)
+            # Switched off before the send: its retry is left unstarted, as when film_take_job refuses.
+            return "film_studio_off" if f.code == "film_studio_off" else out
         finally:
             lease.job_id = None
             shutil.rmtree(self.out_dir / str(seg["id"]) / tid, ignore_errors=True)
@@ -678,32 +911,34 @@ class FilmOrchestrator:
                 logger.warning("take %s: its job's failure was not recorded (%s)", take_id, type(e).__name__)
         return "retried" if isinstance(out, Mapping) and out.get("retry_take_id") else "failed"
 
-    def _make(self, seg, take, tj: Mapping[str, Any], job: str, lease: _Lease) -> str:
+    def _make(self, seg, take, tj: Mapping[str, Any], job: str, lease: _Lease,
+              scene: Optional[Mapping[str, Any]] = None) -> str:
         tid, kind = str(take["id"]), str(take["kind"])
         status, task = str(tj.get("job_status") or ""), tj.get("provider_task_id")
         if status in ("completed", "failed", "cancelled", "expired"):
+            self._abandoned_call(seg, take, tj, job)
             raise _TakeFailed("worker_lost", "the take's job ended while no worker held it")
         if tj.get("job_worker") != self.worker_id:
-            # film_take_job hands a live job to the lease holder; one it could not (the creative queue took it back) is lost.
+            # film_take_job hands a live job to the lease holder; one it could not is lost (since 0198 no credit worker claims a
+            # film job, so nobody else polls its task either).
+            self._abandoned_call(seg, take, tj, job)
             raise _TakeFailed("worker_lost", "the take's job is no longer this worker's")
         model = str(take.get("model") or "")
         adapter = self.resolve_adapter(model)
         if adapter is None:
             raise _TakeFailed("auth", f"this worker has no adapter for {model}")
         work = self.out_dir / str(seg["id"]) / tid
-        request = cw.GenerationRequest(job_id=job, org_id=str(seg["org_id"]), capability=str(tj["capability"]), model=model,
-                                       params=dict(tj.get("params") or {}),
-                                       quantity=float(take["quantity"]) if take.get("quantity") is not None else None)
+        request = self._request(seg, take, tj, job)
         if task:
             if str(task).startswith(("sync:", "film-tts:")):
                 # No row here: the worker that made the call polled a synchronous answer (and each narration scene) right after it,
                 # and wrote its row then; what was lost is the storing (module doc, "Cost rows", for the one window not covered).
                 raise _TakeFailed("no_output", "the worker stopped after the provider answered and before the result was stored")
-            # The worker that submitted this task left it stored, without its row, for this claim to poll. A job already
-            # 'processing' had its poll answered and its row written before the storing began: never a second row.
-            call = cw.VendorCall(recorded=status == "processing")
+            # The worker that submitted this task left it stored for this claim to poll. One whose poll answered (delivered or
+            # failed) wrote the call's row before it left: the database is asked (resumed_call), so the call never gets two.
+            call = cw.resumed_call(self.db, job)
             try:
-                files = self._poll(adapter, str(task), request, work / "out", lease, call)
+                files = self._poll(adapter, str(task), request, work / "out", lease, call, self._take_progress(tid))
                 return self._deliver(seg, take, tj, job, request, files, str(task), work, None, processing=status == "processing")
             except _TakeFailed:
                 cw.record_unfinished_call(self.db, adapter, request, call)
@@ -711,8 +946,15 @@ class FilmOrchestrator:
         if tj.get("submit_started"):
             # The paid call may have reached the vendor: it is never made again (0171 plans the retry, charged once).
             raise _TakeFailed("worker_lost", "the worker stopped during the provider call; it is never submitted twice")
+        # film_take_job checked the switch when it made the job, but 0124's advance_creative_job('submitting') checks only the
+        # model switch: an org switched off in between would still be sent (Probe on #1013). Asked again right before the paid
+        # call; the window left between this read and 'submitting' closes only when the database checks it (BR-0198-01).
+        if not self.db.studio_on_for(str(seg["org_id"])):
+            raise _TakeFailed("film_studio_off", "Film Studio was switched off before this take was sent")
         if kind == "narration":
             return self._narration(seg, take, tj, job, request, adapter, work, lease)
+        request = without_unused_sound(request, adapter, scene)
+        request = with_dialogue(request, kind, scene)
         request = self._inputs(request, tj, adapter, work)
         self._still_on_sale(request)
         if not self.db.advance_job(job, self.worker_id, "submitting"):
@@ -728,36 +970,75 @@ class FilmOrchestrator:
         try:
             if not task or not isinstance(task, str):
                 raise _TakeFailed("no_output", "the provider accepted the take without a task id")
-            if not self.db.advance_job(job, self.worker_id, "submitted", task, {"model": model}):
+            try:
+                ok = self.db.advance_job(job, self.worker_id, "submitted", task, {"model": model})
+            except BaseException:
+                # The database may have stored the task id and lost only its answer; then a claim polls the task and writes
+                # its delivered row, which an estimate written here would hide. Written only once it says none was stored.
+                stored = cw.task_may_be_stored(self.db, job, self.sleep)
+                raise
+            if not ok:
                 raise _Stop("job_lost")
             stored = True
-            files = self._poll(adapter, task, request, work / "out", lease, call)
+            files = self._poll(adapter, task, request, work / "out", lease, call, self._take_progress(tid))
             return self._deliver(seg, take, tj, job, request, files, task, work, None)
         except _TakeFailed:
             cw.record_unfinished_call(self.db, adapter, request, call)
             raise
         except BaseException:
-            # Left without an outcome. With its task id stored, the next claim polls the same task and writes the row; without
-            # it, no claim ever will (submit_started with no task fails as worker_lost), so it is written here.
+            # Left without an outcome. With its task id stored (or maybe stored), the next claim polls the same task and writes
+            # the row; without it, no claim ever will (submit_started with no task fails as worker_lost), so it is written here.
             if not stored:
                 cw.record_unfinished_call(self.db, adapter, request, call)
             raise
+
+    @staticmethod
+    def _request(seg, take, tj: Mapping[str, Any], job: str) -> cw.GenerationRequest:
+        return cw.GenerationRequest(job_id=job, org_id=str(seg["org_id"]), capability=str(tj["capability"]),
+                                    model=str(take.get("model") or ""), params=dict(tj.get("params") or {}),
+                                    quantity=float(take["quantity"]) if take.get("quantity") is not None else None)
+
+    def _abandoned_call(self, seg, take, tj: Mapping[str, Any], job: str) -> None:
+        """A take that ends as worker_lost with a task id stored: its call reached the vendor, and the worker that left it wrote no
+        row (it left the task for a claim to poll, and none will now: 0171 failed the job after its last lease, or the job cannot
+        be handed to this worker). Its failed_call estimate is written here, unless the database already holds the call's row.
+        A completed job delivered, and its row is the delivered one's; a ``sync:``/``film-tts:`` key was polled, and its row
+        written, by the worker that made the call. Reporting only: never raises, never changes the take's outcome."""
+        task = tj.get("provider_task_id")
+        if not task or not isinstance(task, str) or task.startswith(("sync:", "film-tts:")) or tj.get("job_status") == "completed":
+            return
+        try:
+            call = cw.resumed_call(self.db, job)
+            if call.recorded:
+                return
+            request = self._request(seg, take, tj, job)
+            cw.record_unfinished_call(self.db, self.resolve_adapter(request.model), request, call)
+        except Exception as e:  # noqa: BLE001 — reporting only
+            logger.warning("job %s: the abandoned call's cost was not recorded (%s)", job, type(e).__name__)
 
     def _still_on_sale(self, request: cw.GenerationRequest) -> None:
         """The take's model must still be on sale for the take's capability right before the paid call (the creative worker's rule,
         modules/creative_worker.py "Still on sale"): a film is priced at start, and its takes run for hours after. Not on sale fails the
         take as ``bad_request`` (the closest word the live view has copy for: the person picks another model and starts again), charged
         0 by 0171; its one retry meets the same answer and fails for good, and the segment settles as takes_failed. Never another model.
-        An answer that cannot be read raises CreativeUnavailable: nothing is sent, and the drive is left for the next claim."""
-        gone = cw.not_on_sale(self.db, request.model, request.capability, request.org_id, previews=False)
+        An answer that cannot be read raises CreativeUnavailable: nothing is sent, and the drive is left for the next claim.
+
+        An operator preview (0139's hidden, ``operator_preview`` row) passes only for the operator's own credits-exempt organization,
+        whose films only a platform admin can start (start_film), and only while the row is still runnable for the take's capability
+        (cw.operator_preview_runnable: hidden, verified, listed, not past its shutdown date; and not switched off). Since 0235 the
+        quote and the start let such a film through for the operator; a customer's film never reaches here with a hidden model, and
+        its takes are still asked with previews off, so a model hidden after its start fails the take as before."""
+        gone = cw.not_on_sale(self.db, request.model, request.capability, request.org_id,
+                              previews=credit_rules.is_exempt(request.org_id))
         if gone is not None:
             code, _ = gone
             raise _TakeFailed("bad_request", f"{request.model} is no longer on sale for {request.capability} ({code}); "
                                              "nothing was sent and this take is not charged. Choose another model and start again")
 
     def _inputs(self, request: cw.GenerationRequest, tj: Mapping[str, Any], adapter, work: Path) -> cw.GenerationRequest:
-        """The take's pictures, as the database named them (film_take_job), copied by id; the style kit and @characters through the
-        creative worker's own path (creative_job_style, which asks the rights acknowledgement again)."""
+        """The take's pictures, as the database named them (film_take_job: since 0264 the film's references as they were at Start),
+        copied by id; the style kit and @characters through the creative worker's own path (creative_job_style, which asks the rights
+        acknowledgement again), held to the pictures the film was started with."""
         first, end, refs = None, None, []
         try:
             for i, item in enumerate(tj.get("inputs") or []):
@@ -770,6 +1051,13 @@ class FilmOrchestrator:
                     refs.append(self.media.copy_input(item, work / "input", f"film_ref_{i}"))
         except Exception as e:
             raise _TakeFailed("bad_request", f"an input picture could not be read ({type(e).__name__})") from None
+        # film_price allowed the take's references against the model's limit, but a character can be given more pictures after Start
+        # (0239, B5): such a take is failed here, by name and with the remedy, before the style is read or anything is sent.
+        limit = getattr(getattr(adapter, "entry", None), "image_refs_max", None)
+        if refs and isinstance(limit, int) and len(refs) > limit:
+            raise _TakeFailed("bad_request", f"this scene now has {len(refs)} reference pictures and {request.model} takes {limit} "
+                                             "(a character was given more pictures after the price was set); remove some pictures, "
+                                             "or choose a key-frame model that takes them all, then start again")
         if request.capability == "i2v" and first is None:
             raise _TakeFailed("bad_request", "the picture this shot starts from is not there")
         if request.params.get("end_asset_id") and end is None:
@@ -779,14 +1067,35 @@ class FilmOrchestrator:
             helper = cw.CreativeWorker(self.db.creative, self.resolve_adapter, worker_id=self.worker_id, out_dir=work,
                                        media_root=self.media_root)
             try:
-                request = helper._style(replace(request, job_id=request.job_id), adapter)
+                # The film's own references go in front of the style pictures (below), so the kit and the @characters get only the
+                # slots they leave: counted the way film_price counts them (0239), never more than the adapter takes.
+                # A film queued since 0264 sends the kit's and the @characters' pictures it was started with (film_take_job's
+                # style_refs, films.ref_snapshot): a picture added after Start does not change a running film. A film queued before
+                # 0264 has none (style_refs null, or no key from a database without 0264) and reads them live, as it always did: that
+                # fallback is about the film's history, not a quieter way to send something else. The @names are the visual
+                # prompt's (film_take_job's params), never a spoken clip's lines, as creative_job_style and the snapshot read them:
+                # without that prompt the take fails here, never checked against the request's prompt that carries the lines.
+                stored = (tj.get("params") or {}).get("prompt") if isinstance(tj.get("params") or {}, Mapping) else None
+                if tj.get("style_refs") is not None and not isinstance(stored, str):
+                    raise _TakeFailed("bad_request", "the take's prompt as the database stored it could not be read, so its @names "
+                                                     "cannot be checked against the pictures the film was started with; nothing "
+                                                     "was sent and this take is not charged")
+                request = helper._style(replace(request, job_id=request.job_id), adapter, reserved_slots=len(refs),
+                                        snapshot=tj.get("style_refs"), stored_prompt=stored)
             except cw._Refused as r:
                 raise _TakeFailed("bad_request", r.message) from None
         if refs:
             request = replace(request, reference_files=tuple(refs) + tuple(request.reference_files))
         return request
 
-    def _poll(self, adapter, task: str, request: cw.GenerationRequest, out: Path, lease: _Lease, call: cw.VendorCall) -> List[Path]:
+    def _take_progress(self, take_id: str) -> Optional[TakeProgress]:
+        write = getattr(self.db, "take_progress", None)
+        if not callable(write):
+            return None
+        return TakeProgress(lambda p, w: write(take_id, self.worker_id, p, w), clock=self.clock)
+
+    def _poll(self, adapter, task: str, request: cw.GenerationRequest, out: Path, lease: _Lease, call: cw.VendorCall,
+              progress: Optional[TakeProgress] = None) -> List[Path]:
         deadline = self.clock() + self.max_poll_seconds
         errors = 0
         while True:
@@ -800,12 +1109,19 @@ class FilmOrchestrator:
                 if code not in cw.RETRYABLE_POLL_CODES or errors >= MAX_POLL_ERRORS:
                     raise _TakeFailed(film_error_code(code, capability=request.capability), cw.error_text_of(e)) from None
                 res = cw.ProviderPoll(cw.PENDING)
+            else:
+                if progress is not None and res.state == cw.PENDING:
+                    # Only a real answer: a poll that failed says nothing about the vendor, and must not wipe what it said.
+                    progress.report(getattr(res, "progress", None), getattr(res, "vendor_state", None))
             if res.state == cw.SUCCEEDED:
                 files = [Path(f) for f in res.files if Path(f).is_file() and Path(f).stat().st_size > 0]
                 if not files:
                     cw.record_unfinished_call(self.db, adapter, request, call, res.usage)
                     raise _TakeFailed("no_output", "the provider reported success without an output file")
-                # Written here, before the result is stored: a storing that fails later still paid for this answer.
+                # Written now, before 'processing' or the storing can be refused or lost: a job ended after this (0171's
+                # worker_lost, the sweep) finds this measured row, where a deferred write left _abandoned_call to estimate a call
+                # the vendor delivered and billed. A claim that resumes the task polls again and finds it (cw.resumed_call).
+                call.deliver(res.usage)
                 cw.record_call_cost(self.db, request.job_id, res.usage, call)
                 return files
             if res.state == cw.FAILED:
@@ -850,10 +1166,11 @@ class FilmOrchestrator:
             except BaseException:
                 cw.record_unfinished_call(self.db, adapter, req, call)
                 raise
-            seconds = self.media.duration(files[0])
+            scene_seconds = float(s["planned_seconds"])
+            seconds = self.media.narration_duration(files[0], scene_seconds)
             if seconds is None:
                 raise _TakeFailed("no_output", "a scene's narration could not be measured", voiced + len(text))
-            if NARRATION_LEAD_S + seconds + NARRATION_TAIL_S > float(s["planned_seconds"]):
+            if NARRATION_LEAD_S + seconds + NARRATION_TAIL_S > scene_seconds:
                 raise _TakeFailed("bad_request", f"scene {int(s['position']) + 1} narrates {seconds:.1f} s in a "
                                                  f"{s['planned_seconds']} s scene: shorten its narration or lengthen the scene",
                                   voiced + len(text))
@@ -882,6 +1199,9 @@ class FilmOrchestrator:
         provenance = narration_provenance(job, tid, narration) if kind == "narration" else {
             "job_id": job, "film_take_id": tid, "capability": request.capability, "model": request.model,
             "rights": "generated_for_org"}
+        if kind != "narration" and isinstance(request.params.get("audio"), bool):
+            # What the vendor was asked for, beside what the file turns out to carry (the assembly probes that).
+            provenance["audio_requested"] = request.params["audio"]
         aid = str(uuid.uuid5(ASSET_NS, f"{job}:0"))
         try:
             self.media.store_file(files[0], asset_id=aid, org_id=org, provenance=provenance, expect_kind=OUTPUT_KIND[kind])
@@ -998,6 +1318,11 @@ class FilmRest:
     def heartbeat(self, segment: str, worker_id: str) -> bool:
         return bool(self.rpc("film_heartbeat_segment", {"p_segment": segment, "p_worker": worker_id}))
 
+    def take_progress(self, take: str, worker_id: str, progress: Optional[float], vendor_state: Optional[str]) -> bool:
+        """0246: a running take's vendor percent and status word. False when the take is not this worker's running take."""
+        return bool(self.rpc("film_take_progress", {"p_take": take, "p_worker": worker_id, "p_progress": progress,
+                                                     "p_vendor_state": vendor_state}))
+
     def studio_on_for(self, org: str) -> bool:
         return self.rpc("film_studio_on_for", {"p_org": org}) is True
 
@@ -1058,7 +1383,8 @@ class FilmRest:
 
     def scenes(self, film: str) -> list:
         return self._select("film_scenes", {"film_id": f"eq.{film}",
-                                            "select": "id,position,first_frame,last_frame,shot_count,planned_seconds"})
+                                            "select": "id,position,first_frame,last_frame,shot_count,planned_seconds,"
+                                                      "sound_role,dialogue"})
 
     # the take's creative job (0036, 0046, 0037)
     def heartbeat_job(self, job: str, worker_id: str):
@@ -1075,6 +1401,12 @@ class FilmRest:
 
     def record_cost(self, job, usage):
         return self.creative.record_cost(job, usage)
+
+    def has_cost(self, job) -> bool:
+        return self.creative.has_cost(job)
+
+    def job_task(self, job) -> Optional[str]:
+        return self.creative.job_task(job)
 
     # still on sale, right before a take's paid call (cw.not_on_sale)
     def on_sale(self, capability):

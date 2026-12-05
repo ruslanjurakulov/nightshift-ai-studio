@@ -9,6 +9,8 @@
 .lv-muted { margin: 0; font-size: 13px; color: var(--dim); }
 .lv-facts { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--text); }
 .lv-stale { margin: 0; font-size: 13px; color: var(--caution); }
+/* A stale reading: the lines are the last ones read, dimmed where they are (the sentence is LiveView's, above the board). */
+.lv-activity[data-stale] .lv-activity-list { opacity: 0.6; }
 .lv-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-height: 0; flex: 1; }
 .lv-main.has-details { grid-template-columns: minmax(0, 1fr) minmax(280px, 360px); }
 .lv-board { position: relative; min-height: 0; height: clamp(380px, calc(100dvh - 260px), 640px); border: 1px solid var(--rule); border-radius: 14px; background: var(--console); overflow: hidden; }
@@ -19,13 +21,13 @@
   border: 1px solid var(--rule); border-radius: 12px; background: var(--key); color: var(--text);
   transition: border-color 280ms ease, box-shadow 280ms ease, background-color 280ms ease, transform 280ms ease;
 }
-.lv-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.lv-card:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .lv-card:hover { border-color: var(--rule-strong, var(--rule)); background: var(--key-hi, var(--key)); }
 /* xyflow gives a node that is neither draggable nor selectable pointer-events:none: the card (a button) takes the click itself (S4 HIGH 1). */
 .lv-board .lv-card { pointer-events: all; cursor: pointer; }
 .lv-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; font-weight: 600; font-size: 14px; }
 .lv-card-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lv-card.is-working { position: relative; overflow: hidden; border-color: var(--run); box-shadow: 0 0 0 3px color-mix(in srgb, var(--run) 22%, transparent), 0 0 18px -6px var(--run-glow); transform: translateY(-1px); }
+.lv-card.is-working { position: relative; overflow: hidden; border-color: var(--run); box-shadow: 0 0 0 3px color-mix(in srgb, var(--run) 22%, transparent); transform: translateY(-1px); }
 /* Working: a slow light sweep over the card, driven only by the real status class. */
 .lv-card.is-working::after { content: ""; position: absolute; inset: 0; pointer-events: none;
   background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--run) 18%, transparent) 50%, transparent 70%);
@@ -43,7 +45,12 @@
 .lv-card.is-draft { border-style: dashed; color: var(--dim);
   background: repeating-linear-gradient(135deg, transparent 0 7px, color-mix(in srgb, var(--rule) 55%, transparent) 7px 8px), var(--key); }
 .lv-price { font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
-.lv-card.is-selected { outline: 2px solid var(--sel, var(--run)); outline-offset: 1px; }
+/* Selected is a person's mark: the app's selection colour, not the machine's, drawn as the card's own inner edge on an
+   overlay. The card's box-shadow belongs to its states (the working band, the "just lit" pulse, which animates it and wiped an
+   inset mark for 0.9s); the outline belongs to the keyboard's ring (2px outside, above): both are the same colour, so they differ by
+   shape, and a focused, selected card shows both. A done or failed card keeps its status edge under the mark. */
+.lv-card.is-selected { position: relative; }
+.lv-card.is-selected::before { content: ""; position: absolute; inset: 0; z-index: 1; border-radius: inherit; box-shadow: inset 0 0 0 2px var(--ds-focus); pointer-events: none; }
 
 .lv-board .react-flow__edge-path { stroke: var(--rule-strong, var(--rule)); stroke-width: 1.5; transition: stroke 280ms ease; }
 .lv-board .lv-edge.is-none .react-flow__edge-path { stroke-dasharray: 2 6; opacity: 0.45; }
@@ -57,6 +64,9 @@
 .lv-details { display: grid; align-content: start; gap: 10px; padding: 14px; border: 1px solid var(--rule); border-radius: 14px; background: var(--console); min-width: 0; }
 .lv-details-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .lv-details-head h2 { margin: 0; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.lv-output-pair { display: grid; gap: .625rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
+.lv-output-stage { min-width: 0; margin: 0; }
+.lv-output-stage figcaption { margin-block-end: .25rem; font-size: .8rem; font-weight: 600; }
 .lv-fail { display: grid; gap: 4px; padding: 10px 12px; border-radius: 10px; background: var(--tally-soft); color: var(--text); font-size: 13px; }
 .lv-fail p { margin: 0; }
 .lv-text { margin: 0; font-size: 13px; white-space: pre-wrap; max-height: 280px; overflow: auto; }
@@ -64,6 +74,14 @@
 .lv-audio { width: 100%; }
 /* 44px targets in the panel, and a long label wraps instead of overflowing (Pixel: .cv-kbtn is a fixed 40px, nowrap). */
 .lv-details .cv-kbtn { height: auto; min-height: 44px; white-space: normal; text-align: center; }
+.lv-scene-media { display: flex; flex-wrap: wrap; gap: 6px; }
+.lv-scene-tools { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; }
+.lv-scene-browse { display: flex; align-items: center; gap: 6px; min-width: 0; width: 100%; font-size: .75rem; }
+.lv-scene-select { flex: 1; min-width: 0; min-height: 44px; padding-inline: .5rem; font: inherit; font-size: .875rem; text-overflow: ellipsis; color: var(--text); background: var(--console); border: 1px solid var(--rule); border-radius: 8px; }
+.lv-scene-browse .cv-kbtn { width: 44px; }
+.lv-scene-browse [aria-disabled="true"] { opacity: .45; cursor: default; }
+/* The picture a person chose to look at: the selection colour (SYSTEM.md §4), not the machine's. */
+.lv-scene-media .cv-kbtn[aria-pressed="true"] { border-color: var(--ds-focus); color: var(--text); font-weight: 600; }
 /* The Activity log: a read-only list of what the plan's own log recorded, newest first. */
 .lv-activity { display: grid; align-content: start; gap: 8px; padding: 14px; border: 1px solid var(--rule); border-radius: 14px; background: var(--console); min-width: 0; }
 .lv-activity h2 { margin: 0; font-size: 16px; font-weight: 600; }
@@ -71,7 +89,86 @@
 .lv-activity-list li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: baseline; overflow-wrap: anywhere; }
 .lv-activity-list time { color: var(--dim); font-variant-numeric: tabular-nums; }
 .lv-activity-list code { font-size: 12px; color: var(--dim); }
+/* A project's log in the reference ("agentcut") style: time, a tag per worker family, the sentence; 1px rules between rows.
+   S5's tokens (#896, docs/design/SYSTEM.md) with local fallbacks, so it reads the same before and after they land. Near-black in
+   dark (--ground), the white console in light. */
+.lv-activity.is-log {
+  --lv-mono: var(--ds-font-mono, var(--font-mono, ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace));
+  --lv-log-bg: var(--ground, #050811);
+  /* Measured (WCAG): every tag at rest is at least 4.5:1 on its chip in both themes; light needs the white console and a thinner tint. */
+  --lv-chip: 14%;
+  /* The mono layer's own status values (tokens.css): the only colour left behind the login, and it states a state. */
+  --lv-bad: var(--ds-danger);
+  --lv-warn: var(--ds-warning);
+  border-radius: var(--ds-r-panel, 16px);
+  background: var(--lv-log-bg);
+}
+:root[data-theme="light"] .lv-activity.is-log { --lv-log-bg: var(--console, #ffffff); --lv-chip: 10%; }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .lv-activity.is-log { --lv-log-bg: var(--console, #ffffff); --lv-chip: 10%; }
+}
+.lv-activity.is-log h2 { font-size: var(--ds-fs-heading-sm, 1rem); line-height: var(--ds-lh-heading-sm, 1.4); font-weight: var(--ds-fw-heading, 600); }
+/* The tag column fits its tag up to 16ch; a longer tag (a kind word up to 31 characters) is cut with an ellipsis, never the page. */
+.lv-log {
+  gap: 0; grid-template-columns: max-content fit-content(16ch) minmax(0, 1fr); max-height: 360px; overscroll-behavior: contain;
+  padding-bottom: 4px; border-bottom: 1px solid var(--rule); margin-bottom: 4px;
+}
+/* More lines below the edge: the last visible pixels fade, so a row against the footnote never reads as cut in half. */
+.lv-log[data-more] { mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent); -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent); }
+.lv-log:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* Each row shares the list's columns, so times and tags line up down the log. */
+.lv-activity-list.lv-log li { position: relative; grid-column: 1 / -1; grid-template-columns: subgrid; column-gap: 12px; align-items: center; padding: 7px 6px 7px 12px; border-top: 1px solid var(--rule); }
+.lv-activity-list.lv-log li:first-child { border-top: 0; }
+.lv-activity-list.lv-log li.lv-log-day {
+  display: block; padding: 10px 6px 4px 12px; font-family: var(--lv-mono); font-size: var(--ds-fs-label, 0.75rem);
+  letter-spacing: var(--ds-ls-label, 0.08em); text-transform: uppercase; color: var(--dim);
+}
+/* Monochrome behind the login (#1277): the tag's own word (clip-03.2, key-03, voice, asm) names the worker, so no hue is needed.
+   The media families read a step brighter than the bookkeeping ones (seg, film, log), which stay muted. */
+.lv-log :is([data-family="clip"], [data-family="key"], [data-family="voice"], [data-family="asm"]) { --lv-tone: var(--ds-text-2); }
+.lv-log :is([data-family="seg"], [data-family="film"], [data-family="log"]) { --lv-tone: var(--ds-muted); }
+.lv-log-time { font-family: var(--lv-mono); font-variant-numeric: tabular-nums; font-size: var(--ds-fs-caption, 0.8125rem); color: var(--dim); white-space: nowrap; }
+/* The tag takes .ds-t-label's size (12px, uppercase mono): a label, never a sentence. */
+.lv-tag {
+  justify-self: start; display: inline-flex; align-items: center; max-width: 100%; min-width: 0; min-height: 24px; box-sizing: border-box;
+  padding: 2px 8px; border-radius: var(--ds-r-pill, 999px);
+  font-family: var(--lv-mono); font-size: var(--ds-fs-label, 0.75rem); line-height: var(--ds-lh-label, 1.3);
+  letter-spacing: var(--ds-ls-label, 0.08em); text-transform: uppercase; font-weight: 500; white-space: nowrap;
+  color: var(--lv-tone); background: color-mix(in srgb, var(--lv-tone) var(--lv-chip), transparent);
+  border: 1px solid color-mix(in srgb, var(--lv-tone) 45%, transparent);
+}
+.lv-log :is([data-family="seg"], [data-family="film"], [data-family="log"]).lv-tag { background: var(--ds-surface-3); border-color: var(--rule); }
+.lv-tag-code { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.lv-log-text { min-width: 0; font-size: var(--ds-fs-body-sm, 0.875rem); line-height: var(--ds-lh-body-sm, 1.5); color: var(--text); }
+.lv-activity-list.lv-log code.lv-log-text { font-family: var(--lv-mono); font-size: var(--ds-fs-caption, 0.8125rem); color: var(--dim); }
+/* How it ended, in words first (the sentence says "failed"), then in colour: a failure is red with a bar, a retry amber. */
+.lv-log li[data-outcome="bad"] .lv-log-text { color: var(--lv-bad); }
+.lv-log li[data-outcome="warn"] .lv-log-text { color: var(--lv-warn); }
+.lv-log li[data-outcome="bad"]::before { content: ""; position: absolute; left: 0; top: 4px; bottom: 4px; width: 2px; border-radius: 1px; background: var(--lv-bad); }
+/* A line that arrived on a later poll: a wash in its family's tone held for a third of the time, then gone; a bar beside it fades
+   with it. Under reduced motion the bar stays, still, until the next reading (is-still). Only a real new row gets either class. */
+.lv-log li.is-new::after { content: ""; position: absolute; left: 4px; top: 4px; bottom: 4px; width: 2px; border-radius: 1px; background: var(--lv-tone); }
+.lv-activity-list.lv-log li.is-arriving { animation: lv-log-in calc(var(--ds-dur-reveal, 480ms) * 3) var(--ds-ease-out, ease-out) 1 both; }
+.lv-activity-list.lv-log li.is-arriving::after { animation: lv-log-bar calc(var(--ds-dur-reveal, 480ms) * 3) var(--ds-ease-out, ease-out) 1 both; }
+@keyframes lv-log-in {
+  0%, 35% { background-color: color-mix(in srgb, var(--lv-tone) 18%, transparent); }
+  100% { background-color: transparent; }
+}
+@keyframes lv-log-bar {
+  0%, 35% { opacity: 1; }
+  100% { opacity: 0; }
+}
+/* A phone: the sentence goes under its time and tag, so it is never squeezed to a word a row. */
+@media (max-width: 599px) {
+  .lv-log { grid-template-columns: max-content minmax(0, 1fr); }
+  .lv-activity-list.lv-log li { row-gap: 2px; }
+  .lv-activity-list.lv-log .lv-log-text { grid-column: 1 / -1; }
+}
 .lv-final { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.lv-final-sound { flex-basis: 100%; display: grid; gap: 4px; }
+.lv-final-sound h3 { font-size: 13px; font-weight: 600; margin: 0; }
+.lv-final-sound p { margin: 0; }
+.lv-num { white-space: nowrap; }
 
 @media (max-width: 1279px) {
   /* The tab bar and the raised Create key sit over the last rows on a phone (S4 MEDIUM 5). */
@@ -85,9 +182,183 @@
   .lv-activity { margin-bottom: calc(96px + env(safe-area-inset-bottom)); }
 }
 
+
+/* ── The Studio's Plan column beside Nightshift AI (PlanColumn.tsx). Structure and legibility only: the cards' look is S5's. ── */
+.plan-col { display: grid; gap: var(--ds-space-2); min-width: 0; align-content: start; }
+/* The two tablists (Plan / My canvas; below 1024 px, Chat / Plan). */
+.plan-switch { display: inline-flex; justify-self: start; gap: 4px; padding: 4px; border: 1px solid var(--ds-border); border-radius: var(--ds-r-pill); background: var(--ds-surface-1); }
+.plan-switch [role="tab"] {
+  min-height: 44px; padding: 0 var(--ds-space-4); border-radius: var(--ds-r-pill); font-size: var(--ds-fs-body-sm); font-weight: 600;
+  color: var(--ds-text-2); background: transparent;
+  transition: background-color var(--ds-dur-panel) var(--ds-ease-out), color var(--ds-dur-panel) var(--ds-ease-out);
+}
+.plan-switch [role="tab"][aria-selected="true"] { background: var(--ds-surface-3); color: var(--ds-text); box-shadow: inset 0 0 0 1px var(--ds-border-strong); }
+.plan-switch [role="tab"]:focus-visible { outline: 3px solid var(--ds-focus); outline-offset: 2px; }
+/* Both panes in one cell: the hidden canvas keeps its size and place (its height reads its own top, StudioCanvas --cv-top), and the
+   plan takes exactly that height, so the page never scrolls at a desk (Pixel L1). */
+.plan-col-stack { display: grid; min-width: 0; }
+.plan-col-stack > * { grid-area: 1 / 1; min-width: 0; min-height: 0; }
+.plan-col-canvas[data-hidden] { visibility: hidden; pointer-events: none; }
+.cv-root.plan-root, .cv-root.plan-root:not(.is-flow) {
+  z-index: 1; height: auto; min-height: 0; display: flex; flex-direction: column; gap: var(--ds-space-2);
+  padding: var(--ds-space-3); border-radius: var(--ds-r-panel); background: var(--ds-bg); color: var(--ds-text);
+}
+.plan-head { display: grid; gap: 2px; min-width: 0; }
+.plan-title { margin: 0; overflow-wrap: anywhere; }
+.plan-head .ds-t-caption, .plan-absent { margin: 0; color: var(--ds-text-2); }
+.plan-empty { margin: 0; padding: var(--ds-space-6, 24px) 0; color: var(--ds-text-2); max-width: var(--ds-measure); }
+.plan-state { display: grid; gap: var(--ds-space-3); justify-items: start; }
+.plan-state p { margin: 0; max-width: var(--ds-measure); }
+.plan-keys { display: flex; flex-wrap: wrap; gap: var(--ds-space-2); }
+/* 44 px targets (Pixel L5), a long label wraps. */
+.cv-kbtn.plan-key { height: auto; min-height: 44px; white-space: normal; text-align: center; }
+.plan-stage { position: relative; flex: 1; min-height: 0; }
+/* A step's details are a drawer over the board's right edge: the board keeps its width, so the grid never reflows from four
+   columns to two under the person's eyes (and focus never loses its card: Pixel N3). */
+.lv-main.plan-stage, .lv-main.plan-stage.has-details { grid-template-columns: minmax(0, 1fr); }
+.plan-stage > .lv-details {
+  position: absolute; top: 0; right: 0; bottom: 0; z-index: 6; width: min(360px, 92%); overflow: auto;
+  box-shadow: var(--ds-elev-3, 0 12px 32px -12px rgb(0 0 0 / 0.5));
+}
+/* The board takes the rest of the column; a longer plan scrolls inside it. */
+.lv-board.plan-board { height: auto; min-height: 280px; flex: 1; background: var(--ds-surface-1); }
+.plan-flow { position: absolute; inset: 0; }
+.plan-node { max-width: 100%; }
+/* React Flow gives a node that is neither draggable nor selectable pointer-events:none: the card takes the click itself (as LiveView's). */
+.plan-flow .psc { pointer-events: all; }
+.plan-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ds-space-2); }
+
+/* PlanSceneCard, the placeholder for S5's <LiveNode>: a solid surface, a dashed edge for a planned step, S5's type roles. */
+.psc {
+  display: grid; gap: 4px; min-width: 0; width: 100%; padding: 10px 12px; border-radius: var(--ds-r-panel);
+  background: var(--ds-surface-1); border: 1px solid var(--ds-border-strong); color: var(--ds-text);
+}
+.psc.is-ghost, .psc.is-unknown { border-style: dashed; }
+.psc.is-failed { border-color: var(--ds-danger, var(--ds-border-strong)); }
+.psc.is-selected { box-shadow: var(--ds-glow-select); }
+.psc-head { margin: 0; min-width: 0; font: inherit; }
+.psc-key {
+  display: grid; gap: var(--ds-space-2); width: 100%; min-width: 0; min-height: 24px; padding: 0; text-align: left;
+  background: none; border: 0; color: inherit; cursor: pointer;
+}
+.psc-key-line { display: flex; align-items: baseline; gap: var(--ds-space-2); min-width: 0; }
+.psc-thumb-slot { display: block; width: 100%; aspect-ratio: 16 / 9; max-height: 144px; border-radius: 6px; overflow: hidden; background: var(--ds-surface-2); }
+.psc-thumb { display: block; width: 100%; height: 100%; object-fit: contain; }
+.psc-key::after { content: ""; position: absolute; inset: 0; border-radius: var(--ds-r-panel); }
+.psc { position: relative; }
+.psc-key:focus-visible { outline: none; }
+.psc:has(.psc-key:focus-visible) { outline: 3px solid var(--ds-focus); outline-offset: 2px; }
+.psc-label { flex: none; color: var(--ds-text-2); }
+.psc-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.psc-summary { margin: 0; color: var(--ds-text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.psc-flag { margin: 0; color: var(--ds-text-2); }
+.psc-chips { list-style: none; margin: 0; padding: 0; display: flex; gap: 4px; overflow: hidden; flex-wrap: nowrap; }
+.psc-chip { flex: none; max-width: 100%; padding: 0 8px; border-radius: var(--ds-r-pill); background: var(--ds-surface-3); color: var(--ds-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Thinking, with no plan yet: a skeleton in the board's shape (idea, script, cast), S5's ambient shimmer, no breathing text. */
+.plan-skeleton { display: grid; gap: var(--ds-space-3); }
+.plan-skeleton-row { display: flex; gap: var(--ds-space-3); }
+.plan-skel {
+  width: 200px; max-width: 30%; height: 64px; border-radius: var(--ds-r-panel); border: 1px dashed var(--ds-border-strong);
+  background: linear-gradient(100deg, var(--ds-surface-1) 30%, var(--ds-surface-3) 50%, var(--ds-surface-1) 70%) 0 0 / 250% 100%;
+  animation: plan-shimmer var(--ds-dur-ambient) linear infinite;
+}
+.plan-skel.is-small { width: 140px; }
+@keyframes plan-shimmer { from { background-position: 120% 0; } to { background-position: -20% 0; } }
+.plan-skeleton .ds-t-caption, .plan-quiet { margin: 0; color: var(--ds-text-2); }
+/* The storyboard being written: its own row above the board, never over the cards. */
+.plan-writing { position: relative; overflow: hidden; display: grid; gap: 2px; padding: 10px 12px 12px; border: 1px solid var(--ds-border); border-radius: var(--ds-r-key); background: var(--ds-surface-1); min-width: 0; }
+.plan-writing p { margin: 0; }
+.plan-writing-head { font-weight: 600; }
+.plan-writing .ds-t-caption { color: var(--ds-text-2); }
+/* Indeterminate: a band that moves along and never fills, because there is no count to fill it with (CLAUDE.md rule 5). */
+.plan-sweep { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; overflow: hidden; background: color-mix(in srgb, var(--ds-accent) 18%, transparent); }
+.plan-sweep::before { content: ""; position: absolute; top: 0; bottom: 0; width: 35%; background: var(--ds-accent); animation: plan-sweep var(--ds-dur-ambient) var(--ds-ease-in-out) infinite; }
+@keyframes plan-sweep { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+/* React Flow's controls: 44 px keys in S5's surfaces. */
+.plan-controls.react-flow__controls { box-shadow: var(--ds-elev-1); border-radius: var(--ds-r-key); overflow: hidden; }
+.plan-controls .react-flow__controls-button { width: 44px; height: 44px; background: var(--ds-surface-2); color: var(--ds-text); border-bottom: 1px solid var(--ds-border); }
+.plan-controls .react-flow__controls-button svg { fill: currentColor; max-width: 14px; max-height: 14px; }
+.plan-controls .react-flow__controls-button:focus-visible { outline: 3px solid var(--ds-focus); outline-offset: -3px; }
+
+/* Create in place: one status line under the title in every state (the board never moves when its words change), the film's lane
+   and activity under the board, and the board's title as the focus target after Create. */
+.plan-head .plan-status { min-height: 1.5em; }
+.plan-inline-key { display: inline; min-height: 24px; padding: 0 2px; border: 0; background: none; font: inherit; color: var(--ds-accent); text-decoration: underline; cursor: pointer; }
+.plan-inline-key:focus-visible, .plan-title:focus-visible { outline: 3px solid var(--ds-focus); outline-offset: 2px; }
+.plan-title:focus:not(:focus-visible) { outline: none; }
+.plan-live-below { display: grid; gap: var(--ds-space-2); min-width: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .plan-live-below { animation: plan-below-in 200ms var(--ds-ease-out); }
+}
+@keyframes plan-below-in { from { opacity: 0; max-height: 0; overflow: hidden; } to { opacity: 1; max-height: 640px; overflow: hidden; } }
+.plan-activity { min-width: 0; border: 1px solid var(--ds-border); border-radius: var(--ds-r-key); background: var(--ds-surface-1); }
+.plan-activity-summary { display: flex; align-items: center; min-height: 44px; padding: 0 var(--ds-space-3); font-weight: 600; cursor: pointer; }
+.plan-activity-summary:focus-visible { outline: 3px solid var(--ds-focus); outline-offset: -3px; }
+.plan-activity[open] > :not(summary) { max-height: 240px; overflow: auto; }
+.psc-state { font-weight: 600; }
+
+/* The Studio page: chat and plan side by side from 1024 px; below, one at a time as tabs (StudioSplit). */
+.studio-split-chip { justify-self: start; margin-bottom: var(--ds-space-2); min-height: 44px; }
+/* The unread mark on the Chat tab: a dot for the eye, the words for a screen reader (SegTabs). */
+.seg-dot { display: inline-block; width: 8px; height: 8px; margin-inline-start: 6px; border-radius: 50%; background: var(--ds-accent); vertical-align: middle; }
+.plan-answered { padding: var(--ds-space-3); border: 1px solid var(--ds-border); border-radius: var(--ds-r-key); background: var(--ds-surface-1); }
+@media (max-width: 767px) {
+  /* At phone width the details read in the flow, above the list, not as a drawer over it. */
+  .plan-stage > .lv-details { position: static; width: auto; order: -1; box-shadow: none; }
+}
+@media (max-width: 1023px) {
+  /* The tabs take a row above the chat: the dock is shorter by it, so its composer stays above the app's tab bar (Pixel L-a). */
+  .studio-split[data-tab] .ns-ai-dock {
+    /* From the dock's measured top (StudioSplit) down to the app's tab bar (~64 px) and the safe area, with a little air. */
+    height: calc(100dvh - var(--split-dock-top, 11rem) - 4.5rem - env(safe-area-inset-bottom));
+    min-height: 20rem;
+    margin-bottom: 0;
+  }
+  .studio-split-chat { display: grid; }
+  /* On a phone the storyboard row stays in sight above the tab bar while the list scrolls. */
+  .plan-writing { position: sticky; bottom: calc(env(safe-area-inset-bottom) + 72px); z-index: 2; }
+  .lv-board.plan-board { min-height: 60dvh; }
+}
+
+@media (max-width: 420px), (max-height: 480px) {
+  /* A multiline status and the composer can exceed the dock at enlarged text sizes. Let the page scroll them in order. */
+  .studio-split[data-tab="chat"] .ns-ai-dock {
+    height: auto;
+    min-height: max(20rem, calc(100dvh - var(--split-dock-top, 11rem) - 4.5rem - env(safe-area-inset-bottom)));
+    overflow: clip;
+  }
+  .studio-split[data-tab="chat"] .chat-shell[data-contained] {
+    height: auto;
+    min-height: inherit;
+  }
+  .studio-split[data-tab="chat"] .chat-thread { flex: 1 0 auto; overflow-y: visible; }
+  .studio-split[data-tab="chat"] :is(.chat-head, .chat-composer) { position: static; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .lv-card, .lv-board .react-flow__edge-path { transition: none; }
   .lv-card.is-working { transform: none; }
   .lv-card.is-working::after, .lv-card[data-lit] { animation: none; }
+  .plan-skel, .plan-sweep::before { animation: none; }
+  .plan-switch [role="tab"] { transition: none; }
   .lv-board .lv-edge.is-live .react-flow__edge-path { animation: none; }
+  .lv-activity-list.lv-log li.is-arriving, .lv-activity-list.lv-log li.is-arriving::after { animation: none; }
 }
+
+/* Actual proposed scenarios are readable side-by-side when the Plan pane is wide enough. */
+.plan-proposals { grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
+/* When the choices are in the board beside the chat, keep the chat fallback out of the way. */
+.studio-split:not([data-tab="chat"]):has(.plan-proposals) .ns-ai-proposals { display: none; }
+
+.lv-recovery { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--rule); border-radius: 14px; background: var(--console); font-size: 13px; }
+.lv-recovery h2 { margin: 0; font-size: 16px; font-weight: 600; }
+.lv-recovery p, .lv-recovery ul { margin: 0; }
+.lv-recovery ul { padding-inline-start: 1.3em; list-style: disc; }
+.lv-recovery-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.lv-recovery .cv-kbtn { height: auto; min-height: 44px; white-space: normal; }
+.lv-recovery a { text-decoration: underline; }
+.lv-recovery-links { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; margin-inline-start: 4px; }
+.lv-recovery-links a, .lv-recovery a.lv-recovery-link { display: inline-flex; align-items: center; min-height: 44px; }
+.lv-recovery-alert, .lv-recovery-status { display: grid; gap: 8px; }
+.lv-recovery-alert:focus, .lv-recovery-status:focus { outline: 2px solid var(--focus, currentColor); outline-offset: 2px; }

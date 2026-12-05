@@ -63,6 +63,9 @@ export default async function OwnerAnalyticsUsers({ searchParams }: { searchPara
   const stepLabel = { signup: d.stepSignup, project: d.stepProject, generation: d.stepGeneration, export: d.stepExport, payment: d.stepPayment };
   const cohorts = cohortAct ? signupCohorts(people, cohortAct, p.endDay.slice(0, 7), cohortRead.fromMonth) : [];
   const plans = planCohorts(sales, p.endDay.slice(0, 7));
+  const signupValues = cohortAct ? cohortTable(d, people, cohortAct, cohortRead.fromMonth, p, present) : null;
+  const planValues = planCohortTable(d, sales, p, present);
+  const percent = (value: number) => pct(value / 100, locale);
   const truncated =
     peopleRead.truncated || Boolean(activity?.read.ok && activity.read.truncated) || Boolean(cohortRead.read.ok && cohortRead.read.truncated);
 
@@ -104,7 +107,7 @@ export default async function OwnerAnalyticsUsers({ searchParams }: { searchPara
               : []),
           ]}
         />
-        <DataTable table={signupsTable(d, people, p, present)} id="oa-users-signups" emptyText={d.noData} unknownText={d.unknown} />
+        <DataTable table={signupsTable(d, people, p, present)} id="oa-users-signups" label={d.signupsOverTime} emptyText={d.noData} unknownText={d.unknown} />
       </section>
 
       <div className="oa-cols">
@@ -119,43 +122,65 @@ export default async function OwnerAnalyticsUsers({ searchParams }: { searchPara
               note: s.ofSignups === null ? (s.key === "signup" ? undefined : fill(d.notEnoughDataN, { n: steps[0].count })) : pct(s.ofSignups, locale),
             }))}
           />
-          <DataTable table={funnelTable(d, people, p, present)} id="oa-users-funnel" emptyText={d.noData} unknownText={d.notEnoughData} />
+          <DataTable table={funnelTable(d, people, p, present)} id="oa-users-funnel" label={d.funnel} emptyText={d.noData} unknownText={d.notEnoughData} />
         </section>
         <section className="oa-card">
           <CardHead title={d.byLocale} what="users.locale" ctx={ctx} note={d.countryNote} />
-          <DataTable table={breakdownTable(d, people, p, present, "locale")} id="oa-users-locale" emptyText={d.noData} unknownText={d.unknown} />
+          <DataTable table={breakdownTable(d, people, p, present, "locale")} id="oa-users-locale" label={d.byLocale} emptyText={d.noData} unknownText={d.unknown} />
           <CardHead title={d.byAcquisition} what="users.acquisition" ctx={ctx} note={d.acqNote} />
-          <DataTable table={breakdownTable(d, people, p, present, "acquisition")} id="oa-users-acq" emptyText={d.noData} unknownText={d.unknown} />
+          <DataTable table={breakdownTable(d, people, p, present, "acquisition")} id="oa-users-acq" label={d.byAcquisition} emptyText={d.noData} unknownText={d.unknown} />
         </section>
       </div>
 
       <section className="oa-card">
         <CardHead title={d.cohorts} what="users.cohorts" ctx={ctx} note={d.cohortsNote} />
-        {cohortAct ? (
+        {signupValues ? (
           <>
-            <CohortHeatmap
+            <CohortHeatmap label={fill(d.cohortHeatmapLabel, { report: d.cohorts })}
               rows={cohorts.map((c) => ({ key: c.key, label: c.key, size: c.size, cells: c.cells }))}
               monthTemplate={d.monthN}
               sizeLabel={d.cohortSize}
               labels={{ noData: d.noData }}
             />
             <p className="oa-note">{fill(d.cohortsUnread, { month: cohortRead.fromMonth })}</p>
-            <DataTable table={cohortTable(d, people, cohortAct, cohortRead.fromMonth, p, present)} id="oa-users-cohorts" emptyText={d.noData} unknownText={d.notRead} />
+            {signupValues.rows.length > 0 && (
+              <>
+                <h3 className="oa-table-subhead">{d.cohortValues}</h3>
+                <DataTable
+                  table={signupValues}
+                  id="oa-users-cohorts"
+                  label={fill(d.cohortValuesLabel, { report: d.cohorts })}
+                  format={signupValues.columns.map((_, index) => index >= 2 ? percent : undefined)}
+                  unknownText={d.cohortUnavailable}
+                />
+              </>
+            )}
           </>
         ) : (
-          <p className="oa-note">{d.readFailed}</p>
+          <p className="oa-note">{d.cohortReadFailed}</p>
         )}
       </section>
 
       <section className="oa-card">
         <CardHead title={d.planCohorts} what="users.plan_cohorts" ctx={ctx} note={d.planCohortsNote} />
-        <CohortHeatmap
+        <CohortHeatmap label={fill(d.cohortHeatmapLabel, { report: d.planCohorts })}
           rows={plans.map((c) => ({ key: c.key, label: `${c.plan === "?" ? d.notRecorded : c.plan} · ${c.month}`, size: c.size, cells: c.cells }))}
           monthTemplate={d.monthN}
           sizeLabel={d.cohortSize}
           labels={{ noData: d.noData }}
         />
-        <DataTable table={planCohortTable(d, sales, p, present)} id="oa-users-plancohorts" emptyText={d.noData} unknownText={d.notRead} />
+        {planValues.rows.length > 0 && (
+          <>
+            <h3 className="oa-table-subhead">{d.cohortValues}</h3>
+            <DataTable
+              table={planValues}
+              id="oa-users-plancohorts"
+              label={fill(d.cohortValuesLabel, { report: d.planCohorts })}
+              format={planValues.columns.map((_, index) => index >= 3 ? percent : undefined)}
+              unknownText={d.cohortFutureMonth}
+            />
+          </>
+        )}
       </section>
     </HubFrame>
   );

@@ -80,6 +80,8 @@ beforeEach(() => {
 describe("command center: a failed read is unknown, not zeros and not healthy", () => {
   const load = async () => (await import("../app/(app)/[channel]/command-center/page")).default();
 
+  // The first case in the file pays for the cold import of the whole command-center page (~1.7 s alone),
+  // which went past Vitest's 5 s default on a 2-core runner shared with another suite.
   it("failed backend", async () => {
     const html = await render(load);
     expect(has(html, en.dashboard.eventStatusUnavailable)).toBe(true);
@@ -99,7 +101,7 @@ describe("command center: a failed read is unknown, not zeros and not healthy", 
     // one unknown per KPI (published today, active agents, errors 24h, videos)
     expect(html.split(esc(en.common.unknown)).length - 1).toBeGreaterThanOrEqual(4);
     expect(html).toContain("data-read-error");
-  });
+  }, 20_000);
 
   it("readable but empty: real zeros, and NOT 'system healthy'", async () => {
     state.client = emptySupabase();
@@ -223,6 +225,29 @@ describe("credits plans: unknown, never 'Free', 0 or an empty list", () => {
     const html = await render(load);
     expect(has(html, en.plans.lotsReadFailed)).toBe(true);
     expect(has(html, en.plans.lotsEmpty)).toBe(false);
+    expect(html).toMatch(/id="lots-title"[^>]*tabindex="-1"/);
+  });
+
+  it("reports only spendable lot credits and keeps expired holds visible", async () => {
+    state.client = plansClient({
+      credit_lots: {
+        data: [
+          { id: 71, source: "pack", amount: 125, remaining: 90.75, held: 25.5, expires_at: null },
+          { id: 72, source: "pack", amount: 125, remaining: 90.75, held: 25.5, expires_at: "2000-01-01T00:00:00Z" },
+        ],
+        error: null,
+      },
+    });
+    const html = await render(load);
+    const active = html.match(/<li[^>]*data-lot-id="71"[^>]*>([\s\S]*?)<\/li>/)?.[1];
+    const expired = html.match(/<li[^>]*data-lot-id="72"[^>]*>([\s\S]*?)<\/li>/)?.[1];
+    expect(active).toContain(en.plans.colRemaining);
+    expect(active).toContain('data-lot-available="true">65.25</dd>');
+    expect(active).toContain(en.plans.never);
+    expect(expired).toContain('data-lot-available="true">0</dd>');
+    expect(expired).toContain('data-lot-held="true">25.5</dd>');
+    expect(expired).toMatch(/datetime="2000-01-01T00:00:00Z"/i);
+    expect(expired).toContain(en.plans.expired);
   });
 
   it("Invite friends: the section when migration 0092 is applied, streaming in behind its loading state; nothing before it", async () => {

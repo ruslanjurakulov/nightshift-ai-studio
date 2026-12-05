@@ -15,10 +15,49 @@ import { ConnectedApps } from "@/components/developers/ConnectedApps";
 
 afterEach(() => {
   cleanup();
+  rpc.mockReset();
   vi.restoreAllMocks();
 });
 
 describe("Connected apps", () => {
+  it("retries a temporary list failure and moves focus to the loaded section", async () => {
+    rpc.mockResolvedValueOnce({ data: null, error: { code: "test_unavailable" } });
+    rpc.mockResolvedValueOnce({ data: [], error: null });
+    render(<ConnectedApps />);
+
+    expect(await screen.findByRole("alert")).toHaveProperty("textContent", "Couldn't load your connected apps. Try again.");
+    const retry = screen.getByRole("button", { name: "Retry" });
+    retry.focus();
+    fireEvent.click(retry);
+    expect(await screen.findByText(/No apps are connected/)).toBeTruthy();
+    expect(rpc.mock.calls).toEqual([["oauth_my_grants"], ["oauth_my_grants"]]);
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Connected apps" }));
+  });
+
+  it("keeps the edited limit and save focus after a refused update", async () => {
+    rpc.mockResolvedValueOnce({
+      data: [{
+        id: "g1", client_name: "Sample app", redirect_uris: ["https://example.com/cb"], scopes: ["videos:read"],
+        created_at: "2026-10-01T00:00:00Z", last_used_at: null, monthly_limit_credits: 100, spent_this_month_credits: 0, status: "active",
+      }],
+      error: null,
+    });
+    rpc.mockResolvedValueOnce({ data: null, error: { code: "test_unavailable" } });
+    render(<ConnectedApps />);
+
+    const limit = await screen.findByRole("textbox", { name: /Monthly limit/ });
+    const save = screen.getByRole("button", { name: "Save limit" });
+    fireEvent.change(limit, { target: { value: "125" } });
+    save.focus();
+    fireEvent.click(save);
+    expect(save.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(save);
+    expect(await screen.findByRole("status")).toHaveProperty("textContent", "That did not work. Nothing was changed. Try again.");
+    expect(rpc.mock.calls.filter(([name]) => name === "oauth_set_grant_limit")).toHaveLength(1);
+    expect(limit).toHaveProperty("value", "125");
+    expect(document.activeElement).toBe(save);
+  });
+
   it("the Disconnect confirmation names the app as cleaned text, never its raw characters", async () => {
     rpc.mockImplementation(async (fn: string) =>
       fn === "oauth_my_grants"

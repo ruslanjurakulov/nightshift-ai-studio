@@ -2,6 +2,8 @@
 
 Owner: S5. Every stream builds against this file. A change to a field below is announced to Atlas first; it is never silent.
 
+[Nightshift Brain architecture and rollout (Uzbek)](NIGHTSHIFT_BRAIN_UZ.md)
+
 ## Names (the owner's decision, 20 Nov)
 
 - **Nightshift AI**: the single assistant a person talks to (chat, research, channel analysis, plan, approval, next action). It is the UI name of the panel.
@@ -145,6 +147,87 @@ spoken line, because one column makes both today. A voice-over scene's prompt sa
 ceil(t / 40) windows of ≤ 15 scenes. The 3 s floor is today's: `film_scenes.planned_seconds` is an integer CHECKed 3–30 (0166),
 `film_limits.scene_seconds_min` is 3, and `modules/film_timeline` refuses less; the clip models' shortest clips (4 s, 5 s) are
 already trimmed to the planned seconds. Every plan stays within 0232's turn bound least(15, 1 + 2·ceil(t / 24)).
+
+## Character sheets (S1, `claude/nsai-s1-ref-sheets`)
+
+A short film's plan shows "Make character sheets" under its Create once a draft exists (`components/brain/RefSheetsPanel.tsx`,
+`/api/brain/sheets`, `lib/brain/ref-sheets.ts`, `lib/server/brain/ref-sheets.ts`). The prompts, the order they are made in and the
+selector's rules are ported from HKUDS/ViMax (MIT; THIRD_PARTY_NOTICES).
+
+**The plan** (`planSheets`). One sheet per character, and per age stage when it has stages (plus the character's own look when a
+scene shows it without naming a stage): front, side and back. Each prompt is ViMax's portrait template (full body, pure white
+background, a wide 16:9 canvas whatever the film's shape, arms relaxed; the side "facing left", the back with no facial features),
+then `Features:` and the look exactly as `characterLine` writes it into every key frame of that stage, the no-text line, and the
+film's `visual_style`. Stored on the BRIEF as `ref_sheets: [{character_id, stage, views: [{view, prompt, asset_id, status, job_id,
+attempt, error, key}]}]`: optional, additive. The route never casts the stored jsonb as a BRIEF: it re-reads it through the BRIEF's
+own caps (`readSheetBrief`: at most 8 characters, 4 stages each, so at most 40 sheets; 0199 stores any object, Breach BR-RS-03). A
+view whose look changed starts again (its old picture shows someone else). Every route that rewrites the BRIEF (a chat turn's
+`ai_chat_finish_turn`, a long plan's save, both of a short plan's saves) carries `ref_sheets` and `film_link`, read again right
+before its write (Lens H1, M2). Writes (make, approve, redo, attach) are refused before any quote or create unless the plan is
+`ready`: `session_closed` once it is handed off (0199 refuses every write then), `plan_not_ready` while the chat is changing it
+(Breach BR-RS-02). A project's own storyboard conversation (`film_plan`) has no sheets (`film_conversation`).
+
+**Making them is a person's act, on the existing money path.** `GET` asks `quote_creative_job` for every view that can be made now
+and sums the answers; nothing is held. It returns a `token`: a digest of exactly that set (each view, its attempt, its request and
+its price). The fronts come first (t2i). A side or back is an edit OF its front's picture (`source_asset_id` = the front's result),
+so it cannot be priced before the front exists: those are counted as `waiting`, never as a number, and priced in a second press.
+`POST make {max_credits, quote_token}` quotes again and refuses `price_changed`, before anything is held, unless the fresh set's
+token is the one confirmed and its total is within it (Breach BR-RS-01: a replayed confirm after a front finished, or one made
+before a redo, never buys views nobody was shown). Then two phases (Lens M1): every view to make is saved as `making` with the
+idempotency key its job will have; then `create_creative_job` once per view (mode `exact`, never failed over), each capped at its own
+fresh quote; then the job ids are saved. A save that fails after the creates answers `sheets_not_saved` with the job ids (the
+pictures were started and their credits held; never "nothing held"), and the next read finds each job by its key in
+`creative_jobs.idempotency_key` (readable by members since 0225), filtered to the conversation's workspace. An intent whose key
+finds no job is to make again: nothing was held. The key is a digest of the conversation, the character, the stage, the view, the
+attempt AND the request (model, capability, mode, prompt, front picture, size, aspect; Lens H1): the same request replays the same
+job, a changed one never reuses an old key. A refusal part-way (`insufficient_credits`, `not_a_member`, `forbidden`) is passed on
+by name with how many pictures had started. The capture or refund is `finish_creative_job`'s. A failed view, or a redo, is the next
+attempt; a redone front takes its made side and back with it (they were drawn from the old front, Lens M5). The panel snapshots the
+quote when Make is pressed and sends its token; a quote that changes while the confirm is open closes it and says the new price.
+While a picture is made it polls `GET …&states=1` (the job states only: no catalogue read, no quote) and reads the quote again only
+when a view's state changed.
+
+**Two writers.** Without a migration there is no compare-and-swap: `saveSheets` re-reads the session right before 0199's write and
+merges only `ref_sheets` into that fresh BRIEF, view by view (`mergeConcurrent`: a view this write changed is this write's; any other
+keeps the later attempt, then the further state, of the two), and the turn route re-reads the stored sheets right before each of its writes. The window
+left is the moment between that re-read and the write. A view lost in it is found again by its key, but an approval can still be
+lost to a write landing in that moment; closing it needs a database function that writes `ref_sheets` alone under the row lock.
+
+**The model.** The film's own key-frame model when it is on sale for t2i and edit, else the first of `FILM_MODEL_PREFERENCE.keyframe`
+that is, said by name and with why ("because the film has no picture model set yet", or "because the film's own picture model
+can't make character sheets"). None: `no_sheet_model`. A model sold by size gets its smallest size (the quote prices it).
+
+**The selector** (`selectRefs`, deterministic, never a model call). Per scene, per in-frame character (the first 4, the smallest
+per-model character limit the key-frame models document; the registry has no per-model count; the 5th and later are reported as
+missing), the approved view the shot implies: `back` when the camera position or the first frame says "from behind", "back to
+camera" …; `side` for "in profile", "side view" …; else `front` (wide, two-shot, medium, close). When that view is not approved, the
+same stage's front, recorded as `wanted ≠ view`. Never another stage's sheet: that character goes without a picture instead. At most
+8 pictures (ViMax), at most the model's `image_refs_max` and the worker's 16 counting the film's own references, at most 14 MiB
+together (Nano Banana's adapter limit), each a PNG, JPEG or WebP whose stored size (`media_assets.bytes`) is known; otherwise the
+scene is refused by name (`ref_size_unknown`, `ref_type_not_taken`, `refs_too_large`). Each pick goes as an `asset_id` reference
+(one view is one slot; a `character_id` ref would expand to every picture), and the key-frame prompt gains, once (an older line is
+replaced), "Reference pictures: Mira (child) should reference Image 0. …", counted from 0 after the film-wide references, which 0198
+sends first.
+
+**Attaching** (`POST attach`, one `save_film` with the scene refs and prompts, then `quote_film` again). Only on the conversation's
+own draft: the turn route records `film_link` (the film id and, from save_film's own answer, which film scene each BRIEF scene
+became) when it saves the storyboard; another film is `not_this_film`. Scenes are matched by that link, never by position; a linked
+scene that is gone is `storyboard_changed` (re-plan, or add the pictures scene by scene in the editor). A scene that already has
+references keeps them (the second attach says `already_attached`). A film with a library character as a film-wide reference is
+refused (`film_character_refs`): its picture count cannot be read here, so the numbers would be wrong. The prompt with its line is
+measured against the smaller of `film_limits.max_prompt_chars` (2000) and the model's own limit (`attach_prompt_too_long`, by
+scene); a limit that cannot be read is `prompt_limit_unknown`.
+
+**The gate** (`refGate`). Attaching happens only when the film's key-frame model is on sale for t2i (read from `sellable_models`
+directly), has no terms gate, the person meets its 18+ condition, it takes at least one picture, and its reference capabilities
+include t2i, the capability the worker makes every key frame with. Those come from the registry's `ref_capabilities` (S2, #970)
+under the spec's `inputs`: sellable_models projects only the registry's `inputs` object, so #970 must put the field there (or extend
+the projection; a top-level field would never reach the server and is not read). Where a row has none, they come from what the
+model's adapter declares (`reference_capabilities`), copied to `lib/brain/ref-capabilities.json` by `tools/ref_capabilities_twin.py`
+and pinned by `tests/test_ref_capabilities_twin.py`. Malformed or neither: unknown, closed. Today it is closed for every sellable
+key-frame model (GPT Image 2.6 takes references on edit only; the Gemini models take them on t2i but are not on sale), so the panel
+says "Your key-frame model can't use reference pictures yet; the sheets are saved and will be used when it can" and nothing is
+written to the film: never a priced film that the worker would refuse at submit.
 
 ## Question cards
 
@@ -399,6 +482,22 @@ source text, language, aspect, `target_seconds`). Code: `app/api/brain/film/rout
 - A status other than `ok` (`no_data`, `not_connected`, `refreshing`, `budget_exhausted`, `not_enabled`) is said as such. It is never "no competitors".
 - `research_request_refresh` is called only when the person asks for fresh data.
 
+## Streaming a press (live creation item #3)
+
+- **The switch.** `NIGHTSHIFT_AI_STREAM=off|lab|on`, off by default. Off is the JSON route byte for byte, even when a press sends `stream:true`. `lab` streams only on a server with `NIGHTSHIFT_AI_LAB=1`.
+- **What streams.** `POST /api/brain/turn` with `stream:true` answers `application/x-ndjson` (`lib/brain/stream-events.ts`):
+  - real phases;
+  - `plan.begun`;
+  - one `plan.window` per window that passed every check and the safety floor;
+  - a ping every 10 s;
+  - `end`, carrying the JSON answer's body, status and its `cache-control` / `retry-after`.
+- **Refusals.** A refusal before the first event is plain JSON with its own status.
+- **The socket does not own the work.** A closed tab drops the writes only. The lease, turns, save and quote run to completion, and the panel follows a cut stream through `waitForPlan`.
+- **Cookies (check before turning it on).** A Set-Cookie cannot ride a started stream. The route refreshes the access token before the first byte when it would expire within the work's time (`refreshBeforeStream`). That the refreshed cookie really reaches the browser through Caddy and `next start` is NOT verified: measure it in the lab with `curl -N -i` (item #2), together with line arrival, before the switch goes on.
+- **The lab's fake vendor.** `NIGHTSHIFT_AI_FAKE_BASE_URL` is honoured only with `NIGHTSHIFT_AI_LAB=1`, and it only ever receives the placeholder key `lab-fake-key`. Plain http is accepted only to 127.0.0.1 / localhost.
+  - Set without the lab flag, every turn (the owner's too) is refused as `fake_vendor_unflagged` before a turn is reserved.
+  - The production deploy fails by name if either variable is set.
+
 ## Who gets it, and what it costs
 
 - **The flag.** `NIGHTSHIFT_AI_CHAT=off|orgs|on` and `NIGHTSHIFT_AI_CHAT_ORGS`, on only for the owner's and the demo workspace until reviewed.
@@ -499,7 +598,10 @@ the segment is left for the next claim.
 `film_studio_off` is the settle reason (`films.pause_reason`) when the platform's or the organization's switch went off during the
 run: nothing new begins (the database refuses `film_begin_take` and a new `film_take_job` with `film_studio_disabled`), a take that
 was about to be sent ends with `error_code = film_studio_off`, and the takes that had not begun are skipped. A task already at the
-vendor is still polled to its end, and a running segment may still be re-claimed for that.
+vendor is still polled to its end, and a running segment may still be re-claimed for that: the worker drives every running take
+through `film_take_job` before it stops (a take whose submit began without a stored task id ends as `worker_lost`, never sent
+again), then settles with `film_studio_off`, capturing only the takes that completed. An assembly is not begun while off: a segment
+whose takes all completed settles with `film_studio_off`, the assembly line released, and a resume prices it.
 
 A take's creative job (`payer = 'film'`) is never shown in the Studio's job feed, never listed by the credit worker's queue, never
 cancellable by a member (`not_found`), notifies nobody, and ends when its take ends.
@@ -634,10 +736,13 @@ the two, and it rests on 0171 as written.
   already exceed it (Lens L4). The assembly times the captions with Whisper base on the file instead. A word that
   overlaps a segment is kept as it is. A word whose timings fall entirely outside every segment lies in a silence the
   narration never speaks in: a transcription artefact (Whisper invents words in silence), not speech. It is **dropped,
-  never failing the paid film** (Atlas's decision for the owner, 21 Nov), and recorded:
-  - on the master's provenance, as `captions_dropped_words`: `{count, words: [{word, start_s, end_s}] (at most 50),
-    reason}`;
-  - in the outcome's `detail` ("N word(s) outside speech dropped from the captions: <times>") and `dropped_words`;
+  never failing the paid film** (Atlas's decision for the owner, 21 Nov). So is every word with no place on the
+  timeline (BR-L-215). Each one is recorded with its `reason`: `outside_speech`, `non_finite`, `zero_length` (Whisper
+  produces these), `empty` or `missing_timing`. A time that is not finite is recorded as `null`. They are recorded:
+  - on the master's provenance, as `captions_dropped_words`: `{count, words: [{word, start_s, end_s, reason}] (at most
+    50), reason}`;
+  - in the outcome's `detail` ("N word(s) dropped from the captions (outside speech: n, …): <times>") and
+    `dropped_words`;
   - in the worker's log.
 
 ### What the assembly refuses (no silent fallback, rule 4)
@@ -648,6 +753,12 @@ Each of these fails the assembly at 0, by name, with the remedy in `detail`. A s
   `aspect_mismatch`, `too_many_audio_clips`, `film_too_long`, …);
 - `narration_missing`;
 - `captions_failed` (captions were asked for and could not be timed);
+- `captions_unavailable`: captions were asked for and the Whisper model is not on this worker (`NIGHTSHIFT_WHISPER_DIR`
+  unset, `base.pt` missing, unreadable or not the real checkpoint). The model is never downloaded at run time, and a retry
+  does not help: rebuild the worker image (Dockerfile.worker bakes it), or set captions to none. Today this is found
+  only at assembly time, after the takes were paid. `film_assembly.captions_model_ready()` is the cheap check for the
+  film worker's start; S2 wires it into tools/film_worker.py (pending), and then a worker without the model claims
+  nothing;
 - `disk_low`: less free space than the fast intermediates need, which is 8 MB per second of 1080p scaled by pixels, plus
   the output. Below that, the editor's renderer would quietly switch to a second lossy generation;
 - `render_timed_out` and `render_failed`;
@@ -657,8 +768,11 @@ Each of these fails the assembly at 0, by name, with the remedy in `detail`. A s
 - `output_mismatch`: the length is more than 0.12 s off the sum of the scenes, the frame is not the aspect's, or a film
   with sound came out without it;
 - `store_failed`: also a library row whose recorded length is not the film's, since 0171 charges by that length;
-- `review_copy_missing` or `review_copy_too_large`. The review copy is the library's 480p proxy of the master, and it must
-  fit the 50 MB Supabase object ceiling;
+- `review_copy_missing` or `review_copy_too_large`. The review copy is the library's 480p proxy of the master, encoded
+  with its video capped at the rate that fits 45 MB for the film's length (crf 28 below the cap; 504 kb/s at 10 minutes,
+  at most 2,500 kb/s so the H.264 level stays phone-safe; recorded on the master's provenance as `review_copy`), and it
+  must fit the 50 MB Supabase object ceiling. Too large even capped, or missing, is a fault to report, not to retry: a
+  recorded failure is terminal and the same cut gives the same copy; never "shorten the film" (S4_GAPS.md G2);
 - `assembly_not_enabled`.
 
 ### The flag

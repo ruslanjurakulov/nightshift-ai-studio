@@ -7,13 +7,16 @@ import { getOrgContext } from "@/lib/orgs-server";
 import { parseJsonCapped } from "@/lib/server/json-body";
 import { rateRefusal, takeWebRate, type RateRule } from "@/lib/server/web-rate";
 import {
+  CREATE_LIMITS,
   FILM_LIST_COLUMNS,
+  FILM_LIST_LIMIT,
   coerceFilmList,
   coerceFilmView,
   mapFilmDbError,
   parseFilmId,
   type FilmError,
   type FilmListItem,
+  type FilmListScope,
   type FilmView,
 } from "@/lib/films";
 
@@ -140,32 +143,30 @@ function filmOrgUnknown(filmId: string, code: string) {
   console.error("films: the project's workspace could not be read (film %s, %s); it is closed", filmId, code);
 }
 
-/**
- * Is the workspace that owns this project switched on? The project's org_id under films RLS (0166 grants members that column), then
- * that workspace's switch. A project that is missing, of a workspace the caller is not in (RLS: no row), unreadable, or whose
- * workspace is off: false. The open workspace's switch is not enough, because a person in two workspaces can name a project of the
- * other one, and save_film / archive_film / film_json check membership, never a switch.
- */
-async function filmOrgOnFor(supabase: Client | null, id: unknown): Promise<boolean> {
+/** Look up the project's workspace with the member's own client. RLS hides rows the caller cannot read. */
+async function filmProjectOrg(supabase: Client | null, id: unknown): Promise<string | null> {
   const filmId = parseFilmId(id);
-  if (!filmId || !supabase) return false;
+  if (!filmId || !supabase) return null;
   try {
     const { data, error } = await supabase.from("films").select("org_id").eq("id", filmId).maybeSingle();
     if (error) {
       filmOrgUnknown(filmId, typeof error.code === "string" && error.code ? error.code : "error");
-      return false;
+      return null;
     }
-    if (data === null) return false;
-    const org = (data as { org_id?: unknown }).org_id;
-    if (typeof org !== "string") {
-      filmOrgUnknown(filmId, "unexpected_shape");
-      return false;
-    }
-    return filmStudioOrgOn(supabase, [org]);
+    if (data === null) return null;
+    const org = parseFilmId((data as { org_id?: unknown }).org_id);
+    if (!org) filmOrgUnknown(filmId, "unexpected_shape");
+    return org;
   } catch {
     filmOrgUnknown(filmId, "threw");
-    return false;
+    return null;
   }
+}
+
+/** A permitted read of a named project also needs the project's own workspace switch. */
+async function filmOrgOnFor(supabase: Client | null, id: unknown): Promise<boolean> {
+  const orgId = await filmProjectOrg(supabase, id);
+  return orgId !== null && filmStudioOrgOn(supabase, [orgId]);
 }
 
 /** filmStudioOpen for a page about one project: under `on`, the open workspace AND the project's own workspace are switched on. */
@@ -218,6 +219,16 @@ export async function filmGateFor(id: string, mode: FilmStudioMode = filmStudioM
   return gate;
 }
 
+/** Saves and paid actions must still target the open workspace when the request arrives, even from a stale browser tab. */
+export async function filmGateForWrite(id: string, mode: FilmStudioMode = filmStudioMode()): Promise<FilmGate> {
+  const gate = await filmGate(mode);
+  if (!gate.ok) return gate;
+  const current = await currentFilmOrg();
+  // Under `on`, filmGate already checked this workspace's switch. The database still checks the caller's role on every write.
+  if (!current || await filmProjectOrg(gate.supabase, id) !== current.id) return { ok: false, response: filmFail("not_found", 404) };
+  return gate;
+}
+
 /** The route's per-person limit (lib/server/web-rate), or the refusal to send. */
 export async function filmRate(userId: string, rule: RateRule): Promise<NextResponse | null> {
   const decision = await takeWebRate(userId, rule);
@@ -242,17 +253,18 @@ export async function currentFilmOrg(): Promise<{ id: string; role: string } | n
   return ctx.current ? { id: ctx.current.id, role: ctx.current.role } : null;
 }
 
-export const FILM_LIST_LIMIT = 100;
+export { FILM_LIST_LIMIT };
 
 export type FilmListRead = { ok: true; films: FilmListItem[] } | { ok: false; error: "not_available" | "read_failed" };
 
 /** The workspace's projects, newest change first: the open ones, or the archived ones. A failed read is said, never an empty list. */
-export async function listFilms(supabase: Client, orgId: string, archived: boolean): Promise<FilmListRead> {
+export async function listFilms(supabase: Client, orgId: string, archived: boolean, scope: FilmListScope = "recent"): Promise<FilmListRead> {
   if (!parseFilmId(orgId)) return { ok: false, error: "read_failed" };
   try {
     let q = supabase.from("films").select(FILM_LIST_COLUMNS).eq("org_id", orgId);
     q = archived ? q.eq("status", "archived") : q.neq("status", "archived");
-    const { data, error } = await q.order("updated_at", { ascending: false }).limit(FILM_LIST_LIMIT);
+    const limit = scope === "all" ? CREATE_LIMITS.max_films_total : FILM_LIST_LIMIT;
+    const { data, error } = await q.order("updated_at", { ascending: false }).limit(limit);
     if (error) return { ok: false, error: mapFilmDbError(error).error === "not_available" ? "not_available" : "read_failed" };
     return { ok: true, films: coerceFilmList(data) };
   } catch {

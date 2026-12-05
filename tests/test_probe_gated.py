@@ -17,7 +17,10 @@ from modules.capabilities import ADAPTERS
 from tools import probe_models
 
 GROK = ("grok-imagine-video-1.5", "grok-imagine-video-1.5-lite", "grok-imagine-image-2.0")
-GOOGLE_DARK = ("gemini-omni-1.1-flash", "gemini-nano-banana-2.1")
+GOOGLE_DARK = ("gemini-omni-1.1-flash",)
+#: The owner cleared Google's 18+ and consumer-use clauses for these on 2026-11-28 (their terms_notes, migration 0238): no terms gate,
+#: so ``--all`` makes one real, paid call to each. That is the cost of the decision, and this pin makes it visible.
+GOOGLE_CLEARED = ("gemini-3-pro-image", "gemini-nano-banana-2.1")
 
 #: Every adapter finds a key, so the only reason a model is not probed is its terms gate.
 ENV = {name: "k" * 24 for cls in ADAPTERS.values() for name in cls.key_env}
@@ -73,7 +76,13 @@ class SelectTests(unittest.TestCase):
         for cap in ("t2v", "i2v", "t2i"):
             self.assertFalse({e.id for e in probe_models.select(self.entries, [], cap, True)} & set(GROK), cap)
 
-    def test_all_leaves_out_both_google_dark_entries_and_a_named_one_comes_back(self):
+    def test_the_cleared_google_entries_are_probed_by_all(self):
+        chosen = {e.id for e in probe_models.select(self.entries, [], None, True)}
+        for mid in GOOGLE_CLEARED:
+            self.assertIsNone(reg.get(mid).terms_gate, mid)
+            self.assertIn(mid, chosen, mid)
+
+    def test_all_leaves_out_the_google_dark_entries_and_a_named_one_comes_back(self):
         chosen = {e.id for e in probe_models.select(self.entries, [], None, True)}
         self.assertFalse(chosen & set(GOOGLE_DARK))
         for mid in GOOGLE_DARK:
@@ -123,7 +132,11 @@ class MainTests(unittest.TestCase):
         self.assertTrue(called)
         self.assertFalse(set(called) & gated, set(called) & gated)
         for mid in ("seedance-2.0", "seedream-4.5", "luma-ray-3.2", *GROK, *GOOGLE_DARK):
-            self.assertIn(f"gated {mid}", text)             # said in the log, nothing else about it
+            # A gated model past its announced shutdown is reported by the reason that does not go away when its terms are cleared
+            # (probe_models.shutdown_left_out). gemini-omni-1.1-flash crossed its date on 2026-12-03, and a fixed "gated" pin went red
+            # on every branch that day: the expected word now follows the registry's own date.
+            word = "shutdown" if reg.get(mid).shut_down() else "gated"
+            self.assertIn(f"{word} {mid}", text)            # said in the log, nothing else about it
             self.assertNotIn(f"ok {mid}", text)
 
     def test_naming_a_grok_model_probes_it_and_only_it(self):
@@ -163,7 +176,11 @@ class MainTests(unittest.TestCase):
         for mid in (*GROK, *GOOGLE_DARK):
             self.assertNotRegex(text, rf"(?m)^{mid.replace('.', chr(92) + '.')} ")
         for mid in GOOGLE_DARK:
-            self.assertIn(f"SKIP {mid}: terms gate terms_review_required is open", text)
+            e = reg.get(mid)
+            if e.shut_down():   # see test_a_paid_all_run_never_calls_a_gated_model: the shutdown is the reason given past its date
+                self.assertIn(f"SKIP {mid}: past its announced shutdown date {e.shutdown_on.isoformat()}", text)
+            else:
+                self.assertIn(f"SKIP {mid}: terms gate terms_review_required is open", text)
 
 
 class WorkflowTests(unittest.TestCase):

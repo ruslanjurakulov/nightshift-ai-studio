@@ -1,8 +1,9 @@
 # Streaming through the proxy: line arrival measured (live-creation plan §3.4, item 2)
 
-Nightshift AI's turn (`POST /api/brain/turn`) is to stream NDJSON lines on the same path (plan §3.1). Before that flag is
-turned on, rule 8: measure where a line could be held back between the app and the browser, then change the proxy. This is
-that measurement, and the change that came out of it. Measured 2026-11-28, in a container, by Forge.
+Nightshift AI's turn (`POST /api/brain/turn`) streams NDJSON lines on the same path (plan §3.1) when `NIGHTSHIFT_AI_STREAM`
+allows it (`command-center/lib/server/brain/stream.ts`, off by default). Before that flag is turned on in production, rule 8:
+measure where a line could be held back between the app and the browser, then change the proxy. This is that measurement,
+and the change that came out of it. Measured 2026-11-28, in a container, by Forge; the 330 s bound measured 2026-12-05.
 
 ## Evidence
 
@@ -22,9 +23,10 @@ buffer shows there in seconds, jitter in milliseconds.
   **after** is this change. Over HTTP/1.1 and over HTTPS with HTTP/2 (Caddy's local CA, verified with `--cacert`, never `-k`),
   which is how a browser reaches it. `/api/other` is the control: a path outside the turn's block, still compressed.
 - **Caddy versions**: built from source with `go install github.com/caddyserver/caddy/v2/cmd/caddy@<v>` (no package or
-  release download could be reached from here): **2.11.4**, which is what production runs (docker-compose pins
-  `caddy:2@sha256:0c994536…`, which Docker Hub lists under the tag `2.11.4`; the running container itself was not read),
-  2.10.2 (before 2.11.8 changed the `no-transform` rule) and 2.11.9 (latest).
+  release download could be reached from here): 2.11.4 (what docker-compose pinned on 2026-11-28, `caddy:2@sha256:0c994536…`),
+  2.10.2 (before 2.11.8 changed the `no-transform` rule) and **2.11.9**, which is what docker-compose pins now
+  (`caddy:2@sha256:4851e54a…`, bumped by #1060; Docker Hub lists that digest under `2.11.9`, `2.11` and `2`, read
+  2026-12-05; the running container itself was not read).
 - **Bodies**: `ndjson` is `Content-Type: application/x-ndjson`, `json` is `application/json`; `120B` and `2KB` are the size
   of each line (Caddy's `encode` decides on the first write against `minimum_length`, 512 bytes). `+hdrs` adds
   `Cache-Control: no-transform` and `X-Accel-Buffering: no`.
@@ -197,19 +199,189 @@ complete run of the final lab (legs a and c from the fixed responder, legs b fro
   The 330 s `response_header_timeout`, `read_timeout` and `write_timeout` from #934 are unchanged. Note for item 3:
   `read_timeout` bounds each read from the app, not the whole answer, so a stream that writes a `ping` every 10 s is never cut
   by it. No `flush_interval` (point 2).
-- **The route**: `POST /api/brain/turn` passes every answer, refusals and the switched-off 404 included, through
-  `withStreamHeaders` (`lib/server/brain/session.ts`): `Cache-Control` keeps its own directives and gains `no-transform`
-  (`no-store, no-transform`), and `X-Accel-Buffering: no` is added. Chosen over next.config.ts and the Caddyfile because of
-  point 5. The stream of item 3 is a response of the same `POST`, so it gets them without doing anything.
+- **The route: nothing here.** This PR first added a `withStreamHeaders` wrapper on every answer of the route. Main has since
+  shipped the stream itself (`lib/server/brain/stream.ts`, `streamable`), and its streamed `Response` sets
+  `Cache-Control: no-store, no-transform` and `X-Accel-Buffering: no` on the route's own response, which is where point 5 says
+  they belong (pinned by `tests/brain-stream-writer.test.ts` and `tests/brain-stream-route.test.ts`). A JSON answer is never a
+  stream and its path is no longer compressed by Caddy, so the wrapper was a duplicate and was dropped in the merge; JSON
+  answers keep main's `no-store` alone.
 - Tests: `tests/test_deploy_self_host.py` `CaddyTurnStreamTests` (the one `encode` line and its matcher, the same path as the
-  proxy block, no `flush_interval`); `command-center/tests/brain-turn-route.test.ts` (the headers on an answer, a refusal and
-  the switched-off 404).
+  proxy block, no `flush_interval`) and `CaddyUpstreamRetryTests` (the turn's own proxy block, every timeout above the lease).
+
+## The 330 s bound, measured
+
+The proxy block for `/api/brain/turn` sets `response_header_timeout`, `read_timeout` and `write_timeout` to 330 s. Caddy's
+docs describe `read_timeout` as the wait for "the next read from the backend", so it bounds a silence, not the answer. Measured
+on Caddy 2.11.9 (the version production pins) with `deploy/Caddyfile` itself (`measure.py caddyfile`, every `web:3000` pointed at
+`tools/stream_lab/bound_upstream.mjs`), one `curl -N` per mode:
+
+| Upstream (bound_upstream.mjs) | What the client got | Ended after |
+|---|---|---|
+| `late`: no headers for 345 s | `504 Gateway Timeout`, empty body; Caddy logged `net/http: timeout awaiting response headers` | 330.08 s |
+| `silent`: one line, then nothing for 345 s | `200`, the one line, then the connection cut (curl exit 18); Caddy logged `aborting with incomplete response` | 330.05 s |
+| `pings`: a line every 10 s for 400 s | `200`, all 41 lines, ended normally (exit 0) | 400.36 s |
+
+So: a JSON answer must begin within 330 s; a stream may run longer than 330 s as long as it writes something at least every
+330 s, which `stream.ts` does every 10 s (`PING_MS`); a stream silent for 330 s is cut.
+
+**Does the bound agree with the route and with M1?** The route's own clocks, all inside it: a vendor call is aborted at 45 s
+(card), 150 s (proposal) or 110 s (plan call, `lib/server/brain/llm.ts`); the plan stops starting calls at its 280 s budget
+(`PLAN_BUDGET_MS`); the plan's lease ends at 320 s (0211); `maxDuration = 300` is honoured only on a serverless host. 330 s is
+above all of them, so a plan within its budget is never cut by the proxy. When the proxy does cut (a JSON answer later than
+330 s, or a dead stream), it closes only the visitor's connection: the route never watches the request
+(`stream.ts`: "the socket does not own the work"), so the work still finishes its reserved calls with their real outcome,
+ends its lease and saves the draft, and the panel picks the plan up from the database (`plan_running`, `waitForPlan`). A call
+is left `pending` only when the work itself dies (the server killed or restarted mid-call); that is the orphan case M1's rule
+is for (migration 0275 on `claude/nsai-s1-brain-m1`, PR #1279: a call still pending 600 s after it was created is forgiven),
+and 600 s is above every bound here, so a call can never be forgiven while a request through this proxy could still finish it.
+Until 0275 is applied, such an orphan is finished by 0211's or 0232's sweep when the lease expires, as today; the proxy
+changes nothing about it.
+
+Reproduce:
+
+```bash
+GOBIN=/tmp/cb go install github.com/caddyserver/caddy/v2/cmd/caddy@v2.11.9
+python3 tools/stream_lab/measure.py caddyfile --src deploy/Caddyfile --port 4180 --upstream 127.0.0.1:4181 --out /tmp/Caddyfile.bound
+node tools/stream_lab/bound_upstream.mjs 4181 &
+ACME_EMAIL=lab@example.invalid /tmp/cb/caddy run --config /tmp/Caddyfile.bound --adapter caddyfile &
+for m in late silent pings; do
+  ( s=$(date +%s); curl -N -s -o /dev/null -w "$m %{http_code} exit=%{exitcode} " -X POST --data '{}' \
+      "http://127.0.0.1:4180/api/brain/turn?mode=$m"; echo "after $(( $(date +%s) - s )) s" ) &
+done; wait %3 %4 %5
+```
+
+## Verify on the server
+
+Run on the Caddy host (the production server, `/opt/nightshift`), after this PR is merged AND its deploy succeeded. The deploy
+loads a changed Caddyfile only when `CADDYFILE_APPROVED_SHA256` in `deploy/remote-deploy.sh` equals `sha256sum deploy/Caddyfile`
+of the same commit; until a reviewer puts that hash in, the deploy step refuses and Caddy keeps its old config. Prefix `docker`
+with `sudo` if your user is not in the `docker` group. Items 1 to 6 and 8 read only; item 7 spends one Nightshift AI turn.
+
+1. **Find the Caddy container** (every later item uses `$CADDY`):
+
+   ```bash
+   CADDY=$(docker ps -q --filter label=com.docker.compose.service=caddy); echo "$CADDY"
+   ```
+
+   Expected: one container id (12 hex characters). Nothing, or two ids: stop, Caddy is not running as compose describes.
+
+2. **Caddy version and image:**
+
+   ```bash
+   docker exec "$CADDY" caddy version
+   docker inspect --format '{{.Config.Image}}' "$CADDY"
+   ```
+
+   Expected: a line starting `v2.11.9`, and `caddy:2@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b`
+   (what `deploy/docker-compose.yml` pins). Another version: the lab numbers above were measured on 2.10.2, 2.11.4 and 2.11.9
+   only; write down which one runs.
+
+3. **The deployed Caddyfile is this commit's, and has the new matcher and block:**
+
+   ```bash
+   sha256sum /opt/nightshift/.caddyfile.loaded /opt/nightshift/app/deploy/Caddyfile
+   grep -nE '^\s*(@compressible|encode|reverse_proxy|response_header_timeout|read_timeout|write_timeout)\b' /opt/nightshift/.caddyfile.loaded
+   ```
+
+   Expected: the two hashes are equal (and equal to the pin in `/opt/nightshift/app/deploy/remote-deploy.sh`), and exactly
+   these lines (line numbers may differ):
+
+   ```
+   @compressible not path /api/brain/turn
+   encode @compressible zstd gzip
+   reverse_proxy web:3000 {
+   reverse_proxy /api/brain/turn web:3000 {
+   response_header_timeout 330s
+   read_timeout 330s
+   write_timeout 330s
+   ```
+
+4. **Caddy accepts the file:**
+
+   ```bash
+   docker exec "$CADDY" caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile 2>&1 | tail -1
+   ```
+
+   Expected: `Valid configuration`.
+
+5. **The RUNNING config (not only the file) has the matcher and the bound:**
+
+   ```bash
+   docker exec "$CADDY" wget -qO- http://localhost:2019/config/ > /tmp/caddy-running.json
+   grep -o '"match":\[{"not":\[{"path":\["/api/brain/turn"\]}\]}\]' /tmp/caddy-running.json
+   grep -oE '"(response_header|read|write)_timeout":[0-9]+' /tmp/caddy-running.json
+   rm /tmp/caddy-running.json
+   ```
+
+   Expected: the `match` line once, then `"read_timeout":330000000000`, `"response_header_timeout":330000000000` and
+   `"write_timeout":330000000000` (nanoseconds, so 330 s), each once and in any order. Missing: the deploy did not load this
+   Caddyfile; its log says why.
+
+6. **Other routes are still compressed:**
+
+   ```bash
+   curl -sS -o /dev/null -D - -H 'Accept-Encoding: gzip' https://nightshift-ai.studio/login | grep -iE '^(HTTP/|content-encoding|vary)'
+   curl -sS -o /dev/null -D - -H 'Accept-Encoding: zstd, gzip' https://nightshift-ai.studio/login | grep -iE '^(HTTP/|content-encoding)'
+   ```
+
+   Expected: `HTTP/2 200`, then `content-encoding: gzip` and a `vary` line that includes `Accept-Encoding` for the first,
+   `content-encoding: zstd` for the second. (`/login` is a public HTML page well above `encode`'s 512-byte minimum; a page
+   that answers a redirect has too small a body to be compressed and proves nothing.)
+
+7. **The turn streams, uncompressed, first bytes before the turn ends.** Only once `NIGHTSHIFT_AI_STREAM=on` is set for the
+   web container (it is off by default: with it off the route answers one JSON body and there is no stream to see). This calls
+   the model once and counts as one of your Nightshift AI turns.
+
+   a. In the browser, signed in, open Nightshift AI and start a conversation. In DevTools, Network, click the last `turn`
+      request: from its payload copy the `session` value; from its request headers copy the `cookie` value. The cookie is your
+      login: paste it only into the `read` prompt below, never into a chat, an issue, a file or a command line.
+
+   b. On any machine with curl:
+
+   ```bash
+   read -rs NS_COOKIE            # paste the cookie value, press Enter; nothing is shown and nothing enters the history
+   SID='<the session value>'
+   RID="probe$(date +%s)"
+   curl -N -sS -D /dev/stderr -H 'Accept-Encoding: gzip, deflate, br, zstd' \
+     -H 'Origin: https://nightshift-ai.studio' -H 'Content-Type: application/json' -H "Cookie: $NS_COOKIE" \
+     --data "{\"action\":\"turn\",\"session\":\"$SID\",\"text\":\"Hello\",\"request_id\":\"$RID\",\"stream\":true}" \
+     https://nightshift-ai.studio/api/brain/turn \
+     | while IFS= read -r l; do printf '%s %s\n' "$(date +%T.%3N)" "${l:0:90}"; done
+   unset NS_COOKIE
+   ```
+
+   Expected, headers (on stderr, first): `HTTP/2 200`, `content-type: application/x-ndjson`,
+   `cache-control: no-store, no-transform`, `x-accel-buffering: no`, and **no `content-encoding` line**. Then the body lines,
+   each with the time it arrived: `{"type":"phase","phase":"thinking"}` first, then possibly `{"type":"ping"}` lines 10 s apart,
+   and `{"type":"end","status":200,...` last. The `thinking` line's time must be earlier than the `end` line's by about the
+   model's answer time (seconds), and the lines must not all carry the same time: lines that all arrive at once mean a hop
+   buffered the stream, and that is a finding to report, not to retry away. A JSON body on one line instead
+   (`{"error":...}` or a whole answer with no `type`) means the stream did not start: `unauthorized` (cookie expired, copy
+   it again), `forbidden` (the Origin header), `duplicate_request` (reuse of `RID`), or the switch is off.
+
+8. **The 330 s bound holds on the server (configuration only).** Items 3 and 5 show the three 330 s timeouts in the running
+   config; that is the evidence on the server. Making the real app stay silent for 330 s is not possible without changing it,
+   so the over-the-wire check of the bound is the lab measurement above ("The 330 s bound, measured", same Caddyfile, same
+   Caddy version). Optionally, after a long plan (a film outline with many scenes, with the stream on), Caddy's log shows no
+   cut for it:
+
+   ```bash
+   docker logs --since 15m "$CADDY" 2>&1 | grep -E 'timeout awaiting response headers|aborting with incomplete response' | grep -c '/api/brain/turn'
+   ```
+
+   Expected: `0`.
+
+**What could not be measured from here:** the production host itself (its Caddy, its TLS, HTTP/3, the network between it and a
+browser); the real `/api/brain/turn` stream through the real Caddy (item 7: it needs a signed-in session, the stream switch
+on, and a real model call); the 330 s bound against the real app (lab only, item 8); and which image the running Caddy
+container was started from (item 2 reads it).
 
 ## Not measured here
 
 - The production server itself (Hetzner, real TLS, real browser). The Caddy legs ran the same Caddyfile and the same Caddy
-  version locally; a `curl -N` against the deployed turn once item 3 exists is still the check.
-- The real `/api/brain/turn` stream: it does not exist yet (item 3). The lab routes stand in for it.
+  version locally; "Verify on the server" below is the check there.
+- The real `/api/brain/turn` stream end to end: it exists on main now, but behind `NIGHTSHIFT_AI_STREAM` (off), and every real
+  turn calls a model. The lab routes stand in for it; its headers are pinned by its own tests.
 - HTTP/3: Caddy offers it, a browser may use it, and curl here has no HTTP/3.
 - The real route's headers were checked by its tests, not over the wire: against the command-center build under `next start`,
   a request with no session is answered 401 by the middleware (`cache-control: no-store`, no `no-transform`), before the

@@ -254,7 +254,7 @@ describe("pinned to 0050", () => {
 
   it("every capability and param key the code sends is one 0050 accepts (0052's own are pinned to 0052)", () => {
     // 0052's and 0055's own are pinned to 0052 / 0055 (studio-video-tools, studio-describe).
-    const later: readonly string[] = ["video_upscale", "target_resolution", "end_asset_id", "describe", "language", "captions", "quality", "audio", "expand", "relight", "erase", "look", "video_edit", "video_reframe", "video_remove_bg", "image_size"];
+    const later: readonly string[] = ["video_upscale", "target_resolution", "end_asset_id", "describe", "language", "captions", "quality", "audio", "expand", "relight", "erase", "look", "video_edit", "video_reframe", "video_remove_bg", "image_size", "source_range_ms", "editor_cut"];
     const supported = fn("creative_capability_supported");
     for (const c of CREATIVE_CAPABILITIES) if (!later.includes(c)) expect(supported, c).toContain(`'${c}'`);
     const params = fn("creative_params_problem");
@@ -328,7 +328,7 @@ describe("the composer", () => {
     const list = await screen.findByRole("radiogroup", { name: t.gen.recordingLabel });
     fireEvent.click(within(list).getAllByRole("radio")[1]);
     const chips = within(screen.getByRole("group", { name: t.gen.languageLabel })).getAllByRole("button");
-    expect(chips.map((c) => c.textContent)).toEqual(["O'zbekcha", "Русский", "English"]);
+    expect(chips.map((c) => c.textContent)).toEqual(["Oʻzbekcha", "Русский", "English"]);
     expect(screen.getByText(t.gen.blocked.need_language)).toBeTruthy();
     fireEvent.click(chips[0]);
     await screen.findByRole("button", { name: "Generate · 31 credits" }, { timeout: 2000 });

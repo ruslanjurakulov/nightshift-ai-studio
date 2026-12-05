@@ -57,7 +57,8 @@ describe("every primitive reads tokens, never a literal colour", () => {
 
   it("phones get 44px targets on the switch, chips and the small price key", () => {
     const css = readFileSync(path.join(ROOT, "app/globals.css"), "utf8");
-    expect(css).toMatch(/\.ns-seg > button,\s*\.ns-chip:not\(\[data-plain\]\),\s*\.ns-price-button\[data-size="md"\] \{ min-height: 44px; \}/);
+    // The large switch is named too: its own 36px is more specific than a bare `.ns-seg > button`.
+    expect(css).toMatch(/\.ns-seg > button,\s*\.ns-seg\[data-size="lg"\] > button,\s*\.ns-chip:not\(\[data-plain\]\),\s*\.ns-price-button\[data-size="md"\] \{ min-height: 44px; \}/);
   });
 
   it("the running lamp only breathes when motion is welcome", () => {
@@ -86,6 +87,13 @@ describe("Timecode", () => {
     cleanup();
     render(<Timecode value={Number.NaN} />);
     expect(document.querySelector(".ns-tc")?.textContent).toBe("—");
+  });
+
+  it("can wrap at grouping marks without splitting the fractional group", () => {
+    const { container } = render(<Timecode value={100170100.23} locale="uz" wrapGroups />);
+    expect(container.querySelector(".ns-tc")?.textContent).toBe("100\u00a0170\u00a0100,23");
+    expect(container.querySelectorAll("wbr")).toHaveLength(2);
+    expect(screen.getByText("100,23").className).toBe("whitespace-nowrap");
   });
 
   it("puts the unit after the figure and can carry a spoken form", () => {
@@ -247,6 +255,12 @@ describe("SegmentedSwitch", () => {
     const radios = within(screen.getByRole("radiogroup", { name: "Mode" })).getAllByRole("radio");
     expect(radios.map((r) => r.getAttribute("aria-checked"))).toEqual(["false", "true", "false", "false"]);
     expect(radios.map((r) => r.tabIndex)).toEqual([-1, 0, -1, -1]);
+  });
+
+  it("keeps the group keyboard-reachable when the selected option becomes disabled", () => {
+    render(<SegmentedSwitch label="Mode" options={OPTIONS} value="voice" onChange={() => {}} />);
+    const radios = within(screen.getByRole("radiogroup", { name: "Mode" })).getAllByRole("radio");
+    expect(radios.map((radio) => radio.tabIndex)).toEqual([0, -1, -1, -1]);
   });
 
   it("arrow keys move and choose, skipping a disabled mode; Home/End jump", () => {

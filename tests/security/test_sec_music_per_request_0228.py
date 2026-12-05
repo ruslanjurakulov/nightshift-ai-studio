@@ -1,8 +1,8 @@
 """Migration 0228, in a real database: the database knows `music`, and a model priced per request (Google Lyria 3.5, "per song") is
 quoted for one request with no duration. Nothing goes on sale: 0228 seeds no price.
 
-The lab plays the owner, a member and every API role on synthetic models (the real google-lyria-3.5 entry stays registry-only in the
-code until 0228 is confirmed live, so the sync never writes it).
+The lab plays the owner, a member and every API role on synthetic models (the real entries, synced dark since 0228 was confirmed
+live, are tests/security/test_sec_music_synced_dark.py).
 
 What would break, and which test says so:
   a per-request music model is asked a duration it has no field for, or billed by the second   test_a_per_request_music_model_*
@@ -80,6 +80,8 @@ def db():
         pytest.skip(f"{sec_db.DSN_ENV} is not set — the security lab needs a scratch Postgres")
     name = f"ns_music_{uuid.uuid4().hex[:8]}"
     d = Db(sec_db.build(admin, name))
+    with psycopg.connect(d.dsn) as c:
+        sec_db.take_off_0259_params(c)
     d.su("insert into auth.users (id, email) values (%s,'a@x.io')", [U_A])
     d.su("insert into public.organizations (id, name, slug) values (%s,'M','org-music-0228')", [ORG])
     d.su("insert into public.org_members (org_id, user_id, email, role) values (%s,%s,'a@x.io','owner')", [ORG, U_A])
@@ -113,6 +115,8 @@ def bare():
         pytest.skip(f"{sec_db.DSN_ENV} is not set")
     name = f"ns_music_bare_{uuid.uuid4().hex[:8]}"
     d = Db(sec_db.build(admin, name))
+    with psycopg.connect(d.dsn) as c:
+        sec_db.take_off_0259_params(c)
     try:
         yield d
     finally:
@@ -138,8 +142,12 @@ def md5(conn, sig):
 
 
 def test_the_live_bodies_are_0228s(db):
-    with psycopg.connect(db.dsn) as c:
+    with psycopg.connect(db.dsn, autocommit=False) as c:
+        # 0265 sits on 0228's creative_price (two hunks in the preview rate): the chain ends there, and under it is 0228's body.
+        assert (md5(c, PP), md5(c, CP)) == (sec_db.CREATIVE_PARAMS_PROBLEM_0228, sec_db.CREATIVE_PRICE_0265)
+        sec_db.take_off_0265(c)
         assert (md5(c, PP), md5(c, CP)) == (sec_db.CREATIVE_PARAMS_PROBLEM_0228, sec_db.CREATIVE_PRICE_0228)
+        c.rollback()
 
 
 def test_a_per_request_music_model_is_quoted_for_one_request_with_no_duration(db):
@@ -209,6 +217,7 @@ def test_the_guard_refuses_a_creative_price_without_0224(bare):
 
 def test_rollback_refuses_while_a_row_names_music(db):
     with psycopg.connect(db.dsn, autocommit=False) as c:
+        sec_db.take_off_0265(c)                                          # 0265 sits on 0228's creative_price: off first
         c.execute(sec_db.MIGRATION_0228.read_text(encoding="utf-8"))  # a replay changes nothing
         assert (md5(c, PP), md5(c, CP)) == (sec_db.CREATIVE_PARAMS_PROBLEM_0228, sec_db.CREATIVE_PRICE_0228)
         with pytest.raises(psycopg.Error) as e:                          # nothing is deleted on the owner's behalf
@@ -223,6 +232,7 @@ def test_rollback_and_replay(bare):
     check = ("select position('''music''' in pg_get_constraintdef((select oid from pg_constraint "
              "where conname = 'model_registry_capabilities_check')))")
     with psycopg.connect(bare.dsn, autocommit=False) as c:
+        sec_db.take_off_0265(c)                                          # 0265 sits on 0228's creative_price: off first
         c.execute(mig)                                                   # a replay changes nothing
         assert (md5(c, PP), md5(c, CP)) == (sec_db.CREATIVE_PARAMS_PROBLEM_0228, sec_db.CREATIVE_PRICE_0228)
         c.execute(sec_db.rollback_0228_body())
@@ -230,13 +240,13 @@ def test_rollback_and_replay(bare):
         assert c.execute(check).fetchone()[0] == 0
         c.execute(sec_db.rollback_0228_body())                           # twice: harmless
         assert (md5(c, PP), md5(c, CP)) == (sec_db.CREATIVE_PARAMS_PROBLEM_0218, sec_db.CREATIVE_PRICE_0224)
-        sec_db.put_back_0228(c)
-        assert (md5(c, PP), md5(c, CP)) == (sec_db.CREATIVE_PARAMS_PROBLEM_0228, sec_db.CREATIVE_PRICE_0228)
+        sec_db.put_back_0228(c)                                          # 0228, and 0265 on it again
+        assert (md5(c, PP), md5(c, CP)) == (sec_db.CREATIVE_PARAMS_PROBLEM_0228, sec_db.CREATIVE_PRICE_0265)
         assert c.execute(check).fetchone()[0] > 0
-        sec_db.take_off_0218(c)                                          # the chain: 0228, 0224, then 0218 come off
+        sec_db.take_off_0218(c)                                          # the chain: 0265, 0228, 0224, then 0218 come off
         assert md5(c, CP) == sec_db.CREATIVE_PRICE_0208
-        sec_db.put_back_0218(c)                                          # and back on, 0228 last
-        assert md5(c, CP) == sec_db.CREATIVE_PRICE_0228
+        sec_db.put_back_0218(c)                                          # and back on, 0228 then 0265 last
+        assert md5(c, CP) == sec_db.CREATIVE_PRICE_0265
         c.rollback()
 
 

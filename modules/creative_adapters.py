@@ -36,6 +36,11 @@ job folder), the capability layer knows vendors (``CapabilityRequest``,
   before 0060, or priced flat by a database whose registry copy was not
   synced) fails before the call and its hold is released, because sending
   any tier would bill something the customer was not quoted;
+* a picture model priced by size (0208; 0265 previews it) is likewise sent
+  EXACTLY the size the job was priced at (``params.image_size``, settled by
+  the database at the quote): a job with none, or with one the model does
+  not list, fails before the call and its hold is released — never the
+  vendor's default size, never one of ours;
 * a video model priced by resolution or soundtrack (0070) is likewise sent
   EXACTLY the resolution and soundtrack the job was priced at
   (``params.resolution`` / ``params.audio``, written by the database at create
@@ -63,6 +68,7 @@ key or a vendor body.
 from __future__ import annotations
 
 import hashlib
+import logging
 import threading
 import uuid
 from pathlib import Path
@@ -93,7 +99,11 @@ from modules.creative_worker import (
     GenerationRequest,
     ProviderPoll,
     ProviderUsage,
+    vendor_percent,
+    vendor_word,
 )
+
+logger = logging.getLogger(__name__)
 
 SYNC_PREFIX = "sync:"
 #: Finished synchronous outputs kept for their first poll (a few per thread).
@@ -101,12 +111,62 @@ MAX_SYNC_HELD = 64
 
 
 class CreativeAdapterError(Exception):
-    """A refusal the worker stores as the job's error: ``code`` + ``message``."""
+    """A refusal the worker stores as the job's error: ``code`` + ``message``.
+    ``usage``: what the vendor may have charged for a task that existed
+    (the worker records it, 0037), else None."""
 
-    def __init__(self, code: str, message: str):
+    def __init__(self, code: str, message: str, *, usage: Optional[ProviderUsage] = None):
         super().__init__(f"{code}: {message}")
         self.code = code
         self.message = message
+        self.usage = usage
+
+
+#: The vendor's own estimate of a created task was above what the job's price
+#: covers, or it gave none we could read (or reading it failed). Each cancels
+#: the task and fails the job (its hold released, nothing captured), and each
+#: raises an operator alert (modules/operator_bot/alerts.py), because the fix
+#: is the owner's: a price below the vendor's, a rate in the adapter that went
+#: stale, or a docs change. ``_UNCANCELLED``: the DELETE failed or was not
+#: confirmed, so the task may still run and bill; the owner looks in the
+#: vendor's dashboard (Lens M2, #966: the alert said "Cancel sent" anyway).
+E_ESTIMATE_OVER_QUOTE = "estimate_over_quote"
+E_ESTIMATE_UNREADABLE = "estimate_unreadable"
+E_ESTIMATE_OVER_QUOTE_UNCANCELLED = "estimate_over_quote_uncancelled"
+E_ESTIMATE_UNREADABLE_UNCANCELLED = "estimate_unreadable_uncancelled"
+ESTIMATE_CODES = (E_ESTIMATE_OVER_QUOTE, E_ESTIMATE_UNREADABLE, E_ESTIMATE_OVER_QUOTE_UNCANCELLED,
+                  E_ESTIMATE_UNREADABLE_UNCANCELLED)
+#: What the member reads (creative_jobs.error is member-readable): a fixed
+#: sentence, never the vendor's figures or ours (Lens M1, #966), and nothing
+#: about WHEN the task stopped, which nobody here can see. The figures go to
+#: the log and to creative_job_costs.
+_ESTIMATE_TEXT = {
+    (E_ESTIMATE_OVER_QUOTE, True): "the provider's cost estimate was above this job's price, so it was cancelled; "
+                                   "nothing was charged",
+    (E_ESTIMATE_UNREADABLE, True): "the provider gave no cost estimate that could be checked against this job's "
+                                   "price, so it was cancelled; nothing was charged",
+    (E_ESTIMATE_OVER_QUOTE, False): "the provider's cost estimate was above this job's price, so the job was "
+                                    "stopped; nothing was charged",
+    (E_ESTIMATE_UNREADABLE, False): "the provider gave no cost estimate that could be checked against this job's "
+                                    "price, so the job was stopped; nothing was charged",
+}
+#: DELETE answers that confirm the task is cancelled or gone (Runway: 204;
+#: 404 already deleted, which its docs call safe to ignore).
+_CANCEL_CONFIRMED = (200, 202, 204, 404)
+
+
+def _estimate_number(v) -> Optional[float]:
+    """An adapter's estimate as a finite positive float, else None: the seam
+    does not trust each vendor adapter to have checked (CLAUDE.md #5).
+    Credits are whole: a fraction is another unit, never "within" (#966
+    round 2, Breach F3)."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    try:
+        f = float(v)
+    except (OverflowError, ValueError):
+        return None
+    return f if 1 <= f < float("inf") and f.is_integer() else None
 
 
 def _int(v) -> Optional[int]:
@@ -121,6 +181,22 @@ def _str(v) -> Optional[str]:
     return v if isinstance(v, str) and v else None
 
 
+def priced_size_problem(entry, image_size) -> Optional[str]:
+    """Why a job on a model sold by picture size cannot be sent as quoted, or None. One wording for the adapter seam and
+    the worker's region edit, so the two refusals never drift apart (#988 Lens). The worker's entry comes from its own
+    registry file and the price from the database's spec: if they ever disagree (a sync lag), this refuses honestly
+    rather than billing a size nobody quoted."""
+    if getattr(entry, "variants_by", None) != "image_size":
+        return None
+    size = image_size if isinstance(image_size, str) and image_size else None
+    if size is not None and size in entry.image_sizes:
+        return None
+    got = f"the {size} size" if size is not None else "no image size"
+    offered = ", ".join(entry.image_sizes) or "none"
+    return (f"this job carries {got} for {entry.id} (it is sold by picture size: {offered}), so it cannot be billed as "
+            "quoted; nothing was charged — start it again and choose one of those sizes")
+
+
 def capability_request(request: GenerationRequest) -> CapabilityRequest:
     """The job's validated params (0036/0046) in the capability layer's terms."""
     p: Mapping = request.params or {}
@@ -133,6 +209,9 @@ def capability_request(request: GenerationRequest) -> CapabilityRequest:
         negative_prompt=str(p.get("negative_prompt") or ""),
         aspect_ratio=_str(p.get("aspect_ratio")),
         resolution=_str(p.get("resolution")),
+        # t2i / edit on a model priced by picture size (0208, 0265): the size quoted. Dropping it here once sent Gemini 3 Pro
+        # no imageSize (Google made and billed its 1K default under a 2K or 4K price) and refused every Nano Banana job.
+        image_size=_str(p.get("image_size")),
         duration_s=_int(p.get("duration_s")),
         voice_id=_str(p.get("voice_id")),
         # tts: the language the text is in, when the job names one. No SQL path stores one yet
@@ -208,6 +287,12 @@ class RegistryAdapter:
                 "bad_request",
                 f"this job carries no quality tier for {self.entry.id}, so it cannot be billed as quoted; "
                 "nothing was charged — start it again")
+        size_problem = priced_size_problem(self.entry, req.image_size) if cap in ("t2i", "edit") else None
+        if size_problem:
+            # The database settles the size at the quote and prices the job at it (0208): a job without one, or with one this
+            # model does not list, was priced at no size it can be made at. Sending none bills the vendor's own default
+            # (Gemini: 1K); sending one of ours bills a size nobody quoted. Refused before any call, so the hold is released.
+            raise CreativeAdapterError("bad_request", size_problem)
         if cap in VIDEO_VARIANT_CAPABILITIES:
             # What the quote priced is what is sent (0070): the resolution and
             # the soundtrack the database wrote into the job. A priced variant
@@ -224,6 +309,16 @@ class RegistryAdapter:
         problems = self.adapter.problems(req, self.entry)
         if problems:
             raise CreativeAdapterError("bad_request", "; ".join(problems)[:500])
+        # A vendor that answers a created task with "the most it may charge"
+        # (Runway's estimatedCost) is held to the job's price: what that price
+        # covers is known BEFORE anything is spent, or nothing is sent.
+        estimates = callable(getattr(self.adapter, "estimated_credits", None))
+        covered = self.adapter.covered_credits(req, request.quantity) if estimates else None
+        if estimates and covered is None:
+            raise CreativeAdapterError(
+                "bad_request",
+                f"this job carries no priced length for {self.entry.id}, so the provider's own estimate could not "
+                "be checked against its price; nothing was charged — start it again")
         # BR-L-019: a failure proves "nothing was bought" only for the submit's
         # FIRST call to the vendor; once an earlier call went out (an upload, a
         # create), that call may have started a paid task, so no proof stands.
@@ -234,6 +329,16 @@ class RegistryAdapter:
             if e.not_accepted and getattr(self.adapter, "calls_sent", 0) > 1:
                 e.not_accepted = False
             raise
+        if estimates and task.task_id:
+            try:
+                self._hold_to_estimate(task, request, covered)
+            except CreativeAdapterError:
+                raise
+            except Exception as e:
+                # The task exists and may be billing: ANY failure from here on
+                # (Breach F3, #966: an OverflowError left a task running with
+                # no DELETE and no cost row) cancels it and records the usage.
+                self._give_up(task, request, covered, None, failed=type(e).__name__)
         if task.task_id:
             return str(task.task_id)
         if not task.outputs:
@@ -244,6 +349,51 @@ class RegistryAdapter:
                 self._held.pop(next(iter(self._held)))
             self._held[key] = list(task.outputs)
         return key
+
+    def _hold_to_estimate(self, task: ProviderTask, request: GenerationRequest, covered: int) -> None:
+        """Cancel the task and fail the job when the vendor's estimate is over
+        what the price covers, or is not a number (CLAUDE.md #5: an unknown
+        estimate is refused, never read as within; 0 is not a reading of a
+        task). The job then ends through the worker's failure path, which
+        releases the whole hold: the customer is never charged more than the
+        quote, and nothing is captured."""
+        estimate = _estimate_number(self.adapter.estimated_credits(task.task_id))
+        if estimate is not None and estimate <= covered:
+            return
+        self._give_up(task, request, covered, estimate)
+
+    def _give_up(self, task: ProviderTask, request: GenerationRequest, covered: int, estimate: Optional[float],
+                 *, failed: Optional[str] = None) -> None:
+        """DELETE the task, log the figures, raise the job's refusal with the
+        usage. Never raises anything else: it runs because something already
+        went wrong. What the vendor still bills for a cancelled task is not
+        ours to assume (see the adapter's ``cancel``), so the estimate is
+        recorded as a cost with no USD: unknown, never 0."""
+        try:
+            status = self.adapter.cancel(task.task_id)
+        except Exception as e:
+            logger.warning("job %s: cancelling the task raised %s", str(request.job_id)[:36], type(e).__name__)
+            status = None
+        try:
+            frames = self.adapter.counted_frames(task.task_id) if callable(
+                getattr(self.adapter, "counted_frames", None)) else None
+        except Exception:
+            frames = None
+        confirmed = status in _CANCEL_CONFIRMED
+        kind = E_ESTIMATE_UNREADABLE if estimate is None else E_ESTIMATE_OVER_QUOTE
+        code = kind if confirmed else f"{kind}_uncancelled"
+        said = (f"estimated {estimate:g} credits" if estimate is not None
+                else f"gave no estimate we could read ({failed} while reading it)" if failed
+                else "gave no estimate we could read")
+        counted = f"{frames} frames counted" if isinstance(frames, int) else "frames not counted"
+        cancelled = "the task was cancelled" if confirmed else "cancelling the task was not confirmed"
+        # Ids, figures and closed words only: no key, no vendor body.
+        logger.warning("job %s: %s %s; the price covers %s (%s); %s", str(request.job_id)[:36],
+                       self.entry.provider, said, covered, counted, cancelled)
+        raise CreativeAdapterError(
+            code, _ESTIMATE_TEXT[(kind, confirmed)],
+            usage=ProviderUsage(provider=self.entry.provider, vendor_model=task.vendor_model,
+                                unit="vendor_credits_estimated", quantity=estimate, route="exact"))
 
     def poll(self, task_id: str, request: GenerationRequest, out_dir: Path) -> ProviderPoll:
         cap = request.capability
@@ -257,7 +407,9 @@ class RegistryAdapter:
         else:
             result = self.adapter.poll(ProviderTask(self.adapter.key, self._vendor_model(cap), task_id))
         if result.state == PENDING:
-            return ProviderPoll(JOB_PENDING)
+            # The vendor's own percent and status word, passed on only once checked (a figure outside 0-100 is dropped).
+            return ProviderPoll(JOB_PENDING, progress=vendor_percent(getattr(result, "progress", None)),
+                                vendor_state=vendor_word(getattr(result, "vendor_state", None)))
         if result.state == FAILED:
             err = result.error or AdapterError("bad_response", "the provider failed the task without a reason")
             return ProviderPoll(JOB_FAILED, error_code=err.code, error=err.message)

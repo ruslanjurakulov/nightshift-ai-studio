@@ -3,6 +3,7 @@ import {
   ALL_CHANNELS,
   ALL_CHANNELS_SLUG,
   SECTIONS,
+  appRedirect,
   channelHealth,
   channelPath,
   channelSlug,
@@ -436,15 +437,34 @@ describe("channelStats", () => {
     const stats = channelStats(
       channels,
       [video({ video_id: "v1", channel_id: "a" }), video({ video_id: "v2", channel_id: "a" })],
-      [snap("v1", 100)],
+      [snap("v1", 100), { ...snap("v2", 0), views: null }],
     );
     expect(stats[0].views).toBe(100);
     expect(stats[0].avgViews).toBe(100); // averaged over measured videos only
   });
 
+  it("keeps a failed video read distinct from a measured zero", () => {
+    expect(channelStats(channels, null, [snap("v1", 100)])[0]).toMatchObject({
+      videos: null, views: null, avgViews: null, daysPerVideo: null, lastPublishedAt: null,
+    });
+    expect(channelStats(channels, [], null)[0].videos).toBe(0);
+    expect(channelStats(channels, [video({ video_id: "v1", channel_id: "a" })], [snap("v1", 0)])[0].avgViews).toBe(0);
+  });
+
   it("leaves cadence unknown below two videos", () => {
     const stats = channelStats(channels, [video({ video_id: "v1", channel_id: "a", published_at: "2026-09-01T00:00:00Z" })], []);
     expect(stats[0].daysPerVideo).toBeNull();
+  });
+});
+
+describe("channel list recovery redirect", () => {
+  it("keeps the Channels URL for retry and preserves other access redirects", () => {
+    const opts = { honestSlug: ALL_CHANNELS_SLUG, selection: ALL_CHANNELS, channels: [], operator: false };
+    expect(appRedirect({ ...opts, path: "/history/channels" })).toBe("/all-channels/channels");
+    expect(appRedirect({ ...opts, path: "/history/channels", channelListFailed: true })).toBeNull();
+    const privateRoute = appRedirect({ ...opts, path: "/history/providers" });
+    expect(privateRoute).not.toBeNull();
+    expect(appRedirect({ ...opts, path: "/history/providers", channelListFailed: true })).toBe(privateRoute);
   });
 });
 

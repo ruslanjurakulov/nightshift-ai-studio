@@ -82,7 +82,7 @@ export function ProviderSpendPanel({
   return (
     <section id="provider-spend" className="panel flex flex-col gap-4 p-5 sm:p-6" aria-labelledby="provider-spend-title">
       <div>
-        <h2 id="provider-spend-title" className="t-section">
+        <h2 id="provider-spend-title" className="t-section [overflow-wrap:anywhere]">
           {s.title}
         </h2>
         <p className="mt-1 text-xs leading-relaxed text-[var(--color-muted)]">{fmt(s.subtitle, { days })}</p>

@@ -421,6 +421,9 @@ FUNCTIONS: Dict[str, Tuple[bool, bool]] = {
     # the source of a job it holds and attaches the job's library outputs
     "creative_source_problem": SERVICE,
     "creative_job_source": SERVICE,
+    "creative_job_source_checked": SERVICE,
+    "creative_job_segment_source": SERVICE,
+    "video_edit_valid_range": SERVICE,
     "attach_creative_job_assets": SERVICE,
     # voice tools (0050): a recording's length prices the job; read inside
     # creative_price only, never through the API
@@ -808,6 +811,8 @@ sec_owner_brain_0197.extend(TABLES, FUNCTIONS)
 import sec_ai_chat_0199  # noqa: E402
 
 sec_ai_chat_0199.extend(TABLES, FUNCTIONS)
+# Migration 0261 returns only the author’s request state through the public invoker wrapper.
+FUNCTIONS["ai_chat_research_attempt"] = USER
 
 # Migration 0201 (the customer's Nightshift Brain dashboard facts): tests/security/sec_brain_org_facts_0201.py
 import sec_brain_org_facts_0201  # noqa: E402
@@ -903,3 +908,52 @@ sec_music_per_request_0228.extend(TABLES, FUNCTIONS)
 import sec_platform_roster_0233  # noqa: E402
 
 sec_platform_roster_0233.extend(TABLES, FUNCTIONS)
+
+# Migration 0238 (0142's CHECK narrowed: a country-listed row may go on sale with its vendor's allow-list, behind 0230's gate): no
+# table, no function. tests/security/sec_country_sale_0238.py
+import sec_country_sale_0238  # noqa: E402
+
+sec_country_sale_0238.extend(TABLES, FUNCTIONS)
+
+# Migration 0235 (Film Studio: the operator's preview models, in the operator's own organization only): two internal four-argument
+# overloads of 0166's film_check_model and 0171's film_model_problem, revoked from every API role. tests/security/sec_film_operator_preview_0235.py
+import sec_film_operator_preview_0235  # noqa: E402
+
+sec_film_operator_preview_0235.extend(TABLES, FUNCTIONS)
+
+# Migrations 0246 (film_takes / film_segments progress columns, two service-role writers) and 0248 (a members' median read of take
+# timings): tests/security/sec_take_progress_0246_0248.py
+import sec_take_progress_0246_0248  # noqa: E402
+
+sec_take_progress_0246_0248.extend(TABLES, FUNCTIONS)
+
+# 0247 advertises the private topic to an allowed Film Studio viewer.
+FUNCTIONS.update({"film_realtime_topic": USER})
+
+# 0258's rollout setter is for the SQL Editor only.
+FUNCTIONS.update({"set_film_studio_new_orgs_enabled": SERVICE})
+
+# 0257's source and request records are private even to the worker's table API.
+TABLES.update({"film_editor_cuts": Service(), "film_editor_import_requests": Service()})
+FUNCTIONS.update({
+    "film_editor_media_ready": SERVICE,  # internal only
+    "film_editor_cut_for": SERVICE,  # internal only
+    "film_record_editor_assembly": SERVICE,  # only service_role
+    "get_film_editor_cut": USER,
+    "import_film_editor_cut": USER,
+    "get_editor_film_source": USER,
+})
+
+# Migration 0264 (draft number 0241; a film scene's own sound role and its spoken lines): four internal helpers, called only inside
+# film_save_scenes and film_price; no API role may call them (tests/security/test_sec_film_dialogue_0264.py). The two columns are on 0166's film_scenes,
+# whose table contract (members read 0166's column list, nobody writes) is unchanged.
+FUNCTIONS.update({
+    "film_dialogue": SERVICE,
+    "film_dialogue_prompt": SERVICE,
+    "film_clip_prompt": SERVICE,
+    "film_sound_problem": SERVICE,
+    # The review of live 0239, finding (a): the prompt a take sends with its style guide, counted inside film_price.
+    "film_prompt_problem": SERVICE,
+    # Finding (b): the pictures a film is queued with, read by the films_ref_snapshot trigger (trigger functions are not listed).
+    "film_ref_snapshot": SERVICE,
+})

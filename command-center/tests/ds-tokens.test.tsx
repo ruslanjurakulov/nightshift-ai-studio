@@ -55,7 +55,9 @@ describe("--ds-* colour tokens", () => {
     expect(darkExplicit).toEqual(darkMedia);
   });
 
-  it("is the owner's approved navy/neon in dark", () => {
+  // Since the owner's mono decision (4 Dec 2026) these base values are what a page without the skin paints (/welcome is public
+  // and uses --ds-*); behind the login the mono layer overrides them (tests/ds-mono.test.tsx). The values are unchanged.
+  it("without the skin (the public /welcome), dark is still the navy/neon", () => {
     expect(darkMedia["--ds-bg"]).toBe("#070a14");
     expect(darkMedia["--ds-accent"]).toBe("#2f8bff");
     expect(darkMedia["--ds-select"]).toBe("#c8ff2e");
@@ -200,7 +202,8 @@ describe("Pixel #810 regressions", () => {
     const globals = readFileSync(path.join(root, "app/globals.css"), "utf8");
     const unlayered = globals.match(/^:where\(\*:not\(\.st\)[^\n]*\{/m)?.[0] ?? "";
     for (const c of ["ds-btn", "ds-input", "ds-chip", "ds-toggle", "ds-tip", "ds-spinner"]) expect(unlayered, c).toContain(`.${c}`);
-    expect(globals).toMatch(/@layer base \{\s*:where\(\.st, \.st \*, \.ds-btn, \.ds-input, \.ds-chip, \.ds-toggle, \.ds-tip, \.ds-spinner\)/);
+    expect(globals).toMatch(/@layer base \{\s*:where\(\.st, \.st \*, \.ds-btn, \.ds-input, \.ds-chip, \.ds-toggle, \.ds-tip, \.ds-spinner[,)]/);
+    // The adopted primitives (components/ui) are carved out the same way; tests/ui-primitives.test.tsx pins which.
   });
 
   it("a tooltip near the screen's edge is moved back inside it", () => {

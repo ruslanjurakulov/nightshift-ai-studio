@@ -273,6 +273,19 @@ describe("the editor", () => {
     expect(screen.getByText(te.trimKeys)).toBeTruthy();
   });
 
+  it("filters the video bin by name and adds the matching asset to the timeline", () => {
+    mount();
+    fireEvent.click(screen.getByRole("button", { name: te.addVideo }));
+    const bin = within(screen.getByRole("region", { name: te.addVideoTitle }));
+    const search = bin.getByRole("searchbox", { name: en.media.search });
+    fireEvent.change(search, { target: { value: "missing" } });
+    expect(bin.getByRole("status").textContent).toBe(en.media.noMatches);
+    fireEvent.change(search, { target: { value: " CITY " } });
+    expect(bin.queryByRole("button", { name: /beach\.mp4/ })).toBeNull();
+    fireEvent.click(bin.getByRole("button", { name: /city\.mp4/ }));
+    expect(clipButtons()[1].getAttribute("aria-label")).toContain("city.mp4");
+  });
+
   it("trims with numbers too, and the clips after it ripple", () => {
     mount();
     fireEvent.click(screen.getByRole("button", { name: te.addVideo }));
@@ -288,9 +301,10 @@ describe("the editor", () => {
     fireEvent.change(out, { target: { value: "6" } });
     fireEvent.blur(out);
     expect(clipButtons()[0].getAttribute("aria-label")).toContain("0:06.0");
-    // The readout is counter-face timecode with a spoken form that keeps tenths.
+    // The current frame is addressable, while the total retains its spoken duration.
+    expect(screen.getByRole("button", { name: te.core.timecode.open.replace("{time}", "00:00:00:00") })).toBeTruthy();
     const readout = Array.from(document.querySelectorAll(".ns-tc .sr-only")).map((n) => n.textContent);
-    expect(readout).toEqual(["0:00.0", "0:10.0"]);
+    expect(readout).toEqual(["0:10.0"]);
   });
 
   it("adds text at the playhead, edits it, and shows it on the preview", async () => {
@@ -584,5 +598,31 @@ describe("the project list", () => {
       screen.getByRole("link", { name: /Trip/ }).getAttribute("href"),
     ).toBe(`/chronos/editor/${PID}`);
     expect(screen.queryByRole("button", { name: te.create })).toBeNull();
+  });
+
+  it("keeps saved projects available while the source video read recovers", () => {
+    const projects = [{ id: PID, title: "Trip", updatedAt: null }];
+    const { rerender } = render(withI18n(<EditorHome orgId={ORG} projects={projects} videos={null} />));
+    const notice = screen.getByRole("alert");
+    expect(notice.textContent).toContain(te.sourceVideosReadFailed);
+    expect(screen.getByRole("link", { name: /Trip/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: te.create })).toBeNull();
+
+    rerender(withI18n(<EditorHome orgId={ORG} projects={projects} videos={[ASSET, OTHER]} />));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole<HTMLInputElement>("radio", { name: /beach\.mp4/ }).checked).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: te.create }).disabled).toBe(false);
+  });
+
+  it("keeps an explicit source selection when the library reloads in a different order", () => {
+    const { rerender } = render(withI18n(<EditorHome orgId={ORG} projects={[]} videos={[ASSET, OTHER]} />));
+    fireEvent.click(screen.getByRole("radio", { name: /city\.mp4/ }));
+    const newest = { ...ASSET, id: "33333333-3333-4333-8333-333333333333", name: "forest.mp4" };
+    rerender(withI18n(<EditorHome orgId={ORG} projects={[]} videos={[newest, OTHER, ASSET]} />));
+    expect(screen.getByRole<HTMLInputElement>("radio", { name: /city\.mp4/ }).checked).toBe(true);
+
+    rerender(withI18n(<EditorHome orgId={ORG} projects={[]} videos={[ASSET]} />));
+    expect(screen.getByRole<HTMLInputElement>("radio", { name: /beach\.mp4/ }).checked).toBe(false);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: te.create }).disabled).toBe(true);
   });
 });

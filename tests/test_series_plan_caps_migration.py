@@ -191,9 +191,32 @@ class Numbering(unittest.TestCase):
         # 0231 (cancel audit: cancel_creative_job on 0198's body, one restrictive insert policy on app_audit_log) names nothing
         # these pin.
         # 0230 replaces only 0208's creative_jobs_geo_gate (the allow-list read), outside these pins.
+        # 0265 (operator preview priced by picture size: two hunks in 0228's creative_price; no table, policy, grant or row) was
+        # reviewed the same way: it names nothing these pin.
+        # 0238 (0142's CHECK on model_registry narrowed: a country-listed row may go on sale with an allow-list, once 0230's
+        # gate is live; no function, policy, grant or row) was reviewed the same way: it names nothing these pin.
         # 0233 (nobody changes the platform roster from a browser: EXECUTE on 0107's three roster functions and INSERT, UPDATE, DELETE
         # on app_members revoked from the API roles; no body, table or policy) was reviewed the same way: it names nothing these pin.
-        reviewed = ("0128", "0129", "0130", "0131", "0132", "0133", "0134", "0136", "0137", "0138", "0139", "0142", "0143", "0145", "0146", "0147", "0149", "0151", "0152", "0153", "0155", "0156", "0157", "0158", "0159", "0161", "0162", "0164", "0165", "0166", "0167", "0168", "0170", "0171", "0172", "0173", "0174", "0182", "0183", "0184", "0185", "0186", "0187", "0188", "0189", "0190", "0191", "0192", "0193", "0194", "0195", "0196", "0197", "0198", "0199", "0200", "0201", "0202", "0203", "0204", "0205", "0208", "0209", "0222", "0212", "0215", "0218", "0219", "0225", "0214", "0211", "0227", "0230", "0224", "0232", "0231", "0233", "0228", "0234")
+        # 0235 (Film Studio: the operator's preview models; two internal overloads of 0166's film_check_model and 0171's
+        # film_model_problem, one marked call each in five film bodies) was reviewed the same way: it names nothing these pin.
+        # 0236 (film clip sound refused until the cut keeps it: one marked six-line hunk in 0218's film_price and one column on
+        # 0171's film_studio_settings) was reviewed the same way: it names nothing these pin.
+        # 0239 (a film's key frame quoted the way it is made: marked hunks in 0236's film_price and 0235's film_apply_settings and
+        # film_save_scenes) was reviewed the same way: it names nothing these pin.
+        # 0246 (film_takes and film_segments progress columns, two service-role writers) and 0248 (a members' median read of
+        # film_takes timings) add new columns and functions only, replace no body and name nothing of 0127's.
+        # 0247 adds a Film-only change hint transport with its own functions, triggers and message policies.
+        # 0257 adds the Film-to-Editor handoff and Editor project/export guards. It does not touch this migration.
+        # 0258 adds a Film setting and workspace creation trigger.
+        # 0259/0260 scope creative video edits to a saved interval and clip.
+        # 0261 adds a read-only Brain lookup without changing these migrations.
+        # 0262 installs the pg_cron extension (the live project's enable_pg_cron step) and touches no object pinned here.
+        # 0277 replaces 0235's four-argument film_check_model (Film refuses ByteDance models) and touches no object pinned here.
+        # 0263 replaces only 0106's owner_provider_spend (a failed call adds no units), and names nothing of 0127's.
+        # 0264 (a film scene's sound role and spoken lines: two film_scenes columns, a films column and trigger, internal film_
+        # helpers, marked hunks in 0239's film_save_scenes and film_price and 0198's film_take_job) was reviewed the same way: it
+        # names nothing these pin.
+        reviewed = ("0128", "0129", "0130", "0131", "0132", "0133", "0134", "0136", "0137", "0138", "0139", "0142", "0143", "0145", "0146", "0147", "0149", "0151", "0152", "0153", "0155", "0156", "0157", "0158", "0159", "0161", "0162", "0164", "0165", "0166", "0167", "0168", "0170", "0171", "0172", "0173", "0174", "0182", "0183", "0184", "0185", "0186", "0187", "0188", "0189", "0190", "0191", "0192", "0193", "0194", "0195", "0196", "0197", "0198", "0199", "0200", "0201", "0202", "0203", "0204", "0205", "0208", "0209", "0222", "0212", "0215", "0218", "0219", "0225", "0214", "0211", "0227", "0230", "0224", "0232", "0231", "0233", "0228", "0234", "0238", "0235", "0236", "0239", "0246", "0247", "0248", "0257", "0258", "0259", "0260", "0261", "0262", "0277", "0265", "0263", "0264")
         # 0199 (Nightshift AI: new ai_chat_* tables and their functions; replaces no body, names nothing these pin) was
         # reviewed the same way.
         # 0203 (the owner AI's turn log: one closed table and two owner-only functions; replaces nothing) was reviewed the same way.

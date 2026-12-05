@@ -41,6 +41,9 @@ export const HOME = "/command-center";
  */
 export const CUSTOMER_HOME = "/home";
 
+export const CREDITS_HEADING = "credits-page-title";
+export const USAGE_HEADING = "usage-page-title";
+
 /**
  * Where a viewer starts: the operator on the Command Center, a customer on
  * Home — the first screen of their first destination, where things are made.
@@ -277,62 +280,25 @@ export const RAIL_HIDDEN_KEYS: readonly NavKey[] = ["accounts", "trends", ...STU
 
 /** The customer's Trends screen: the trend templates (S3's /api/templates), each one opening Create prefilled. */
 export const TRENDS = "/trends";
+export const RESULTS_DASHBOARD_PATH = "/analytics/results";
 /** The customer's projects: Nightshift Studio's project shelf (the canvas projects and the editor's), which /editor redirects to. */
 export const PROJECTS = "/studio?shelf=projects";
 
-/**
- * A customer's rail: five places to make and find things, nothing else. Home asks "what shall we create?"; Create is the
- * one screen where a priced generation is started; Trends lists the templates; Projects and Library hold what was made.
- * Credits and Settings sit at the foot of the desktop sidebar (and behind the credit pill and the avatar on a phone).
- * Channels, the Inbox and Nightshift Studio's canvas keep their URLs and are reached from Projects, the avatar menu and ⌘K.
- */
-/** The Studio's planning chat opens on the canvas with its panel up (#843: /studio?ai=new). */
+/** Nightshift AI opens a new conversation with its own plan when the workspace enables chat. */
 export const NIGHTSHIFT_AI_ENTRY: NavItem = { href: "/studio?ai=new", key: "nightshiftAi" };
 
-/**
- * A customer's desktop sidebar, in the owner's order (audit 2026-11-21): Nightshift Studio, Media library, Nightshift Brain,
- * Channels; Credits and Settings are its foot (CUSTOMER_SIDEBAR.footer). The audit found a rail of Home, Create, Trends,
- * Projects, Brain and Library, where Projects and Create were two doors into the same Studio; Home stays behind the wordmark.
- */
 export const CUSTOMER_RAIL: readonly NavItem[] = [
   { href: "/studio", key: "studio" },
-  { href: "/library", key: "library" },
-  // Nightshift Brain (0201): the customer's channel, credits and forecast, projects and memory on one screen.
   { href: "/brain", key: "brain" },
-  { href: "/channels", key: "channels" },
 ];
 
-/**
- * Entries that read ONE channel's numbers: listed only while one channel is selected, since on the every-channel roll-up they
- * have nothing of their own to show. Each is filtered by sectionAllowed in customerRail, so an entry a customer would only be
- * bounced from (Analytics is an operator section today, CUSTOMER_NAV_KEYS) is never drawn as a link: hiding is presentation,
- * and listing a screen the layout redirects away from is a dead end.
- */
-export const CUSTOMER_CHANNEL_RAIL: readonly NavItem[] = [
-  { href: "/analytics", key: "analytics" },
-  { href: "/research", key: "research" },
-];
+export function customerRail(features: NavFeatures = NO_NAV_FEATURES): readonly NavItem[] {
+  return features.aiChat ? [CUSTOMER_RAIL[0], NIGHTSHIFT_AI_ENTRY, CUSTOMER_RAIL[1]] : CUSTOMER_RAIL;
+}
 
-/**
- * The phone's bottom bar (SideNav BottomBar): its own five, unchanged by the desktop sidebar's order. Credits and the account
- * are the top bar's credit pill and avatar there; Brain and Channels are one tap away in the avatar menu.
- */
-export const CUSTOMER_TABBAR: readonly NavItem[] = [
-  { href: CUSTOMER_HOME, key: "home" },
-  { href: "/create", key: "create" },
-  { href: TRENDS, key: "trends" },
-  { href: PROJECTS, key: "projects" },
-  { href: "/library", key: "library" },
-];
-
-/**
- * The customer rail for this request: CUSTOMER_RAIL, with Nightshift AI after Studio only while the server's flag is on for
- * this workspace, and the one-channel entries only when `oneChannel` (the URL names a channel, not the roll-up).
- */
-export function customerRail(features: NavFeatures = NO_NAV_FEATURES, oneChannel = false): readonly NavItem[] {
-  const channel = oneChannel ? CUSTOMER_CHANNEL_RAIL.filter((i) => sectionAllowed(i.href.slice(1), false)) : [];
-  if (features.aiChat !== true && channel.length === 0) return CUSTOMER_RAIL;
-  return [CUSTOMER_RAIL[0], ...(features.aiChat === true ? [NIGHTSHIFT_AI_ENTRY] : []), ...CUSTOMER_RAIL.slice(1), ...channel];
+/** Home is the desktop wordmark and a separate destination on the phone. */
+export function customerTabbar(features: NavFeatures = NO_NAV_FEATURES): readonly NavItem[] {
+  return [{ href: CUSTOMER_HOME, key: "home" }, ...customerRail(features)];
 }
 
 /**
@@ -436,7 +402,7 @@ export function toolHref(tool: StudioTool): string {
  * A customer's desktop sidebar: Studio on top, the tools as direct links (the
  * way a creative app lists them), then their work, and the account at the foot.
  * Every destination is a customer section — never an operator screen — and the
- * five rail destinations (CUSTOMER_RAIL, which the phone's bottom bar keeps)
+ * primary destinations
  * are all here, so the two never disagree about what a customer can reach.
  */
 export interface CustomerSidebar {
@@ -459,21 +425,14 @@ export const CUSTOMER_SIDEBAR: CustomerSidebar = {
   ],
 };
 
-/**
- * Which sidebar row is the current place, from the section path (no channel,
- * e.g. "/create"). Home owns /home; Studio owns every creative screen and the
- * channel screens its tiles open (Series, Models); Settings owns its page.
- * The query no longer matters: the tools are not rows of their own any more.
- */
-export function sidebarCurrent(section: string): string | null {
+/** Customer destination for a channel-relative route, including the screens reached inside each workspace. */
+export function sidebarCurrent(section: string, aiConversation = false): string | null {
+  if (section === RESULTS_DASHBOARD_PATH) return "brain";
   const parts = section.split("/").filter(Boolean);
   const first = "/" + (parts[0] ?? "");
   if (first === CUSTOMER_HOME) return "home";
-  if (first === "/library") return "library";
-  if (first === "/brain") return "brain";
-  if (first === "/channels") return "channels";
-  if (first === "/analytics") return "analytics";
-  if (first === "/research") return "research";
+  if (parts.length === 1 && first === "/studio" && aiConversation) return "nightshiftAi";
+  if (first === "/brain" || first === "/channels" || first === "/research") return "brain";
   if (first === "/developers" || first === "/organization") return "settings";
   // Usage is part of the credits story (plan allowance, extra credits): its row is Credits.
   if (first === "/usage" || first === "/credits") return "credits";
@@ -514,7 +473,8 @@ export interface OperatorTab {
  * operator alone, and every route here is an operator screen the layout redirects a customer away from.
  */
 export const OPERATOR_TABS: readonly OperatorTab[] = [
-  { href: HOME, key: "home", icon: "command" },
+  // A house, as the tab's name says: the Command Center's 2 x 2 grid read as "apps" in an icon-only bar (Pixel, mono).
+  { href: HOME, key: "home", icon: "home" },
   { href: "/studio", key: "studio", icon: "studio" },
   { href: "/billing", key: "billing", icon: "billing" },
   { href: "/alerts", key: "alerts", icon: "alerts" },
@@ -528,7 +488,8 @@ export const OPERATOR_TABS: readonly OperatorTab[] = [
  */
 export function operatorTabCurrent(section: string): OperatorTab["key"] {
   const first = "/" + (section.split("/").filter(Boolean)[0] ?? "");
-  if (first === HOME || first === "/") return "home";
+  // The customer Home (/home) is a home too: an owner who opens it saw "More" lit in the bar, as if they were lost.
+  if (first === HOME || first === CUSTOMER_HOME || first === "/") return "home";
   if (STUDIO_SCREENS.includes(first)) return "studio";
   const own = OPERATOR_TABS.find((t) => t.key !== "more" && t.href === first);
   return own ? own.key : "more";
@@ -536,7 +497,7 @@ export function operatorTabCurrent(section: string): OperatorTab["key"] {
 
 /** The rail for a viewer: the five customer destinations, or the operator's console. */
 export function navGroupsFor(operator: boolean, features: NavFeatures = NO_NAV_FEATURES): NavGroup[] {
-  if (!operator) return [{ items: [...CUSTOMER_RAIL] }];
+  if (!operator) return [{ items: [...customerRail(features)] }];
   const keep = (item: NavItem) => !RAIL_HIDDEN_KEYS.includes(item.key) && navShown(item.key, features);
   return NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter(keep) })).filter((g) => g.items.length > 0);
 }
@@ -595,6 +556,13 @@ export function breadcrumbs(pathname: string): Crumb[] {
   const { slug, segments } = splitPath(pathname);
   if (!slug) return [];
   const at = (p: string) => `/${slug}${p}`;
+  if (`/${segments.join("/")}` === RESULTS_DASHBOARD_PATH) {
+    return [
+      { kind: "channel", slug },
+      { kind: "section", key: "brain", href: at("/brain") },
+      { kind: "detail", segment: "results", parent: "analytics", href: at(RESULTS_DASHBOARD_PATH) },
+    ];
+  }
   const crumbs: Crumb[] = [{ kind: "channel", slug }, { kind: "section", key: "command", href: at(HOME) }];
   if (segments.length === 0) return crumbs;
 
@@ -630,6 +598,7 @@ function decodeSegment(segment: string): string {
 export function parentPath(pathname: string): string | null {
   const { slug, segments } = splitPath(pathname);
   if (!slug) return null;
+  if (`/${segments.join("/")}` === RESULTS_DASHBOARD_PATH) return `/${slug}/brain`;
   if (segments.length === 0) return `/${slug}${HOME}`;
   if (segments.length === 1) {
     if ("/" + segments[0] === HOME) return null;

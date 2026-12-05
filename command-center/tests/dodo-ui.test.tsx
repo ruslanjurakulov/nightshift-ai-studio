@@ -177,13 +177,32 @@ describe("Credits: buying a pack through Dodo", () => {
     expect(live.container.textContent).not.toContain(t.creditsPage.testMode);
   });
 
-  it("says so when the checkout cannot be opened, and does not navigate", async () => {
-    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ error: "checkout_failed" }), { status: 502 }));
+  it("keeps focus and shows checkout failure next to the pack that was selected", async () => {
+    let release!: (response: Response) => void;
+    const checkout = vi.fn(() => new Promise<Response>((resolve) => { release = resolve; }));
+    vi.stubGlobal("fetch", checkout);
     renderBuy();
+    const [first, second, third] = screen.getAllByRole("button", { name: new RegExp(t.creditsPage.buy) });
+    second.focus();
+    await act(async () => { fireEvent.click(second); });
+    expect(document.activeElement).toBe(second);
+    expect(second.textContent).toContain(t.creditsPage.opening);
+    expect(second.getAttribute("aria-busy")).toBe("true");
+    expect(first.textContent).toContain(t.creditsPage.buy);
+    expect(third.textContent).toContain(t.creditsPage.buy);
+    expect(first.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => { fireEvent.click(first); });
+    expect(checkout).toHaveBeenCalledOnce();
+
     await act(async () => {
-      fireEvent.click(screen.getAllByRole("button", { name: new RegExp(t.creditsPage.buy) })[0]);
+      release(new Response(JSON.stringify({ error: "checkout_failed" }), { status: 502 }));
     });
-    expect(screen.getByText(t.creditsPage.loadFailed)).toBeTruthy();
+    const error = screen.getByRole("alert");
+    expect(error.textContent).toBe(t.addCredits.checkoutFailed);
+    expect(second.closest("li")?.contains(error)).toBe(true);
+    expect(second.getAttribute("aria-describedby")).toBe(error.id);
+    expect(second.getAttribute("aria-disabled")).toBeNull();
+    expect(document.activeElement).toBe(second);
     expect(h.assigned).toEqual([]);
   });
 });
@@ -221,6 +240,66 @@ describe("Credits: subscribing through Dodo", () => {
     });
     expect(fetchCalls).toEqual([{ url: "/api/billing/dodo/checkout", body: { kind: "plan", id: "pro", return_path: "/my-channel/credits" } }]);
     expect(h.assigned).toEqual(["https://test.checkout.dodopayments.com/session/cks_1"]);
+  });
+
+  it("keeps the rejected plan in focus and rereads it when a subscription already exists", async () => {
+    const checkout = vi.fn(async () => new Response(JSON.stringify({ error: "already_subscribed" }), { status: 409 }));
+    vi.stubGlobal("fetch", checkout);
+    h.refresh.mockClear();
+    render(
+      <I18nProvider locale="en">
+        <PlanPanel summary={summary} matrix={withDodoPlans(paddleMatrix, view, DODO_CATALOG_PLAN_PRICES, "en")}
+          access="allowed" orgId="org-1" userId="u1" email={null} dodo={view} />
+      </I18nProvider>,
+    );
+    const key = screen.getByRole("button", { name: new RegExp(t.plans.subscribe) });
+    key.focus();
+    await act(async () => { fireEvent.click(key); });
+    const feedback = screen.getByRole("alert");
+    expect(feedback.textContent).toBe(t.addCredits.alreadySubscribed);
+    expect(key.closest("li")?.contains(feedback)).toBe(true);
+    expect(key.getAttribute("aria-describedby")).toBe(feedback.id);
+    expect(key.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(key);
+    expect(h.refresh).toHaveBeenCalledOnce();
+    fireEvent.click(key);
+    expect(checkout).toHaveBeenCalledOnce();
+  });
+
+  it("keeps subscription management focused and blocks duplicate portal requests", async () => {
+    let resolvePortal!: (value: Response) => void;
+    const portalResponse = new Promise<Response>((resolve) => { resolvePortal = resolve; });
+    const openPortal = vi.fn().mockReturnValueOnce(portalResponse).mockResolvedValueOnce(
+      new Response(JSON.stringify({ url: "https://example.test/customer-portal" }), { status: 200 }),
+    );
+    const activeSummary: BillingSummary = {
+      ...summary,
+      plan: { id: "pro", name: "Pro", monthlyCredits: 6000, isDefault: false },
+      subscription: { planId: "pro", status: "active", periodEnd: null, cancelAtPeriodEnd: false, manageable: true, live: true },
+    };
+    vi.stubGlobal("fetch", openPortal);
+    render(
+      <I18nProvider locale="en">
+        <PlanPanel summary={activeSummary} matrix={paddleMatrix} access="manage" orgId="org-1" userId="u1" email={null} />
+      </I18nProvider>,
+    );
+    const key = screen.getByRole<HTMLButtonElement>("button", { name: t.plans.manage });
+    key.focus();
+    fireEvent.click(key);
+    fireEvent.click(key);
+    expect(openPortal).toHaveBeenCalledOnce();
+    expect(key.disabled).toBe(false);
+    expect(key.getAttribute("aria-busy")).toBe("true");
+    expect(document.activeElement).toBe(key);
+    await act(async () => { resolvePortal(new Response(JSON.stringify({ error: "provider_unavailable" }), { status: 503 })); });
+    const feedback = screen.getByRole("alert");
+    expect(feedback.textContent).toBe(t.creditsPage.manageFailed);
+    expect(key.getAttribute("aria-describedby")?.split(" ")).toContain(feedback.id);
+    expect(key.getAttribute("aria-busy")).toBeNull();
+    expect(document.activeElement).toBe(key);
+    await act(async () => { fireEvent.click(key); });
+    expect(openPortal).toHaveBeenCalledTimes(2);
+    expect(h.assigned).toEqual(["https://example.test/customer-portal"]);
   });
 });
 

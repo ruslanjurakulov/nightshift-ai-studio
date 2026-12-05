@@ -1,11 +1,19 @@
-import { CardHead, HubFrame, HubState, hubContext } from "@/components/owner-analytics/HubFrame";
+import { CardHead, HubFrame, HubState, Kpi, hubContext } from "@/components/owner-analytics/HubFrame";
 import { DataTable } from "@/components/owner-analytics/DataTable";
+import { Bars } from "@/components/owner-analytics/DrillChart";
 import { RunwayVolume } from "@/components/owner-analytics/RunwayVolume";
-import { RetryButton } from "@/components/owner-analytics/Controls";
+import { ReportReadWarning } from "@/components/owner-analytics/ReportReadWarning";
 import { readRunway } from "@/lib/server/owner-runway";
 import { providerRunways } from "@/lib/owner-analytics/runway";
-import { runwayModelsTable, runwayProvidersTable } from "@/lib/owner-analytics/runway-tables";
+import {
+  RUNWAY_MODEL_FORMATS,
+  RUNWAY_PROVIDER_FORMATS,
+  type RunwayColumnFormat,
+  runwayModelsTable,
+  runwayProvidersTable,
+} from "@/lib/owner-analytics/runway-tables";
 import { fill, int, num, tashkentDateTime, usd } from "@/lib/owner-analytics/format";
+import { HubLink } from "@/components/models-hub/HubLink";
 import "../owner-analytics.css";
 
 export const dynamic = "force-dynamic";
@@ -28,6 +36,14 @@ export default async function OwnerAnalyticsRunway({ searchParams }: { searchPar
   const money$ = (n: number) => usd(n, locale);
   const days = (n: number) => num(n, locale, 1);
   const n$ = (n: number) => int(n, locale);
+  const kinds: Record<Exclude<RunwayColumnFormat, undefined>, (n: number) => string> = {
+    usd: money$,
+    count: n$,
+    units: (n) => num(n, locale, 2),
+    days,
+  };
+  // Each table's formats live beside its columns (runway-tables.ts), so a column added there cannot shift these.
+  const formatsOf = (list: readonly RunwayColumnFormat[]) => list.map((k) => (k ? kinds[k] : undefined));
   const empty = rows.filter((r) => r.status === "empty").map((r) => r.name);
   const low = rows.filter((r) => r.status === "low").map((r) => r.name);
   const anyRead = !(data.topupsUnread && data.balancesUnread && data.studioUnread && data.probesUnread && data.pipelineUnread);
@@ -35,8 +51,27 @@ export default async function OwnerAnalyticsRunway({ searchParams }: { searchPar
 
   return (
     <HubFrame ctx={ctx} section="runway">
-      <p className="oa-note">{fill(d.runwayAsOf, { when: tashkentDateTime(new Date(nowMs).toISOString()) })} · {d.runwayMethod}</p>
-      <p className="oa-note">{d.runwayFromNow}</p>
+      <p className="oa-note">{fill(d.runwayAsOf, { when: tashkentDateTime(new Date(nowMs).toISOString()) })} · {d.runwayFromNow}</p>
+      {rows.length > 0 && (
+        <>
+          <div className="oa-grid-kpi">
+            <Kpi label={d.runwayProviders} value={rows.length} format={n$} ctx={ctx} />
+            <Kpi label={d.runwayLow} value={low.length} format={n$} ctx={ctx} />
+            <Kpi label={d.runwayEmpty} value={empty.length} format={n$} ctx={ctx} />
+          </div>
+          <div className="oa-cols">
+            <section className="oa-card">
+              <h2>{d.runwayLeft}</h2>
+              <Bars unit="usd" data={rows.map((r) => ({ key: r.id, label: r.name, value: r.left }))} />
+            </section>
+            <section className="oa-card">
+              <h2>{d.runwayBurn7d}</h2>
+              <Bars unit="usd" data={rows.map((r) => ({ key: r.id, label: r.name, value: r.perDay7d }))} />
+            </section>
+          </div>
+        </>
+      )}
+      <p className="oa-note">{d.runwayMethod}</p>
       {empty.length > 0 && (
         <p className="oa-note" data-tone="warn" role="status">
           {fill(d.runwayEmptyNote, { names: empty.join(", ") })}
@@ -48,9 +83,7 @@ export default async function OwnerAnalyticsRunway({ searchParams }: { searchPar
         </p>
       )}
       {(data.topupsUnread || data.balancesUnread || data.studioUnread || data.probesUnread || data.pipelineUnread || data.settings === null) && (
-        <div className="oa-note" data-tone="warn" role="status">
-          {d.runwayPartialRead} <RetryButton label={d.retry} />
-        </div>
+        <ReportReadWarning message={d.runwayPartialRead} retryFocusId="oa-runway-providers-title" />
       )}
       {data.activity.missing && (
         <p className="oa-note" data-tone="warn" role="status">
@@ -66,13 +99,13 @@ export default async function OwnerAnalyticsRunway({ searchParams }: { searchPar
       {data.horizonCapped && <p className="oa-note" data-tone="warn">{d.runwayHorizon}</p>}
 
       <section className="oa-card">
-        <CardHead title={d.runwayProviders} what="runway.providers" ctx={ctx} />
+        <CardHead title={d.runwayProviders} what="runway.providers" ctx={ctx} headingId="oa-runway-providers-title" />
         <DataTable
           table={runwayProvidersTable(d, rows, nowMs, ctx.present)}
-          id="oa-runway-providers"
+          id="oa-runway-providers" label={d.runwayProviders}
           unknownText={d.unknown}
           emptyText={d.runwayNoProviders}
-          format={[undefined, undefined, money$, undefined, money$, money$, money$, money$, money$, days, undefined, undefined]}
+          format={formatsOf(RUNWAY_PROVIDER_FORMATS)}
         />
       </section>
 
@@ -87,11 +120,13 @@ export default async function OwnerAnalyticsRunway({ searchParams }: { searchPar
         <CardHead title={d.runwayModels} what="runway.models" ctx={ctx} note={d.runwayModelsNote} />
         <DataTable
           table={runwayModelsTable(d, rows, nowMs, ctx.present)}
-          id="oa-runway-models"
+          id="oa-runway-models" label={d.runwayModels}
           unknownText={d.unknown}
           emptyText={d.runwayNoModels}
-          format={[undefined, undefined, n$, n$, (n) => num(n, locale, 2), undefined, n$, money$, undefined, undefined, undefined]}
+          format={formatsOf(RUNWAY_MODEL_FORMATS)}
         />
+        {/* Owner-only page (access === "owner" above): every model's price, balance and failures together. */}
+        <HubLink label={ctx.t.modelsHub.links.hub} />
       </section>
     </HubFrame>
   );

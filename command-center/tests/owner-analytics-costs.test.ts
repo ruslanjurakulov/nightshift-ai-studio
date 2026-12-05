@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { coerceBalanceRows, coerceSpendRows, grossProfit, monthlyResults, summarizeSpend, type SpendRow } from "@/lib/owner-analytics/costs";
+import { coerceBalanceRows, coerceSpendRows, costReadNotice, grossProfit, monthlyResults, summarizeSpend, type SpendRow } from "@/lib/owner-analytics/costs";
 import { resolvePeriod, tashkentDayStartUtc } from "@/lib/owner-analytics/period";
-import type { MoneyRow } from "@/lib/owner-analytics/money";
+import { moneySeries, summarize, type MoneyRow } from "@/lib/owner-analytics/money";
+import { executiveTable, financeSeriesTable } from "@/lib/owner-analytics/kpis";
+import { executiveMetrics, financeSeries } from "@/lib/owner-console/finance";
+import { providerSpendActivity } from "@/lib/owner-console/models";
+import { en } from "@/lib/i18n/en";
 
 const NOW = new Date("2026-11-20T10:00:00Z");
 const OCT = resolvePeriod("custom", NOW, { start: "2026-10-01", end: "2026-10-31" }).period;
@@ -43,6 +47,33 @@ describe("owner analytics costs", () => {
     expect(grossProfit([{ ...money[0], amountMinor: null }], summarizeSpend([spend({})], OCT), OCT).net).toBeNull();
   });
 
+  it("exports the cumulative finance trend and carries missing amounts forward", () => {
+    const period = resolvePeriod("custom", NOW, { start: "2026-10-01", end: "2026-10-03" }).period;
+    const rows = [
+      sale("2026-10-01T10:00:00Z", 1250),
+      { ...sale("2026-10-02T10:00:00Z", 0), amountMinor: null },
+      sale("2026-10-03T10:00:00Z", 500),
+    ];
+    const revenue = moneySeries(rows, period);
+    const costs = [spend({ day: "2026-10-01", usdKnown: 2.5 }), spend({ day: "2026-10-03" }), spend({ internal: true })];
+    const points = financeSeries(revenue, providerSpendActivity(costs, period).trend);
+    expect(financeSeriesTable(en, points, period, true).rows).toEqual([
+      ["2026-10-01", 12.5, 2.5], ["2026-10-02", null, 2.5], ["2026-10-03", null, 4.5],
+    ]);
+    expect(financeSeries(revenue, providerSpendActivity([...costs, spend({ unpriced: 1 })], period).trend).map(({ cost }) => cost))
+      .toEqual([null, null, null]);
+  });
+
+  it("exports the four executive tiles from the same period and leaves incomplete profit blank", () => {
+    const rows = [sale("2026-10-05T10:00:00Z", 1000), sale("2026-09-30T10:00:00Z", 3500)];
+    const summary = summarize(rows, OCT);
+    const clean = executiveMetrics(summary, providerSpendActivity([spend({})], OCT));
+    expect(executiveTable(en, clean, OCT, false).rows.map((row) => row[1])).toEqual([10, 8, 2, 1]);
+    expect(executiveMetrics(summary, providerSpendActivity([spend({ unpriced: 1 })], OCT))).toEqual({
+      net: 10, spend: null, profit: null, paying: 1,
+    });
+  });
+
   it("gives a month without entered costs no operating result, and flags a partial month", () => {
     const months = monthlyResults(
       [sale("2026-10-20T10:00:00Z", 1000), sale("2026-11-05T10:00:00Z", 500)],
@@ -63,5 +94,20 @@ describe("owner analytics costs", () => {
     expect(coerceSpendRows([{ day: "2026-10-01", provider: "v", cost_rows: 2, usd_known: "garbage", unpriced_count: 0 }])[0]).toMatchObject({ usdKnown: 0, unpriced: 2 });
     const b = coerceBalanceRows([{ provider: "v", metric: "credits", remaining: null, unit: "credits", source: "manual", checked_at: "2026-10-01T00:00:00Z" }]);
     expect(b[0]).toMatchObject({ remaining: null, source: "manual" });
+  });
+});
+
+describe("costReadNotice", () => {
+  it("names the migration, without a retry, when 0184 is not applied", () => {
+    expect(costReadNotice(["missing"])).toEqual({ kind: "not_enabled" });
+    expect(costReadNotice(["missing", "missing"])).toEqual({ kind: "not_enabled" });
+  });
+  it("keeps a real failure a read failure with retry", () => {
+    expect(costReadNotice(["error"])).toEqual({ kind: "failed", retryable: true });
+    expect(costReadNotice(["missing", "error"])).toEqual({ kind: "failed", retryable: true });
+    expect(costReadNotice(["forbidden"])).toEqual({ kind: "failed", retryable: false });
+  });
+  it("says nothing when every read succeeded", () => {
+    expect(costReadNotice([])).toBeNull();
   });
 });

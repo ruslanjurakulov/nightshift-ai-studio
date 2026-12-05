@@ -19,15 +19,20 @@ from __future__ import annotations
 
 import copy
 import logging
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from modules import creative_worker as cw
 from modules import film_orchestrator as fo
+from modules import credits as credit_rules
+from modules import media_library as ml
 
 ORG = "0a000000-0000-4000-8000-00000000000a"
 FILM = "0f000000-0000-4000-8000-00000000000f"
@@ -69,6 +74,8 @@ class FakeDb:
         self.settles = []
         self.failed = []
         self.off_sale = set()
+        self.registry = {}
+        self.switched_off = set()
         self.sale_down = False
 
     @staticmethod
@@ -105,6 +112,8 @@ class FakeDb:
             return {"began": True}
         if self.seg["status"] != "running":
             raise fo.FilmRefused("not_running")
+        if not self.on:  # 0198: a planned take never begins while off (a running one is answered above)
+            raise fo.FilmRefused("film_studio_disabled")
         t["status"] = "running"
         return {"began": True}
 
@@ -114,11 +123,15 @@ class FakeDb:
         cap = {"keyframe": "t2i", "clip": "i2v", "extend": "i2v", "narration": "tts"}[t["kind"]]
         if t["job"]:
             j = self.jobs[t["job"]]
+            if not self.on and not (j["submitting"] or j["task"]):
+                raise fo.FilmRefused("film_studio_disabled")
             if j["status"] not in ("completed", "failed", "cancelled", "expired"):
                 j["worker"] = worker  # 0198: a live job follows the segment's lease to the worker that holds it now
             return {"ok": True, "replayed": True, "job_id": j["id"], "job_status": j["status"], "capability": cap,
                     "params": j["params"], "provider_task_id": j["task"], "submit_started": j["submitting"], "job_worker": j["worker"],
                     "inputs": j["inputs"], "narration": j["narration"]}
+        if not self.on:
+            raise fo.FilmRefused("film_studio_disabled")
         params = dict(t["params"])
         inputs = []
         if cap == "i2v":
@@ -226,10 +239,15 @@ class FakeDb:
         return [m for m in ("img-key", "vid-clip", "tts-a") if m not in self.off_sale]
 
     def model_switched_on(self, model):
-        return True
+        self.calls.append(("model_switched_on", model))
+        return model not in self.switched_off
 
     def registry_row(self, model):
-        raise AssertionError("a film take never reads a registry row: Film Studio sells no operator preview")
+        # 0235: only a take of the operator's own exempt organization may ask about an operator preview; a customer's never does.
+        self.calls.append(("registry_row", model))
+        if self.seg["org_id"] != credit_rules.DEFAULT_ORG_ID:
+            raise AssertionError("a customer organization's take read a registry row: previews are the exempt organization's only")
+        return self.registry.get(model)
 
     def count(self, name):
         return sum(1 for c in self.calls if c[0] == name)
@@ -262,6 +280,9 @@ class FakeMedia:
         return out
 
     def duration(self, path):
+        return 2.0
+
+    def narration_duration(self, path, scene_seconds):
         return 2.0
 
     def narration_mix(self, clips, out):
@@ -396,11 +417,31 @@ class TakeKinds(unittest.TestCase):
 
     def test_a_narration_that_does_not_fit_its_scene_fails_whole_and_names_the_fix(self):
         h = Harness()
-        h.media.duration = lambda path: 9.9  # 0.25 + 9.9 + 0.25 > the 8 s scene B
+        h.media.narration_duration = lambda path, scene_seconds: 9.9  # The voice and margins exceed scene B.
         h.run()
         fails = [f for f in h.db.failed if f[0] == "narration"]
         self.assertEqual(fails[0][2], "bad_request")
         self.assertIn("shorten its narration", fails[0][3])
+
+
+class NarrationAudioTest(unittest.TestCase):
+    @unittest.skipUnless(sys.platform.startswith("linux") and ml.find_tools(), "requires native Linux FFmpeg tools")
+    def test_mp3_measures_the_same_speech_as_the_mixed_narration_file(self):
+        tools = ml.find_tools()
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            voice = root / "voice.mp3"
+            subprocess.run([tools.ffmpeg, "-v", "error", "-nostdin", "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+                            "-c:a", "libmp3lame", str(voice)], check=True, capture_output=True)
+            media = fo.Media(None, root, tools)
+            # Some ffprobe versions subtract MP3 gapless padding from the container duration.
+            # Both must time the narration from real decoded samples, even when that header is wrong.
+            with mock.patch.object(media, "duration", side_effect=AssertionError("used container duration")):
+                self.assertEqual(media.narration_duration(voice, 8), 2)
+                self.assertEqual(media.narration_duration(voice, 1), 1)
+            mixed = media.narration_mix([(voice, 0.25), (voice, 10.25)], root / "mixed.m4a")
+            self.assertGreaterEqual(media.duration(mixed), 12.25)
+            self.assertAlmostEqual(media.duration(mixed), 12.25, places=3)
 
 
 class NoFallback(unittest.TestCase):
@@ -529,6 +570,59 @@ class Crash(unittest.TestCase):
 
 
 class Resume(unittest.TestCase):
+    def test_switch_off_still_reconciles_a_paid_task_after_an_unsent_take_is_refused(self):
+        db = FakeDb()
+        db.seg["worker"] = "w-0"
+        unsent, sent = db.takes_[:2]
+        unsent["status"] = sent["status"] = "running"
+        job = db.take_job(sent["id"], "w-0")
+        db.jobs[job["job_id"]].update(submitting=True, task="task-vid-clip-9", status="provider_pending")
+        db.on = False
+
+        h = Harness(db)
+        out = h.run()
+        self.assertEqual((out.result, out.reason), ("settled", "film_studio_off"))
+        self.assertEqual(unsent["status"], "superseded")
+        self.assertEqual(sent["status"], "completed")
+        self.assertEqual(h.adapters["vid-clip"].polls, 1)
+        self.assertTrue(all(adapter.submits == 0 for adapter in h.adapters.values()))
+        self.assertEqual(db.count("begin_assembly"), 0)
+
+    def test_switch_off_never_resubmits_a_take_whose_paid_call_may_have_reached_the_vendor(self):
+        # submit began but no task id was stored: 0198 hands the job back while off, and the worker must not send it again.
+        db = FakeDb()
+        db.seg["worker"] = "w-0"
+        take = db.takes_[0]
+        take["status"] = "running"
+        job = db.take_job(take["id"], "w-0")
+        db.jobs[job["job_id"]].update(submitting=True, status="running")
+        db.on = False
+
+        h = Harness(db)
+        out = h.run()
+        self.assertEqual((out.result, out.reason), ("settled", "film_studio_off"))
+        self.assertTrue(all(adapter.submits == 0 for adapter in h.adapters.values()))
+        self.assertEqual([f[2] for f in db.failed], ["worker_lost"])
+        self.assertEqual(db.count("begin_assembly"), 0)
+
+    def test_switch_off_at_reclaim_begins_no_planned_take(self):
+        db = FakeDb()
+        db.on = False
+        out = Harness(db).run()
+        self.assertEqual((out.result, out.reason), ("settled", "film_studio_off"))
+        self.assertEqual(db.count("begin"), 0)
+        self.assertEqual(db.jobs, {})
+
+    def test_switch_off_after_all_takes_finished_releases_the_unstarted_assembly(self):
+        db = FakeDb()
+        db.on = False
+        for take in db.takes_:
+            take["status"] = "completed"
+
+        out = Harness(db).run()
+        self.assertEqual((out.result, out.reason), ("settled", "film_studio_off"))
+        self.assertEqual(db.count("begin_assembly"), 0)
+
     def test_a_job_left_while_storing_is_stored_again_under_the_same_ids_not_stopped(self):
         db = FakeDb()
         h = Harness(db)
@@ -658,6 +752,44 @@ class Assembly(unittest.TestCase):
         h = Harness(assemble=bad)
         h.run()
         self.assertEqual(h.db.settles, ["render_failed"])
+
+    def test_a_completed_film_without_an_editable_cut_is_named_not_folded_into_a_plain_success(self):
+        # film_assembly completes the film when 0257 refuses its cut (snapshot_invalid). If the orchestrator dropped `editor`, every
+        # film could lose "Open in editor" after a timeline-format change and the worker would report nothing but "completed".
+        def refused(seg, **k):
+            h.db.record_assembly(seg["id"], k["worker_id"], True, "asm-asset")
+            return SimpleNamespace(ok=True, asset_id="asm-asset", reason=None, recorded=True, editor="snapshot_invalid",
+                                   detail="no editable cut (snapshot_invalid): Studio offers the film's download, not Open in editor")
+
+        h = Harness(assemble=refused)
+        with self.assertLogs("film_worker", level=logging.ERROR) as logs:
+            out = h.run()
+        self.assertEqual(h.db.settles, ["completed"])
+        self.assertEqual(out.editor, "snapshot_invalid")
+        line = next(m for m in logs.output if "editable cut" in m)
+        self.assertIn(SEG, line)
+        self.assertIn("editor=snapshot_invalid", line)
+
+    def test_a_recorded_editable_cut_or_an_assembly_that_does_not_say_logs_no_error(self):
+        for editor in ("recorded", None):
+            with self.subTest(editor=editor):
+                def fine(seg, **k):
+                    h.db.record_assembly(seg["id"], k["worker_id"], True, "asm-asset")
+                    return SimpleNamespace(ok=True, asset_id="asm-asset", reason=None, detail=None, recorded=True, editor=editor)
+
+                h = Harness(assemble=fine)
+                with self.assertNoLogs("film_worker", level=logging.ERROR):
+                    out = h.run()
+                self.assertEqual((h.db.settles, out.editor), (["completed"], editor))
+
+    def test_a_failed_assembly_carries_no_editor_state(self):
+        def bad(seg, **k):
+            h.db.record_assembly(seg["id"], k["worker_id"], False, None)
+            return SimpleNamespace(ok=False, asset_id=None, reason="render_failed", detail=None, recorded=True, editor="not_built")
+
+        h = Harness(assemble=bad)
+        out = h.run()
+        self.assertEqual((h.db.settles, out.editor), (["render_failed"], None))
 
     def test_without_the_assembly_module_the_failure_is_recorded_then_settled(self):
         h = Harness()
@@ -840,6 +972,24 @@ class SentinelPins(unittest.TestCase):
         self.assertEqual([f[2] for f in clip_fails], ["film_studio_off"])
         self.assertNotIn("provider_error", [f[2] for f in h.db.failed])
         self.assertEqual(h.db.settles, ["film_studio_off"])
+
+    def test_d_takes_left_unbegun_while_switched_off_settle_as_off_not_as_failed(self):
+        # Lens on #1013: a running take reconciled while off can fail for good and end the loop without `stopped` set; the
+        # takes still planned were never tried, so "takes_failed" would tell the person something untrue (rule 5).
+        h = Harness()
+        h.db.on = False
+        h.db.takes_[0]["status"] = "failed"
+        self.assertTrue(any(t["status"] == "planned" for t in h.db.takes_))
+        h.orch._finish(h.db.seg["id"], "org-1", None)
+        self.assertEqual(h.db.settles, ["film_studio_off"])
+
+    def test_d_a_failed_take_with_nothing_left_planned_still_reads_takes_failed_while_off(self):
+        h = Harness()
+        h.db.on = False
+        for t in h.db.takes_:
+            t["status"] = "failed"
+        h.orch._finish(h.db.seg["id"], "org-1", None)
+        self.assertEqual(h.db.settles, ["takes_failed"])
 
 
 class Secrets(unittest.TestCase):

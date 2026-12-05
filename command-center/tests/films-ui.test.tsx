@@ -3,8 +3,8 @@
  * Studio → Projects on screen (components/films). What would break without these: an empty list that says nothing or offers nothing;
  * a viewer offered "New project" or editable fields; a double press that makes two drafts, or a retry that makes a second one; a stale
  * save that overwrites silently instead of saying "someone else changed this project"; a rate-limited save that loses the work or
- * keeps hammering; autosave that fires on every keystroke (240 saves an hour is the database's ceiling); a price, a number or an
- * enabled Start on the dock while pricing is not live; the AI writer offered as if it existed; and the keyboard path (arrows, reorder,
+ * keeps hammering; autosave that fires on every keystroke (240 saves an hour is the database's ceiling); a storyboard that cannot open its
+ * saved project in Live or Timeline; the AI writer offered as if it existed; and the keyboard path (arrows, reorder,
  * add, undo, the palette) not working.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -192,16 +192,30 @@ describe("the list", () => {
 });
 
 describe("the canvas", () => {
-  it("the dock: Start is off with its reason, and there is no number or price on it (pricing is not live)", () => {
+  it.each(["draft", "running", "ready", "failed"] as const)("opens the saved %s project in its own Live view or Timeline", (status) => {
+    canvas(view({ status }), false);
+    const links = within(screen.getByRole("navigation", { name: "Project views" }));
+    for (const [label, mode] of [["Live progress", "live"], ["Open timeline", "timeline"]]) {
+      const link = links.getByRole("link", { name: label });
+      expect(link.getAttribute("href")).toBe(`/alpha/studio?view=${mode}&film=${FILM}`);
+      expect(link.getAttribute("target")).toBeNull();
+    }
+    if (status !== "draft") {
+      expect(screen.queryByText("Storyboard: you are here")).toBeNull();
+      expect(screen.getByTestId("fs-project-status").textContent).toBe(t.status[status]);
+    }
+    expect(calls.every((call) => call.method === "GET")).toBe(true);
+  });
+
+  it("keeps the storyboard open when opening a saved view with unsaved edits", () => {
     canvas();
-    const start = screen.getAllByTestId("fs-start")[0] as HTMLButtonElement;
-    expect(start.disabled).toBe(true);
-    const why = document.getElementById(start.getAttribute("aria-describedby")!);
-    expect(why?.textContent).toBe(t.dock.notLive);
-    const dock = screen.getByTestId("fs-dock");
-    const quoteSide = dock.querySelector(".fs-dock-quote")!;
-    expect(quoteSide.textContent).not.toMatch(/\d/);
-    expect(dock.textContent).not.toMatch(/cr\b|credit|\$/i);
+    fireEvent.change(screen.getByLabelText(t.scene.title), { target: { value: "Unfinished scene" } });
+    const links = within(screen.getByRole("navigation", { name: "Project views" }));
+    for (const link of links.getAllByRole("link")) {
+      expect(link.getAttribute("target")).toBe("_blank");
+      expect(document.getElementById(link.getAttribute("aria-describedby")!)?.textContent).toContain("new tab");
+    }
+    expect(calls.every((call) => call.method === "GET")).toBe(true);
   });
 
   it("the AI writer is off over a project that has scenes, with its reason, and asks the server nothing", () => {
@@ -233,6 +247,135 @@ describe("the canvas", () => {
     canvas(view({ status: "archived", archived_at: "2026-11-14T10:00:00Z" }));
     expect(screen.getByTestId("fs-archived").textContent).toContain(t.canvas.archived);
     expect(screen.queryByTestId("fs-add")).toBeNull();
+  });
+
+  it("focuses the safe archive action first and returns focus when the project is kept", async () => {
+    const archived = { status: "archived", archived_at: "2026-11-14T10:00:00Z" };
+    answer = () => ({ status: 200, body: { film: filmJson(archived) } });
+    canvas();
+    const opener = screen.getByRole("button", { name: t.canvas.archive });
+    const confirm = () => within(screen.getByRole("alertdialog", { name: t.canvas.archiveTitle }));
+
+    fireEvent.click(opener);
+    const keep = confirm().getByRole("button", { name: t.canvas.archiveNo });
+    expect(document.activeElement).toBe(keep);
+    fireEvent.click(keep);
+    expect(document.activeElement).toBe(opener);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(calls).toEqual([]);
+
+    fireEvent.click(opener);
+    fireEvent.click(confirm().getByRole("button", { name: t.canvas.archiveYes }));
+    await waitFor(() => expect(screen.getByTestId("fs-archived")).toBeTruthy());
+    // The Archive button is gone with the editable project: focus lands on the notice saying why, not the page body.
+    expect(document.activeElement).toBe(screen.getByTestId("fs-archived"));
+    expect(calls.filter(({ method }) => method === "POST")).toEqual([
+      { method: "POST", url: `/api/films/${FILM}/archive`, body: {} },
+    ]);
+  });
+
+  it("Escape keeps the project from the confirmation, and a refused archive returns focus to Archive instead of the page body", async () => {
+    answer = (url, method) => (method === "POST" ? { status: 503, body: { error: "rate_limit_unavailable" } } : { status: 200, body: { film: filmJson() } });
+    canvas();
+    const opener = screen.getByRole("button", { name: t.canvas.archive });
+    const confirm = () => within(screen.getByRole("alertdialog", { name: t.canvas.archiveTitle }));
+
+    fireEvent.click(opener);
+    fireEvent.keyDown(confirm().getByRole("button", { name: t.canvas.archiveNo }), { key: "Escape" });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(document.activeElement).toBe(opener);
+    expect(calls).toEqual([]);
+
+    fireEvent.click(opener);
+    fireEvent.click(confirm().getByRole("button", { name: t.canvas.archiveYes }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(screen.queryByTestId("fs-archived")).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("Escape in the archive confirmation closes only the confirmation, not the scene sheet behind it", () => {
+    window.matchMedia = ((q: string) => ({ matches: q.includes("max-width"), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false })) as unknown as typeof window.matchMedia;
+    canvas();
+    fireEvent.click(screen.getByRole("button", { name: /^Scene 1,/ }));
+    expect(screen.getByTestId("fs-sheet")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: t.canvas.archive }));
+    const keep = within(screen.getByRole("alertdialog", { name: t.canvas.archiveTitle })).getByRole("button", { name: t.canvas.archiveNo });
+    fireEvent.keyDown(keep, { key: "Escape" });
+
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.getByTestId("fs-sheet")).toBeTruthy();
+    // The kept project's Archive button gets focus back, not the sheet's first field or the page body.
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: t.canvas.archive }));
+  });
+
+  it("Tab and Shift+Tab stay on Keep and Archive while the archive confirmation is open", () => {
+    canvas();
+    fireEvent.click(screen.getByRole("button", { name: t.canvas.archive }));
+    const confirm = within(screen.getByRole("alertdialog", { name: t.canvas.archiveTitle }));
+    const keep = confirm.getByRole("button", { name: t.canvas.archiveNo });
+    const yes = confirm.getByRole("button", { name: t.canvas.archiveYes });
+    expect(document.activeElement).toBe(keep);
+
+    // jsdom has no native Tab: the trap is the handler taking the key (default prevented) and moving focus itself.
+    // Without it, Tab from Archive walks on into the storyboard behind a question that is still waiting for an answer.
+    yes.focus();
+    expect(fireEvent.keyDown(yes, { key: "Tab" }), "Tab past Archive is taken by the confirmation").toBe(false);
+    expect(document.activeElement).toBe(keep);
+    expect(fireEvent.keyDown(keep, { key: "Tab", shiftKey: true }), "Shift+Tab before Keep is taken by the confirmation").toBe(false);
+    expect(document.activeElement).toBe(yes);
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+    expect(calls).toEqual([]);
+  });
+
+  it("while the archive runs, Archive keeps focus (aria-disabled and aria-busy, not disabled) and a second press sends nothing", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let posts = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if ((init?.method ?? "GET") === "POST") {
+          posts += 1;
+          await held;
+          return new Response(JSON.stringify({ film: filmJson({ status: "archived", archived_at: "2026-11-14T10:00:00Z" }) }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ film: filmJson() }), { status: 200 });
+      }),
+    );
+    canvas();
+    fireEvent.click(screen.getByRole("button", { name: t.canvas.archive }));
+    const confirm = within(screen.getByRole("alertdialog", { name: t.canvas.archiveTitle }));
+    const yes = confirm.getByRole("button", { name: t.canvas.archiveYes });
+    yes.focus();
+    fireEvent.click(yes);
+    await waitFor(() => expect(yes.getAttribute("aria-busy")).toBe("true"));
+    expect(yes.getAttribute("aria-disabled")).toBe("true");
+    expect((yes as HTMLButtonElement).disabled).toBe(false);
+    expect(document.activeElement).toBe(yes);
+    fireEvent.click(yes);
+    fireEvent.click(confirm.getByRole("button", { name: t.canvas.archiveNo }));
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+    expect(posts).toBe(1);
+
+    release();
+    await waitFor(() => expect(screen.getByTestId("fs-archived")).toBeTruthy());
+    expect(posts).toBe(1);
+    expect(document.activeElement).toBe(screen.getByTestId("fs-archived"));
+  });
+
+  it("an archive refused because someone else already archived it leaves focus on the archived notice, not the page body", async () => {
+    const archived = { status: "archived", archived_at: "2026-11-14T10:00:00Z" };
+    answer = (url, method) =>
+      method === "POST" ? { status: 409, body: { error: "film_not_editable" } } : { status: 200, body: { film: filmJson(archived) } };
+    canvas();
+    fireEvent.click(screen.getByRole("button", { name: t.canvas.archive }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: t.canvas.archiveYes }));
+    // The refusal reloads the project, which is archived now: the Archive button it would return focus to is gone.
+    await waitFor(() => expect(screen.getByTestId("fs-archived")).toBeTruthy());
+    expect(screen.queryByTestId("fs-archive")).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(screen.getByTestId("fs-archived"));
   });
 
   it("a stale save says someone else changed it, overwrites nothing, stops autosave, and loads the latest on request", async () => {

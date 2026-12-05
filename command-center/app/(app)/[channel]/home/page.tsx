@@ -11,6 +11,7 @@ import { createClient } from "@/lib/supabase/server";
 import { heldOnly } from "@/lib/heldVideos";
 import { listWaitingStoryboards } from "@/lib/server/storyboards";
 import { readToolAvailability } from "@/lib/server/tool-availability";
+import { getChannelSetupAccess } from "@/lib/server/channel-setup-access";
 import { startAvailability } from "@/lib/start-box";
 
 export const dynamic = "force-dynamic";
@@ -64,6 +65,18 @@ export default async function HomePage() {
   const agentOpen = aiChatOpenFor(orgId, aiChatEnv());
   // Which kinds and the edit tab have something on sale: the layout's one read (React cache), so the box and the sidebar agree.
   const available = startAvailability(await readToolAvailability(orgId));
+  const setup = channel ? null : await getChannelSetupAccess();
+  const canSetUpChannel = setup && !setup.readFailed ? setup.canCreate || setup.canYoutube : undefined;
   // The Trends templates are the start box's own library now (by purpose), so Home draws no second strip of them.
-  return <HomeCreate orgId={orgId} projects={projects} waiting={waiting} agentOpen={agentOpen} available={available} channel={channel} />;
+  return (
+    <HomeCreate
+      orgId={orgId}
+      projects={projects}
+      waiting={waiting}
+      agentOpen={agentOpen}
+      available={available}
+      channel={channel}
+      canSetUpChannel={canSetUpChannel}
+    />
+  );
 }

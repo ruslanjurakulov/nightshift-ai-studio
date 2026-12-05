@@ -3,10 +3,25 @@
  * with less ICU data print the same text. The expected strings are what Node's full ICU prints, so a table
  * entry that drifts from CLDR is caught here, and a language the runtime has no data for is not read from it.
  */
-import { describe, expect, it } from "vitest";
-import { formatAhead, formatDay, formatDayTime } from "@/lib/date-format";
+import { describe, expect, it, vi } from "vitest";
+import { formatAhead, formatDay, formatDayTime, formatMonthDay } from "@/lib/date-format";
 
 const D = (m: number, day = 5) => new Date(Date.UTC(2026, m, day, 12));
+
+describe("formatMonthDay", () => {
+  it("uses the date table even when the browser has no Uzbek month names", () => {
+    const formatter = vi.spyOn(Intl, "DateTimeFormat").mockImplementation(() => {
+      throw new Error("No localized month data");
+    });
+    try {
+      expect(formatMonthDay(D(11, 24), "uz", "UTC")).toBe("24-dek");
+      expect(formatMonthDay(D(11, 24), "en", "UTC")).toBe("Dec 24");
+      expect(formatMonthDay(D(11, 24), "ru", "UTC")).toBe("24 дек.");
+    } finally {
+      formatter.mockRestore();
+    }
+  });
+});
 
 describe("formatDay", () => {
   it("matches Node's ICU for every month in en, ru and uz", () => {

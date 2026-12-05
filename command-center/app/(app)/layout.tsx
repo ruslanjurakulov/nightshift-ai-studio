@@ -1,8 +1,10 @@
+import { ownerToolFromChannelUrl } from "@/lib/owner-console/tool-routes";
 import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { SideNav } from "@/components/SideNav";
 import { aiChatEnv, aiChatOpenFor } from "@/lib/brain/flag";
 import { NeuralBackdrop } from "@/components/NeuralBackdrop";
+import { skinOnFor } from "@/lib/skin";
 import { Header } from "@/components/Header";
 import { CommandPalette } from "@/components/CommandPalette";
 import { getChannelContext } from "@/lib/channels-server";
@@ -82,9 +84,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   // Channels for the switcher. Empty before the Phase 5 migration is applied,
   // in which case the switcher renders nothing and the app looks as it did.
-  const { channels, selection, slug: honest, scope } = isSupabaseConfigured
+  const { channels, selection, slug: honest, scope, channelListFailed } = isSupabaseConfigured
     ? await getChannelContext()
-    : { channels: [], selection: ALL_CHANNELS, slug: ALL_CHANNELS_SLUG, scope: unscopedScope() };
+    : { channels: [], selection: ALL_CHANNELS, slug: ALL_CHANNELS_SLUG, scope: unscopedScope(), channelListFailed: false };
 
   // Keep the address bar honest, in both directions. A URL naming a channel
   // that does not exist (deleted, mistyped, or not visible to this user) — or
@@ -125,6 +127,17 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // Strict `enforce`: an admin with no authenticator opens only /security. Only a path KNOWN to be elsewhere is
   // redirected (an unknown path is never a reason to loop), and the middleware already did the same for requests it saw.
   if (mfa === "enrol_only" && path && !isEnrolOnlyPath(path)) redirect(ENROL_PATH);
+  // Owner mode (lib/owner-mode.ts): which frame the operator is DRAWN in. The cookie counts only once the server said
+  // "operator"; the role and MFA decisions above still govern access.
+  // The account switcher (User / Owner) is the platform OWNER's: an admin who is not the owner has no Owner account, and a
+  // customer is never asked (no lookup). Decided by the database's own answer (lib/server/owner-view), never by the cookie.
+  const ownerAccount = operator ? await isPlatformOwner() : false;
+  const frame = ownerFrame(operator, (await cookies()).get(OWNER_MODE_COOKIE)?.value, ownerAccount);
+  const ownerCommand = ownerAccount && frame && mfa !== "enrol_only";
+  if (path && ownerCommand) {
+    const detail = ownerToolFromChannelUrl(path, headerStore.get(SEARCH_HEADER) ?? "");
+    if (detail) redirect(detail);
+  }
   const { t: tt } = await getDictionary();
   if (path) {
     const to = appRedirect({
@@ -134,6 +147,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       selection,
       channels,
       operator,
+      channelListFailed,
     });
     if (to) redirect(to);
   }
@@ -143,13 +157,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // The customer sidebar's width is a per-browser preference (a cookie mirrored from localStorage), read here so the
   // first frame is already the right width.
   const sidebarCollapsed = isSidebarCollapsed((await cookies()).get(SIDEBAR_COOKIE)?.value);
-  // Owner mode (lib/owner-mode.ts): which frame the operator is DRAWN in. The cookie counts only once the server said
-  // "operator"; the redirects above already used the real role, so every operator URL keeps working in either frame.
-  // The account switcher (User / Owner) is the platform OWNER's: an admin who is not the owner has no Owner account, and a
-  // customer is never asked (no lookup). Decided by the database's own answer (lib/server/owner-view), never by the cookie.
-  const ownerAccount = operator ? await isPlatformOwner() : false;
-  const frame = ownerFrame(operator, (await cookies()).get(OWNER_MODE_COOKIE)?.value, ownerAccount);
-
   // Credits in the header, for an organization that pays. The operator's own
   // (default) organization is exempt and shows none; so does a database
   // without migration 0020 — never a made-up zero.
@@ -200,9 +207,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   // The breadcrumb names a channel the way the switcher does, by its name — the
   // URL carries a slug, which is not always the name the operator gave it.
-  const channelNames = Object.fromEntries(
-    channels.map((c) => [channelSlug(c, channels), c.name || c.channel_id]),
-  );
+  const channelSlugs = Object.fromEntries(channels.map((c) => [c.channel_id, channelSlug(c, channels)]));
+  const channelNames = Object.fromEntries(channels.map((c) => [channelSlugs[c.channel_id], c.name || c.channel_id]));
 
   const header = (
     <Header
@@ -220,6 +226,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       operator={frame}
       plan={plan}
     />
+  );
+  const workspaceContent = (
+    <>
+      {children}
+      {geo}
+      <InstallHint />
+    </>
   );
 
   return (
@@ -243,15 +256,17 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <ShellOffsets />
             {/* One delegated listener for every glass key's pointer highlight (app-glass.css). */}
             <GlassPointer />
-            <NeuralBackdrop dim />
+            {/* Mono behind the login (app/tokens.css): the ground is flat black, so the night footage is not rendered at all. Hiding it
+                with CSS (--backdrop-video-display) still let a phone download the video it never showed. */}
+            {!skinOnFor(headerStore) && <NeuralBackdrop dim />}
             {frame ? (
               <div className="relative z-10 flex min-h-svh flex-col">
                 <AdminMfaBanner action={operator ? mfa : "allow"} t={tt.mfa} path={path} />
                 {header}
                 <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-                  <SideNav operator />
+                  <SideNav operator ownerMenu={ownerCommand} />
                   {/* The operator's phone has its bottom tab bar too (SideNav): the page keeps its end above it. */}
-                  <main id="main" tabIndex={-1} className="pad-page pad-page-tabbar min-w-0 flex-1 focus:outline-none">{children}{geo}</main>
+                  <main id="main" tabIndex={-1} className="pad-page pad-page-tabbar min-w-0 flex-1 focus:outline-none">{workspaceContent}</main>
                 </div>
               </div>
             ) : (
@@ -265,13 +280,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                   {/* The operator in the customer's frame (Owner mode off) still gets the second-factor banner. */}
                   {operator && <AdminMfaBanner action={mfa} t={tt.mfa} path={path} />}
                   {header}
-                  <main id="main" tabIndex={-1} className="pad-page pad-page-tabbar min-w-0 flex-1 focus:outline-none">{children}{geo}</main>
+                  <main id="main" tabIndex={-1} className="pad-page pad-page-tabbar min-w-0 flex-1 focus:outline-none">{workspaceContent}</main>
                 </div>
               </div>
             )}
-            <CommandPalette scope={scope} operator={frame} />
+            <CommandPalette scope={scope} channelSlugs={channelSlugs} operator={frame} ownerCommand={ownerCommand} />
             <ScrollToTop dock />
-            <InstallHint />
             <PendingSweep />
           </div>
         </SidebarProvider>

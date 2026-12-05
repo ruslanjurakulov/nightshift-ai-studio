@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { AlertTriangle, Download, Eye, FileText, Loader2 } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
@@ -8,6 +8,7 @@ import { fmt } from "@/lib/i18n";
 import {
   canRetryDownload,
   downloadRefusal,
+  exportSubtitleUrl,
   libraryDownloadUrl,
   type DownloadRefusal,
 } from "@/lib/libraryDownload";
@@ -20,7 +21,7 @@ const OFF = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50 disabled:
 /**
  * "Download original" and "Preview" of one library file, always as two
  * different addresses (lib/libraryDownload.ts), plus "Subtitles (SRT)" where
- * the export had captions.
+ * the export had captions or a film master names its own captions file.
  *
  * A download (original, SRT) is checked before the browser is sent: one
  * ranged byte of the same address, under the same session. A refusal then
@@ -37,45 +38,66 @@ export function AssetDownloads({
   assetId,
   preview,
   captions = false,
+  captionExportId,
   width = null,
   height = null,
   compact = false,
+  viewerScoped = false,
 }: {
   assetId: string;
   /** "ready": the preview copy exists (a video's 480p proxy). "missing": it should exist and does not, so the button is
    *  shown disabled and says so. "none": this kind of file has no separate preview; no button. */
   preview: "ready" | "missing" | "none";
-  /** Offer the SRT of the export's captions. */
-  captions?: boolean;
+  /** Offer the SRT of the export's captions. "film": a film master's own captions file (S4 G3), served as SRT by the same
+   *  address; its "none" is said as the film's, not an export's. */
+  captions?: boolean | "film";
+  /** Pin the subtitle to this finished export when used by the editor. */
+  captionExportId?: string;
   width?: number | null;
   height?: number | null;
   /** Smaller buttons, for a card. */
   compact?: boolean;
+  /** The viewer replaces these controls when the selected file changes. */
+  viewerScoped?: boolean;
 }) {
   const { t } = useI18n();
   const td = t.assetDownload;
   const here = usePathname();
   const id = useId();
-  const busy = useRef<Kind | null>(null);
+  const pending = useRef<AbortController | null>(null);
   const keys = { original: useRef<HTMLButtonElement>(null), captions: useRef<HTMLButtonElement>(null) };
   const [state, setState] = useState<{ kind: Kind; busy: boolean; refusal: DownloadRefusal | null } | null>(null);
 
+  useLayoutEffect(() => {
+    if (viewerScoped) return () => pending.current?.abort();
+  }, [viewerScoped]);
+
   const originalUrl = libraryDownloadUrl(assetId, "original");
   const previewUrl = libraryDownloadUrl(assetId, "preview");
-  const captionsUrl = libraryDownloadUrl(assetId, "captions");
-  if (!originalUrl || !previewUrl || !captionsUrl) return null;
+  const captionsUrl = captionExportId ? exportSubtitleUrl(assetId, captionExportId, "srt") : libraryDownloadUrl(assetId, "captions");
+  if (!originalUrl || !previewUrl) return null;
 
-  async function save(kind: Kind) {
+  async function save(kind: Kind, trigger: HTMLButtonElement) {
     const url = kind === "original" ? originalUrl : captionsUrl;
     // A second press before the first answer must not start a second download.
-    if (busy.current || !url) return;
-    busy.current = kind;
+    if (pending.current || !url) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    // The retry button leaves the viewer as soon as its check starts.
+    if (viewerScoped && document.activeElement === trigger) keys[kind].current?.focus();
     setState({ kind, busy: true, refusal: null });
     let refusal: DownloadRefusal | null = null;
     try {
-      const res = await fetch(url, { headers: { Range: "bytes=0-0" }, cache: "no-store", credentials: "same-origin" });
+      const res = await fetch(url, {
+        headers: { Range: "bytes=0-0" },
+        cache: "no-store",
+        credentials: "same-origin",
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
       if (res.ok) {
         await res.body?.cancel().catch(() => {});
+        if (controller.signal.aborted) return;
         const a = document.createElement("a");
         a.href = url;
         a.rel = "noopener";
@@ -89,11 +111,11 @@ export function AssetDownloads({
     } catch {
       refusal = "failed";
     } finally {
-      busy.current = null;
+      pending.current = null;
     }
+    if (controller.signal.aborted) return;
     setState({ kind, busy: false, refusal });
-    // "Try again" may have been the key pressed, and it is gone now: keep the keyboard on the file's own key.
-    keys[kind].current?.focus();
+    if (!viewerScoped) keys[kind].current?.focus();
   }
 
   const btn = `${compact ? "btn-quiet min-h-11 text-xs" : "btn-quiet min-h-11 text-sm"} ${OFF}`;
@@ -102,6 +124,10 @@ export function AssetDownloads({
   const working = (k: Kind) => state?.kind === k && state.busy;
   const refusal = state && !state.busy ? state.refusal : null;
   const which = state?.kind === "captions" ? td.captions : td.original;
+  // A film master has no export: "This export has no subtitles" or "export it again" would name something that is not there.
+  const filmCaptions = state?.kind === "captions" && captions === "film";
+  const sentence = (r: DownloadRefusal) =>
+    filmCaptions && r === "no_captions" ? td.noFilmCaptions : filmCaptions && r === "gone" ? td.filmCaptionsGone : td.errors[r];
   const describe = (suffix: string) => (compact ? undefined : `${id}-${suffix}`);
 
   return (
@@ -111,7 +137,7 @@ export function AssetDownloads({
           ref={keys.original}
           type="button"
           className={`${primary} inline-flex items-center gap-1.5 max-sm:w-full max-sm:justify-center`}
-          onClick={() => void save("original")}
+          onClick={(event) => void save("original", event.currentTarget)}
           aria-disabled={anyBusy || undefined}
           aria-busy={working("original")}
           aria-describedby={describe("o")}
@@ -154,12 +180,12 @@ export function AssetDownloads({
             {td.preview}
           </button>
         ) : null}
-        {captions ? (
+        {captions && captionsUrl ? (
           <button
             ref={keys.captions}
             type="button"
             className={`${btn} inline-flex items-center gap-1.5`}
-            onClick={() => void save("captions")}
+            onClick={(event) => void save("captions", event.currentTarget)}
             aria-disabled={anyBusy || undefined}
             aria-busy={working("captions")}
             data-download="captions"
@@ -194,11 +220,11 @@ export function AssetDownloads({
             <p className="m-0 flex min-w-0 items-start gap-2 break-words text-xs text-[var(--color-fail)]">
               <AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0" />
               <span className="min-w-0">
-                <span className="font-semibold">{which}:</span> {td.errors[refusal]}
+                <span className="font-semibold">{which}:</span> {sentence(refusal)}
               </span>
             </p>
             {canRetryDownload(refusal) && state ? (
-              <button type="button" className={`${btn}`} onClick={() => void save(state.kind)}>
+              <button type="button" className={`${btn}`} onClick={(event) => void save(state.kind, event.currentTarget)}>
                 {td.retry}
               </button>
             ) : refusal === "unauthorized" ? (

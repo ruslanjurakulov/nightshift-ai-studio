@@ -40,7 +40,7 @@
 | :-- | :-- | :-- |
 | `original` | streams the master (`original`): `Content-Disposition: attachment`, the real `Content-Type` and `Content-Length`, Range supported, `Cache-Control: private, no-store` | session; the asset row is read under RLS first |
 | `preview` | `303` to a freshly signed `/api/media/file/{id}/proxy` link (video) or `display` (image), so a `<video>` keeps its range requests. Audio, captions and a picture without a display copy have no preview. Another variant is never substituted | session; RLS read first |
-| `captions` | `application/x-subrip` SRT built from the export's captions (`editor_exports.doc.captions` of the export that made this asset), as an attachment | session; RLS on both tables |
+| `captions` | SRT from the finished export's saved caption cues. The editor pins the download with `export={id}`. For an authorized Film cut using sidecar or both, `export={id}&format=vtt` returns the same revision's WebVTT attachment. Unpinned, when no finished export made the asset, a film master's own captions file as SRT (see "A film master's captions" below). | Session and RLS on the asset, the export and the captions file |
 
 Answers:
 
@@ -50,13 +50,37 @@ Answers:
 | 400 | `bad_request` | not a uuid, an unknown variant, or a stored type outside the allowed list |
 | 404 | `not_found` | no such asset in any of the caller's organizations. Another tenant's asset gets the same answer, so it cannot be probed |
 | 404 | `no_preview` | this asset has no preview copy (yet). The original is **not** served instead |
-| 404 | `no_captions` | the newest export that made this asset has no caption cues, or no export made it |
+| 404 | `no_captions` | the newest export that made this asset has no caption cues; or no export made it and it names no captions file, or the file it names is not its own (below) |
 | 416 | | a Range outside the file |
-| 502 | `read_failed` | the export row could not be read (never reported as "no captions") |
-| 410 | `gone` | the row exists but the file was purged |
+| 502 | `read_failed` | the export row or the film's captions row could not be read, or the captions file could not be read for a reason other than "it is not there" (a permission or I/O error). Never reported as "no captions" or "gone". Asking again may work, so the panel offers "Try again" |
+| 502 | `captions_unreadable` | a film's captions file is there but is not one this route can stand behind: over 2 MB, not UTF-8 WebVTT, a cue that does not parse, no cue with text, or a symlink in place of the file. Nothing of it is served. It stays that way, so no "Try again" is offered; the sentence says the video itself still downloads and that a finished film's subtitles cannot be made again yet: no action exists that would make new ones (`start_film` refuses a started film, `rerun_film_assembly` only takes a failed assembly), so none is named (rule 6) |
+| 410 | `gone` | the row exists but the file was purged (the master, or a film's captions file) |
 | 503 | `media_unavailable` | this host has no media volume or no signing key (Vercel) |
 | 503 | `not_configured` | Supabase is not configured on this host |
 
 The URL is stable and holds no secret, so it never expires. Each press re-reads the row and, for a preview, signs a new link. A page left open for an hour still downloads.
 
 No route here renders, charges or writes anything: it reads under the caller's session and streams. A status re-read never creates an export. Re-export stays the explicit button that calls `request_editor_export`.
+
+### A film master's captions (S4 G3)
+
+**Before:** a film master (`modules/film_assembly.py`) has no editor export, so `?variant=captions` answered `404 no_captions` and the person could not take the film's captions with it.
+
+**After:** film_assembly stores the film's captions as their own library file (`kind = caption`, `text/vtt`, `source = generated`, provenance `film_segment_id`, `film_id`, `cut_sha256`, `role: "captions"`) and writes its id into the master's provenance as `captions_asset_id`. When no export made the asset, the route:
+
+1. reads the master's `org_id` and `provenance` in the same RLS read as the rest of its row;
+2. takes `captions_asset_id` only if it is a canonical uuid (`parseMediaId`; anything else, `../../etc/passwd` included, is `no_captions` and never reaches a query or a path);
+3. reads that row under the same session (RLS: the caller's workspace, not deleted; never the service key) and accepts it only if it is `kind = caption`, `text/vtt`, the master's own `org_id` (never an empty one), both rows written by `film_assembly` (`tool`), the same `film_segment_id` and `cut_sha256` as the master, and `role = "captions"` — the rule 0257 applies to a film cut. Anything else is `404 no_captions`. A failed read of the row goes through `mapMediaError` (an expired session is `401`, a refusal `403`); anything else is `502 read_failed`;
+4. reads the file from the media volume through one descriptor: `open(O_RDONLY | O_NOFOLLOW)` on `assetFilePath(dir, id, "original")`, `fstat` on that descriptor (a regular file, at most 2 MB), then at most 2 MB + 1 bytes into a fixed buffer (more is refused). `503 media_unavailable` without the volume; `410 gone` for `ENOENT`, `ENOTDIR` or a non-file; `502 captions_unreadable` for a symlink (`ELOOP`) or an oversized file; `502 read_failed` for any other error (`EACCES`, `EIO`);
+5. converts WebVTT to SRT (`lib/libraryDownload.ts` `vttToSrt`): the `WEBVTT` header and `NOTE`/`STYLE`/`REGION` blocks dropped, cue settings and voice/class tags dropped, cues renumbered from 1, `.` to `,`. Blocks end at a truly empty line. A header with a timing line in it, one timing line that does not parse, or a file whose every cue is empty refuses the whole file as `502 captions_unreadable`.
+
+The answer has the same headers as an export's SRT (`application/x-subrip`, attachment, `private, no-store`, `nosniff`). Only the unpinned address falls back to the film's file; a request pinned with `export={id}` answers for that export only.
+
+**Where it is offered.** `AssetDownloads` takes `captions="film"`, which shows "Subtitles (SRT)" on the same unpinned address and says a film's "no captions" as the film's (`noFilmCaptions`), not an export's. Three screens pass it, each only from a hint, never as a promise (the route above decides):
+
+- the Library's file viewer (`MediaViewer`), when `coerceAssets` marks the row `filmCaptions`: `loadMediaLibrary` reads `film_tool:provenance->>tool, film_caption:provenance->>captions_asset_id` beside its columns, and `namesFilmCaptions` (`lib/media.ts`) requires a generated video written by `film_assembly` that names a canonical uuid other than its own id;
+- the Studio live view's final card (`Details`) and the live lane's master (`LiveLane`), when `GET /api/films/{id}/live` answers `master.has_captions: true` for that very file. The route reads the same two keys in its existing master read under the person's session and sends only the flag, never the captions file's id. A master that could not be read (`master: null`), a flag of an older master, or any value but `true` shows no key.
+
+Only SRT is offered. `format=vtt` stays an export-pinned address (`400` unpinned), so a film's own WebVTT is not served as itself; the route converts the validated file to SRT and nothing else.
+
+Follow-up, not changed here: the `original` branch (main's code) still `stat`s and streams through a symlink. It behaves as before this change.

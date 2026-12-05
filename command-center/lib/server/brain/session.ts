@@ -2,7 +2,7 @@ import "server-only";
 import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createHash } from "node:crypto";
-import { CHAT_MODELS, chatModelConfigured, isChatModelId, type ChatModelId } from "@/lib/server/brain/llm";
+import { CHAT_MODELS, chatModelConfigured, fakeVendorSeam, isChatModelId, type ChatModelId } from "@/lib/server/brain/llm";
 
 /** Shared pieces of the /api/brain routes: refusals, the owner-chosen model's state, a channel's workspace. */
 
@@ -13,22 +13,6 @@ export function brainJson(body: unknown, status = 200) {
 }
 
 export const notFound = () => brainJson({ error: "not_found" }, 404);
-
-/**
- * Every answer of POST /api/brain/turn, which is to stream NDJSON on the same path (docs/studio/LIVE_CREATION_PLAN.md §3.4):
- * `no-transform` tells every hop not to re-encode the body (Caddy's `encode` skips such a response on its own, measured in
- * docs/studio/STREAM_PROXY_MEASUREMENT.md), and `X-Accel-Buffering: no` is the same request in nginx's words. Set here, merged into
- * the route's own Cache-Control, and not in next.config.ts or the Caddyfile: measured on Next 15.5, a next.config header REPLACES
- * the route's header of the same name, so `no-store` would have been lost from every answer, and a Caddy header can only replace
- * the app's Cache-Control or add a second one.
- */
-export function withStreamHeaders(res: Response): Response {
-  const directives = (res.headers.get("cache-control") ?? "").split(",").map((d) => d.trim()).filter(Boolean);
-  if (!directives.some((d) => d.toLowerCase() === "no-transform")) directives.push("no-transform");
-  res.headers.set("cache-control", directives.join(", "));
-  res.headers.set("x-accel-buffering", "no");
-  return res;
-}
 
 /** A refusal raised by 0199's functions (creative_refuse: the code is the message, the SQLSTATE NSxxx), named for the panel. */
 export function dbRefusal(error: { code?: string; message?: string; details?: string } | null) {
@@ -74,7 +58,8 @@ export function machineReason(message: unknown): string {
   return typeof message === "string" && /^[a-z][a-z0-9_]{0,39}$/.test(message) ? message : "unavailable";
 }
 
-export type ModelState = "available" | "not_on_sale" | "not_configured" | "unknown_model";
+/** fake_vendor_unflagged: the lab's fake-vendor address is set on a server that is not the lab (lib/server/brain/llm fakeVendorSeam). */
+export type ModelState = "available" | "not_on_sale" | "not_configured" | "unknown_model" | "fake_vendor_unflagged";
 
 /**
  * The owner's model from ai_chat_quota's model_ref (md5 of a prefix and the id): a member never reads the id itself (it names the
@@ -91,6 +76,8 @@ export function modelFromRef(ref: unknown): ChatModelId | null {
 /** The owner's chosen model: on sale on the web (sellable_models, describe) AND keyed on this server, or why not. Never another. */
 export async function chosenModelState(supabase: SupabaseClient, model: unknown): Promise<{ ok: true; id: ChatModelId | null; state: ModelState } | { ok: false }> {
   if (!isChatModelId(model)) return { ok: true, id: null, state: "unknown_model" };
+  // Refused by name before the cap or the vendor is touched, on every route that asks for the model (rule 6).
+  if (fakeVendorSeam().state === "refused") return { ok: true, id: null, state: "fake_vendor_unflagged" };
   const { data, error } = await supabase.rpc("sellable_models", { p_capability: "describe", p_surface: "web" });
   if (error) return { ok: false };
   const onSale = ((data ?? []) as { id?: unknown }[]).some((r) => String(r.id) === model);

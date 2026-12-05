@@ -2,52 +2,33 @@
    Scoped to .fs-*: nothing here touches another page.
 
    Two rules carry the whole look and must survive every edit:
-   1. Light is information. Violet is the machine working, amber is a person's mark (focus, selection, the current station). In this
-      release nothing is ever being made, so nothing breathes, flows or spills: the board is calm because the project is calm.
-   2. The quote dock owns its own band. On a wide screen it is a grid row under the board, so the board's scroll area ends above it;
+   1. A state is a shape and a word. The machine working is a filled lamp that breathes; a person's mark (selection, the current
+      station) is the grey capsule with the selection edge. Colour only for ready, failed and warning, each with its word.
+   2. The save dock owns its own band. On a wide screen it is a grid row under the board, so the board's scroll area ends above it;
       on a phone it is a band in the page's own flow. It never floats over a scene. Nothing below 13px. */
 
+/* Mono (owner, 4 Dec 2026): every page that loads this file is behind the login (tests/ds-mono.test.tsx derives the public
+   pages' imports), so the names point straight at the --ds-* roles and follow the app's light and dark themes. The names keep
+   their jobs: --fs-violet-* "the machine working" (now the text colour), --fs-amber-* "a person's mark" (the selection role).
+   No gradient edge, no glow, no hologram: a cell is a flat grey card with a hairline. */
 .fs-root {
-  --fs-violet-a: #5546d1;
-  --fs-violet-b: #8236c8;
-  --fs-grad: linear-gradient(135deg, var(--fs-violet-a), var(--fs-violet-b));
-  --fs-violet-ink: #5232b8;
-  --fs-violet-soft: rgb(85 70 209 / 0.12);
-  --fs-amber: var(--ns-amber);
-  --fs-amber-soft: rgb(242 154 30 / 0.16);
-  --fs-amber-light: rgb(242 154 30 / 0.45);
-  --fs-film: #04040a;
-  --fs-cell-bg: linear-gradient(180deg, #ffffff, #f6f5fb);
-  --fs-cell-edge: linear-gradient(150deg, rgb(85 70 209 / 0.35), rgb(0 0 0 / 0.04) 45%, rgb(242 154 30 / 0.28));
-  --fs-stage: rgb(85 70 209 / 0.035);
-  --fs-shadow: 0 1px 0 rgb(255 255 255 / 0.6) inset, 0 14px 30px -22px rgb(27 26 23 / 0.45);
+  --fs-violet-ink: var(--ds-text);
+  --fs-violet-soft: var(--ds-accent-soft);
+  --fs-work: var(--ds-text);
+  --fs-amber: var(--ds-select);
+  --fs-amber-soft: var(--ds-select-soft);
+  /* Film is black in both themes; an unshot frame on it is the dark grey of the dark theme, in both. */
+  --fs-film: #000000;
+  --fs-unshot: #2c2c2e;
+  --fs-on-film: #ffffff;
+  --fs-cell-bg: var(--ds-surface-1);
+  --fs-cell-edge: var(--ds-border);
+  --fs-stage: transparent;
+  --fs-shadow: var(--ds-elev-1);
   color: var(--ns-text);
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .fs-root {
-    --fs-violet-ink: #c9b8ff;
-    --fs-violet-soft: rgb(166 123 255 / 0.16);
-    --fs-amber-soft: rgb(255 169 64 / 0.16);
-    --fs-amber-light: rgb(255 169 64 / 0.5);
-    --fs-cell-bg: linear-gradient(180deg, #1d1a27, #15131d);
-    --fs-cell-edge: linear-gradient(150deg, rgb(166 123 255 / 0.5), rgb(255 255 255 / 0.04) 45%, rgb(255 181 71 / 0.35));
-    --fs-stage: rgb(166 123 255 / 0.04);
-    --fs-shadow: 0 1px 0 rgb(255 255 255 / 0.06) inset, 0 18px 40px -22px rgb(0 0 0 / 0.8), 0 22px 46px -30px rgb(110 70 230 / 0.45);
-  }
-}
-:root[data-theme="dark"] .fs-root,
-[data-theme-scope="dark"] .fs-root {
-  --fs-violet-ink: #c9b8ff;
-  --fs-violet-soft: rgb(166 123 255 / 0.16);
-  --fs-amber-soft: rgb(255 169 64 / 0.16);
-  --fs-amber-light: rgb(255 169 64 / 0.5);
-  --fs-cell-bg: linear-gradient(180deg, #1d1a27, #15131d);
-  --fs-cell-edge: linear-gradient(150deg, rgb(166 123 255 / 0.5), rgb(255 255 255 / 0.04) 45%, rgb(255 181 71 / 0.35));
-  --fs-stage: rgb(166 123 255 / 0.04);
-  --fs-shadow: 0 1px 0 rgb(255 255 255 / 0.06) inset, 0 18px 40px -22px rgb(0 0 0 / 0.8), 0 22px 46px -30px rgb(110 70 230 / 0.45);
-}
 
-.fs-root *:focus-visible { outline: 2px solid var(--ns-focus); outline-offset: 2px; }
+.fs-root *:focus-visible { outline: 3px solid var(--ns-focus); outline-offset: 2px; }
 .fs-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .fs-small { font-size: 13px; line-height: 1.4; color: var(--ns-text-dim); margin: 0; }
 .fs-mono { font-family: var(--font-mono); font-size: 13px; }
@@ -56,23 +37,20 @@
 .fs-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .fs-grow { flex: 1 1 auto; min-width: 0; }
 
-/* Glass, from app/glass.css's tokens. Only the HUD planes get a blur (inspector, timeline, dock): never the cells. */
+/* The HUD planes (inspector, timeline, dock): a flat surface with a hairline. Mono has no gloss and no frosted blur. */
 .fs-glass {
-  border: 1px solid;
-  border-color: var(--glass-edge-hi) var(--glass-edge-lo) var(--glass-edge-lo) var(--glass-edge-hi);
-  background: linear-gradient(180deg, var(--glass-gloss), transparent 38%), var(--glass-tint-strong);
-  box-shadow: inset 0 1px 0 var(--glass-rim-hi), inset 0 -1px 0 var(--glass-rim-lo), var(--glass-shadow);
-}
-@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-  .fs-glass { -webkit-backdrop-filter: blur(18px) saturate(170%); backdrop-filter: blur(18px) saturate(170%); }
+  border: 1px solid var(--ds-border);
+  background: var(--ds-surface-1);
+  box-shadow: var(--ds-elev-1);
 }
 
-/* ── Lamps: a state is a lamp and a word, never colour alone. Only "work" would breathe, and nothing works yet. */
+/* ── Lamps: a state is a lamp and a word, never colour alone. Only "work" would breathe, and nothing works yet. Working and
+   waiting-for-a-person are both the text colour, told apart by shape: working is a filled dot that breathes, waiting a ring. */
 .fs-lamp { width: 9px; height: 9px; border-radius: 50%; flex: none; box-shadow: inset 0 0 0 1.5px var(--ns-lamp-off); }
-.fs-lamp[data-s="work"] { background: #a67bff; box-shadow: 0 0 0 3px var(--fs-violet-soft); animation: fs-breathe 1.6s var(--ns-ease) infinite alternate; }
+.fs-lamp[data-s="work"] { background: var(--fs-work); box-shadow: none; animation: fs-breathe 1.6s var(--ns-ease) infinite alternate; }
 .fs-lamp[data-s="ready"] { background: var(--ns-go); }
 .fs-lamp[data-s="failed"] { background: var(--ns-tally); }
-.fs-lamp[data-s="human"] { background: var(--fs-amber); box-shadow: 0 0 0 3px var(--fs-amber-soft); }
+.fs-lamp[data-s="human"] { background: transparent; box-shadow: inset 0 0 0 2px var(--fs-amber); }
 .fs-lamp[data-s="warn"] { background: var(--ns-caution); }
 @keyframes fs-breathe { from { opacity: 0.55; } to { opacity: 1; } }
 
@@ -80,7 +58,7 @@
 .fs-notice { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: var(--ns-r-key); border: 1px solid var(--ns-rule-strong); background: var(--ns-console); font-size: 14px; line-height: 1.45; }
 .fs-notice[data-tone="fail"] { border-color: var(--ns-tally); }
 .fs-notice[data-tone="warn"] { border-color: var(--ns-caution); }
-.fs-notice[data-tone="human"] { border-color: var(--fs-amber); }
+.fs-notice[data-tone="human"] { border-color: var(--ds-text); }
 .fs-notice p { margin: 0; }
 .fs-notice .fs-lamp { margin-top: 6px; }
 
@@ -89,13 +67,13 @@
 .fs-track ol { display: flex; align-items: center; list-style: none; margin: 0; padding: 2px 0; width: max-content; }
 .fs-track li { display: flex; align-items: center; }
 .fs-track li + li::before { content: ""; width: 20px; height: 2px; margin: 0 2px; border-radius: 1px; background: var(--ns-rule-strong); opacity: 0.45; }
-.fs-track li[data-lit="true"]::before { opacity: 1; background: var(--fs-grad); }
+.fs-track li[data-lit="true"]::before { opacity: 1; background: var(--ds-text); }
 .fs-node { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 10px 0 8px; border-radius: 20px; color: var(--ns-text-dim); font-size: 13px; font-weight: 500; white-space: nowrap; }
 .fs-node .fs-dot { position: relative; width: 12px; height: 12px; border-radius: 50%; flex: none; box-shadow: inset 0 0 0 1.5px var(--ns-rule-strong); }
 .fs-node[data-s="done"] { color: var(--ns-text); }
-.fs-node[data-s="done"] .fs-dot { background: var(--fs-grad); box-shadow: 0 0 8px rgb(140 90 255 / 0.6); }
-.fs-node[data-s="current"] { color: var(--ns-text); background: var(--fs-amber-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fs-amber) 55%, transparent); }
-.fs-node[data-s="current"] .fs-dot { background: var(--fs-amber); box-shadow: 0 0 0 3px var(--fs-amber-soft); }
+.fs-node[data-s="done"] .fs-dot { background: var(--ds-text); box-shadow: none; }
+.fs-node[data-s="current"] { color: var(--ns-text); background: var(--fs-amber-soft); box-shadow: inset 0 0 0 1px var(--ds-border-strong); }
+.fs-node[data-s="current"] .fs-dot { background: transparent; box-shadow: inset 0 0 0 3px var(--ds-text); }
 .fs-node[data-s="later"] { opacity: 0.6; }
 
 /* ── The list page */
@@ -103,26 +81,27 @@
 .fs-list-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px 16px; flex-wrap: wrap; }
 .fs-seg { display: inline-flex; gap: 4px; padding: 4px; border-radius: var(--ns-r-key); background: var(--ns-key); }
 .fs-seg button, .fs-seg label { min-height: 40px; padding: 0 14px; border-radius: 9px; border: 0; background: transparent; color: var(--ns-text-dim); font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
-.fs-seg [aria-pressed="true"], .fs-seg label:has(input:checked) { background: var(--ns-console); color: var(--ns-text); box-shadow: inset 0 0 0 1px var(--fs-amber), 0 1px 2px rgb(0 0 0 / 0.08); }
+/* A chosen key, row, cell or picture is a person's mark: the app's selection colour (--ds-focus, --ds-select-soft; SYSTEM.md
+   §4), the same role as a step that waits for a person and the drop line. */
+.fs-seg [aria-pressed="true"], .fs-seg label:has(input:checked) { background: var(--ns-console); color: var(--ns-text); box-shadow: inset 0 0 0 1px var(--ds-focus), 0 1px 2px rgb(0 0 0 / 0.08); }
 .fs-seg input { position: absolute; opacity: 0; pointer-events: none; }
-.fs-seg label:has(input:focus-visible) { outline: 2px solid var(--ns-focus); outline-offset: 2px; }
+.fs-seg label:has(input:focus-visible) { outline: 3px solid var(--ns-focus); outline-offset: 2px; }
 /* The list's view switches need the same phone target as its other keys. */
 @media (pointer: coarse), (max-width: 40rem) {
   .fs-list-head .fs-seg > button { min-height: 44px; }
 }
 .fs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 14px; list-style: none; margin: 0; padding: 0; }
-.fs-card { display: flex; flex-direction: column; gap: 10px; padding: 8px 8px 14px; border-radius: var(--ns-r-panel); border: 1px solid transparent; background: var(--fs-cell-bg) padding-box, var(--fs-cell-edge) border-box; box-shadow: var(--fs-shadow); color: inherit; text-decoration: none; min-height: 44px; }
-.fs-card:hover { box-shadow: var(--fs-shadow), 0 0 0 1px var(--fs-violet-soft); }
+.fs-card { display: flex; flex-direction: column; gap: 10px; padding: 8px 8px 14px; border-radius: var(--ns-r-panel); border: 1px solid var(--fs-cell-edge); background: var(--fs-cell-bg); box-shadow: var(--fs-shadow); color: inherit; text-decoration: none; min-height: 44px; }
+.fs-card:hover { border-color: var(--ds-border-strong); }
 .fs-card-body { display: flex; flex-direction: column; gap: 6px; padding: 0 6px; min-width: 0; }
 .fs-card-title { font-size: 16px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
 .fs-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; color: var(--ns-text-dim); }
 .fs-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 24px; border-radius: var(--ns-r-panel); border: 1px solid var(--ns-rule); background: var(--fs-stage); }
-.fs-skel { height: 196px; border-radius: var(--ns-r-panel); background: linear-gradient(100deg, var(--ns-key) 30%, var(--ns-key-hi) 50%, var(--ns-key) 70%); background-size: 300% 100%; animation: fs-shimmer 1.4s linear infinite; }
-@keyframes fs-shimmer { to { background-position: -300% 0; } }
+.fs-skel { height: 196px; border-radius: var(--ns-r-panel); background: var(--ns-key); animation: fs-breathe 1.4s var(--ns-ease) infinite alternate; }
 
 /* The new-project composer */
 .fs-composer { display: flex; flex-direction: column; gap: 14px; padding: 18px; border-radius: var(--ns-r-sheet); }
-.fs-composer:focus-within { box-shadow: inset 0 1px 0 var(--glass-rim-hi), var(--glass-shadow), 0 0 0 1px var(--fs-amber); }
+.fs-composer:focus-within { box-shadow: var(--ds-elev-1), 0 0 0 1px var(--ds-border-strong); }
 .fs-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .fs-field > label, .fs-field > .fs-label, .fs-field legend { font-size: 14px; font-weight: 500; color: var(--ns-text); padding: 0; }
 .fs-field fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
@@ -149,19 +128,21 @@
 .fs-board { display: grid; grid-template-columns: repeat(auto-fill, minmax(178px, 1fr)); gap: 16px 14px; list-style: none; margin: 0; padding: 4px; }
 .fs-cell {
   position: relative; display: flex; flex-direction: column; gap: 8px; padding: 6px 6px 10px; border-radius: var(--ns-r-panel);
-  border: 1px solid transparent; background: var(--fs-cell-bg) padding-box, var(--fs-cell-edge) border-box;
+  border: 1px solid var(--fs-cell-edge); background: var(--fs-cell-bg);
   box-shadow: var(--fs-shadow); cursor: pointer; text-align: left; min-width: 0;
   transition: box-shadow 200ms var(--ns-ease), transform 300ms var(--ns-ease);
   /* The tilt follows a fine pointer (SceneBoard writes the four variables; reduced motion never sets them): the cell is a window and
-     its hologram shifts against the tilt by a few pixels. */
+     its unshot frame shifts against the tilt by a few pixels. */
   transform: perspective(900px) rotateX(var(--fs-rx, 0deg)) rotateY(var(--fs-ry, 0deg));
 }
 .fs-holo-layer { position: absolute; inset: -6%; transform: translate(var(--fs-tx, 0px), var(--fs-ty, 0px)); transition: transform 300ms var(--ns-ease); }
 .fs-cell[draggable="true"] { cursor: grab; }
-.fs-cell[data-drop]::before { content: ""; position: absolute; top: 6px; bottom: 6px; width: 3px; border-radius: 2px; background: var(--fs-amber); box-shadow: 0 0 10px var(--fs-amber-light); }
+.fs-cell[data-drop]::before { content: ""; position: absolute; top: 6px; bottom: 6px; width: 3px; border-radius: 2px; background: var(--fs-amber); }
 .fs-cell[data-drop="before"]::before { left: -9px; }
 .fs-cell[data-drop="after"]::before { right: -9px; }
-.fs-cell-edit { display: inline-grid; place-items: center; width: 28px; height: 28px; margin: -6px -2px -6px 0; border: 0; border-radius: 8px; background: transparent; color: var(--ns-text-dim); cursor: pointer; }
+/* The pencil stays 28px so the caption row keeps its height; its press target is 44 (::before), over the caption around it. */
+.fs-cell-edit { position: relative; display: inline-grid; place-items: center; width: 28px; height: 28px; margin: -6px -2px -6px 0; border: 0; border-radius: 8px; background: transparent; color: var(--ns-text-dim); cursor: pointer; }
+.fs-cell-edit::before { content: ""; position: absolute; inset: -8px; }
 .fs-cell-edit:hover { background: var(--ns-hover); color: var(--ns-text); }
 .fs-inline { display: flex; flex-direction: column; gap: 6px; padding: 0 2px; cursor: auto; }
 .fs-inline .ns-field { font-size: 14px; min-height: 40px; }
@@ -172,18 +153,15 @@
 .fs-dialog { position: fixed; z-index: 61; left: 50%; top: 12vh; transform: translateX(-50%); width: min(560px, calc(100vw - 24px)); max-height: 76vh; overflow: auto; display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: var(--ns-r-sheet); background: var(--ns-console); }
 .fs-cmds { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .fs-cmd { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 8px 10px; border-radius: 10px; font-size: 15px; cursor: pointer; }
-.fs-cmd[aria-selected="true"] { background: var(--fs-amber-soft); box-shadow: inset 0 0 0 1px var(--fs-amber); }
+.fs-cmd[aria-selected="true"] { background: var(--ds-select-soft); box-shadow: inset 0 0 0 1px var(--ds-focus); }
 .fs-cmd[aria-disabled="true"] { color: var(--ns-text-dim); cursor: not-allowed; }
 .fs-kbd { flex: none; font-family: inherit; font-size: 13px; font-weight: 500; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--ns-rule-strong); background: var(--ns-key); color: var(--ns-text); white-space: nowrap; }
 .fs-keys { margin: 0; display: grid; gap: 8px; }
 .fs-keys > div { display: grid; grid-template-columns: minmax(96px, auto) 1fr; gap: 12px; align-items: center; }
 .fs-keys dd { margin: 0; font-size: 14px; }
 .fs-tl-head [data-over="true"] { color: var(--ns-tally); }
-.fs-cell[aria-selected="true"] {
-  background: var(--fs-cell-bg) padding-box, linear-gradient(150deg, var(--fs-amber), rgb(255 181 71 / 0.25) 45%, rgb(255 181 71 / 0.6)) border-box;
-  box-shadow: 0 0 0 1px var(--fs-amber), 0 0 28px -6px var(--fs-amber-light), var(--fs-shadow);
-}
-.fs-cell[data-problem="true"] { background: var(--fs-cell-bg) padding-box, linear-gradient(150deg, var(--ns-caution), transparent 55%) border-box; }
+.fs-cell[aria-selected="true"] { border-color: var(--ds-focus); box-shadow: 0 0 0 1px var(--ds-focus), var(--fs-shadow); }
+.fs-cell[data-problem="true"] { border-color: var(--ns-caution); }
 /* The strip: sprocket rows above and below a 16:9 window. Black in both themes, like film. */
 .fs-film { position: relative; padding: 9px 0; border-radius: 11px; background:
     radial-gradient(circle at 50% 50%, rgb(255 255 255 / 0.16) 1.6px, transparent 2.2px) 4px 1px / 12px 7px repeat-x,
@@ -191,14 +169,9 @@
     var(--fs-film);
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06); }
 .fs-img { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 3px; }
-/* A scene is a hologram until it is shot: violet light and scanlines, with no picture in it, because there is none yet. */
-.fs-holo { background:
-    repeating-linear-gradient(0deg, rgb(255 255 255 / 0.07) 0 1px, transparent 1px 3px),
-    linear-gradient(rgb(201 184 255 / 0.18) 1px, transparent 1px) 0 0 / 100% 25%,
-    linear-gradient(90deg, rgb(201 184 255 / 0.12) 1px, transparent 1px) 0 0 / 12.5% 100%,
-    radial-gradient(60% 70% at 50% 110%, rgb(94 231 255 / 0.28), transparent 70%),
-    linear-gradient(160deg, #3a2f9a, #5b2690 60%, #14506f); }
-.fs-holo-no { position: absolute; left: 8px; bottom: 6px; font-size: 13px; font-weight: 600; color: #f3efe8; text-shadow: 0 1px 2px #000; }
+/* A scene with no picture yet is a flat grey frame on the film, with its number: no picture in it, because there is none yet. */
+.fs-holo { background: var(--fs-unshot); }
+.fs-holo-no { position: absolute; left: 8px; bottom: 6px; font-size: 13px; font-weight: 600; color: var(--fs-on-film); }
 .fs-edge { display: flex; align-items: baseline; gap: 8px; padding: 0 4px; font-size: 13px; color: var(--ns-text-dim); font-variant-numeric: tabular-nums; }
 .fs-edge .fs-no { font-weight: 600; color: var(--ns-text); }
 .fs-cell-title { margin: 0; padding: 0 4px; font-size: 15px; font-weight: 500; line-height: 1.28; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.56em; overflow-wrap: anywhere; }
@@ -207,12 +180,9 @@
 .fs-status span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fs-board-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 28px 24px; border-radius: var(--ns-r-panel); border: 1px solid var(--ns-rule); background: var(--ns-console); }
 
-/* The dock: quote and start. Its own band, never over the board. */
+/* The save dock occupies its own band below the board. */
 .fs-dock { display: flex; align-items: center; gap: 12px 16px; flex-wrap: wrap; padding: 12px 16px; border-top: 1px solid var(--ns-rule); }
 .fs-dock-save { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
-.fs-dock-quote { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-left: auto; min-width: 0; }
-.fs-dock-why { font-size: 13px; line-height: 1.35; color: var(--ns-text-dim); max-width: 34ch; margin: 0; }
-.fs-start { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px; border-radius: 14px; border: 1px solid var(--ns-rule-strong); background: var(--ns-key); color: var(--ns-text-dim); font: inherit; font-size: 15px; font-weight: 600; cursor: not-allowed; }
 
 /* The inspector */
 .fs-inspector { min-width: 0; border-radius: var(--ns-r-sheet); padding: 18px; display: flex; flex-direction: column; gap: 18px; }
@@ -224,13 +194,17 @@
 .fs-count[data-over="true"] { color: var(--ns-tally); }
 .fs-choice { display: flex; flex-direction: column; gap: 6px; }
 .fs-choice label { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 10px 12px; border-radius: var(--ns-r-key); border: 1px solid var(--ns-rule); font-size: 14px; line-height: 1.35; cursor: pointer; }
-.fs-choice label:has(input:checked) { border-color: var(--fs-amber); background: var(--fs-amber-soft); }
+.fs-choice label:has(input:checked) { border-color: var(--ds-focus); background: var(--ds-select-soft); }
 .fs-choice label:has(input:disabled) { opacity: 0.55; cursor: not-allowed; }
-.fs-choice input { margin-top: 3px; accent-color: var(--fs-amber); }
+.fs-choice input { margin-top: 3px; accent-color: var(--ds-focus); }
 .fs-pics { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 8px; list-style: none; margin: 0; padding: 0; }
 .fs-pic { position: relative; display: block; width: 100%; aspect-ratio: 1; border-radius: 10px; border: 1px solid var(--ns-rule); background: var(--ns-key); overflow: hidden; padding: 0; cursor: pointer; min-height: 44px; color: var(--ns-text-dim); font-size: 13px; }
 .fs-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.fs-pic[aria-pressed="true"] { border-color: var(--fs-amber); box-shadow: 0 0 0 2px var(--fs-amber); }
+/* The picture fills the key, so the mark sits on an overlay above it: an inner edge in the selection colour with its own ink
+   inside (white on paper, black in the dark), so it reads over any picture. The key's border takes the selection colour too.
+   Never a ring outside the edge, which would run into the focus ring 2px off it (the same colour). */
+.fs-pic[aria-pressed="true"] { border-color: var(--ds-focus); }
+.fs-pic[aria-pressed="true"]::after { content: ""; position: absolute; inset: 0; z-index: 1; border-radius: inherit; box-shadow: inset 0 0 0 2px var(--ds-focus), inset 0 0 0 4px var(--ds-on-select); pointer-events: none; }
 .fs-refs { display: flex; flex-direction: column; gap: 8px; list-style: none; margin: 0; padding: 0; }
 .fs-ref { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 4px 4px 10px; border-radius: var(--ns-r-key); border: 1px solid var(--ns-rule); background: var(--ns-console); font-size: 14px; }
 .fs-ref[data-missing="true"] { border-color: var(--ns-tally); }
@@ -249,13 +223,14 @@
 .fs-ruler { position: relative; height: 20px; font-size: 13px; color: var(--ns-text-dim); font-variant-numeric: tabular-nums; }
 .fs-ruler span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
 .fs-ruler span:first-child { transform: none; }
-.fs-strip { display: flex; gap: 3px; height: 52px; padding: 9px 3px; border-radius: 8px; background:
+.fs-strip { display: flex; gap: 3px; height: 62px; padding: 9px 3px; border-radius: 8px; background:
     radial-gradient(circle at 50% 50%, rgb(255 255 255 / 0.14) 1.4px, transparent 2px) 3px 1px / 10px 6px repeat-x,
     radial-gradient(circle at 50% 50%, rgb(255 255 255 / 0.14) 1.4px, transparent 2px) 3px calc(100% - 1px) / 10px 6px repeat-x,
     var(--fs-film); }
-.fs-block { position: relative; min-width: 6px; border-radius: 3px; border: 0; padding: 0; cursor: pointer; overflow: hidden; color: #f3efe8; font: inherit; font-size: 13px; font-weight: 600; text-align: left; }
+.fs-block { position: relative; min-width: 6px; border-radius: 3px; border: 0; padding: 0; cursor: pointer; overflow: hidden; color: var(--fs-on-film); font: inherit; font-size: 13px; font-weight: 600; text-align: left; }
 .fs-block span { position: absolute; left: 5px; top: 50%; transform: translateY(-50%); text-shadow: 0 1px 2px #000; }
-.fs-block[aria-current="true"] { box-shadow: inset 0 0 0 2px var(--fs-amber), 0 0 12px var(--fs-amber-light); }
+/* On film (black in both themes), so the current block's edge is the film's white, not the theme's selection colour. */
+.fs-block[aria-current="true"] { box-shadow: inset 0 0 0 2px var(--fs-on-film); }
 .fs-narr { display: flex; gap: 3px; height: 30px; }
 .fs-narr-block { min-width: 6px; border-radius: 6px; border: 1px solid var(--ns-rule); background: var(--ns-console); padding: 0 6px; font-size: 13px; line-height: 28px; color: var(--ns-text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fs-narr-block[data-empty="true"] { background: transparent; border-style: dashed; }
@@ -271,7 +246,9 @@
 .fs-narrow-project { border: 1px solid var(--ns-rule); background: var(--ns-console); }
 
 /* The archive confirmation */
-.fs-confirm { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: var(--ns-r-key); border: 1px solid var(--fs-amber); background: var(--ns-console); }
+/* The answers stay focusable while the archive runs (aria-disabled, not disabled); they still look unavailable. */
+.fs-confirm button[aria-disabled="true"] { opacity: 0.55; cursor: progress; }
+.fs-confirm { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: var(--ns-r-key); border: 1px solid var(--ds-border-strong); background: var(--ns-console); }
 
 /* ── Wide: board and inspector side by side, the timeline under both, all inside the window's height. */
 @media (min-width: 1024px) {
@@ -285,7 +262,7 @@
   .fs-board-cell { grid-column: 1; grid-row: 1; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
   /* The board scrolls inside its own row; the dock is the next row, so the last scene always ends above it. */
   .fs-board-scroll { overflow: auto; min-height: 0; }
-  .fs-dock { background: var(--glass-tint-strong); }
+  .fs-dock { background: var(--ds-surface-1); }
   .fs-inspector { grid-column: 2; grid-row: 1; overflow: auto; overscroll-behavior: contain; }
   .fs-timeline { grid-column: 1 / -1; grid-row: 2; }
   .fs-inline-only { display: none; }
@@ -299,9 +276,8 @@
   .fs-board { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; }
   .fs-cell-title { font-size: 14px; }
   .fs-dock { border-top: 0; border-radius: var(--ns-r-sheet); border: 1px solid var(--ns-rule); background: var(--ns-console); }
-  .fs-dock-quote { margin-left: 0; }
   .fs-tl-body { grid-template-columns: 64px minmax(0, 1fr); }
-  .fs-strip { height: 46px; padding: 8px 2px; }
+  .fs-strip { height: 60px; padding: 8px 2px; }
 }
 @media (max-width: 380px) {
   .fs-edge .fs-dur-long { display: none; }
@@ -319,4 +295,4 @@
 /* The storyboard writer's progress (FilmCanvas AiWriter): the landing page's .lp-progress bar on a track. It sweeps only under
    prefers-reduced-motion: no-preference (globals.css); with reduce it is a still bar. */
 .fs-ai-track { position: relative; width: 100%; max-width: 20rem; height: 4px; border-radius: 2px; background: var(--ns-rule-strong); overflow: hidden; }
-.fs-ai-track .lp-progress { display: block; height: 100%; border-radius: 2px; background: #a67bff; }
+.fs-ai-track .lp-progress { display: block; height: 100%; border-radius: 2px; background: var(--fs-work); }
