@@ -106,6 +106,15 @@ export const CONTACT_BLOCK_ID = "contact-details";
 export const CONTACT_HREF = `/terms#${CONTACT_BLOCK_ID}`;
 
 /**
+ * Where "Contact support" goes: the configured address, else the site's own contact block. Never no way on (Pixel P1): a
+ * refusal whose only remedy is support must still lead somewhere when NEXT_PUBLIC_CONTACT_EMAIL is unset. One helper, so the
+ * Timeline, the create button and the film plan cannot drift apart on it.
+ */
+export function supportHref(config: Pick<LegalConfig, "contactEmail"> = LEGAL): string {
+  return config.contactEmail ? `mailto:${config.contactEmail}` : CONTACT_HREF;
+}
+
+/**
  * How long purchased credits stay usable, for the Terms and the Pricing page.
  *
  *   NEXT_PUBLIC_CREDITS_EXPIRY_MONTHS  whole months, 1–120; empty = credits do not expire

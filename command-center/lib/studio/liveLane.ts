@@ -7,7 +7,7 @@
  * whether it is where the worker will cut it (`startKnown`) or where the plan puts it. A master whose table cannot be read is
  * `unknown`, never `pending`.
  */
-import { compareEventIds, filmPhase, pickSlot, type Activity, type FilmPhase, type FilmReading, type TakeBases } from "@/lib/studio/liveGraph";
+import { compareEventIds, filmPhase, filmStop, pickSlot, type StoppedOn, type Activity, type FilmPhase, type FilmReading, type TakeBases } from "@/lib/studio/liveGraph";
 import { sceneWindow, type AssetDurations, type TakeMedia } from "@/lib/studio/timeline";
 
 export type { AssetDurations } from "@/lib/studio/timeline";
@@ -82,6 +82,8 @@ export interface LiveLane {
   /** How many pieces (video, audio and master) are landed. */
   landed: number;
   total: number;
+  /** Why the run stopped (films.pause_reason) when no failed master already says it; null when it did not stop. */
+  stop: { reason: string | null; on: StoppedOn } | null;
 }
 
 /**
@@ -347,6 +349,7 @@ export function liveLane(reading: FilmReading, durations: AssetDurations, master
     planned,
     landed: all.filter((p) => p.state === "landed").length,
     total: all.length,
+    stop: filmStop(fs, reading.pauseReason, masterPiece?.state === "failed"),
   };
 }
 
