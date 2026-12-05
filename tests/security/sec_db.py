@@ -412,15 +412,14 @@ MIGRATION_0259 = MIGRATIONS / "0259_video_edit_source_range.sql"
 MIGRATION_0260 = MIGRATIONS / "0260_video_edit_origin.sql"
 SEGMENT_MIGRATIONS = (MIGRATION_0259.name, MIGRATION_0260.name)
 ON_0156 = (*ON_0156, *SEGMENT_MIGRATIONS)
-#: 0265 (operator preview priced by picture size) sits on 0228's creative_price and refuses any other body: after 0228; listed last
-#: (it names nothing of 0230's or 0238's), wherever 0228 goes.
-ON_0156 = (*ON_0156, "0265_preview_price_by_image_size.sql")
 #: 0264 (a scene's own sound and its lines; filed as draft 0241) replaces 0239's film_price and film_save_scenes and refuses any other
 #: body: after 0239 and everything main put back after it, last.
 ON_0156 = (*ON_0156, "0264_film_scene_dialogue.sql")
 #: The latest files in their order: 0264, 0265, 0266, 0277. 0265 (on 0228's creative_price) and 0277 (on 0235's film_check_model)
 #: touch nothing of 0264's or 0266's; 0266 sits on 0264's film_take_job, so it follows 0264.
-ON_0156 = (*(f for f in ON_0156 if f != "0265_preview_price_by_image_size.sql"), "0265_preview_price_by_image_size.sql")
+#: 0265 (operator preview priced by picture size) sits on 0228's creative_price and refuses any other body: after 0228 (it names
+#: nothing of 0230's or 0238's), wherever 0228 goes.
+ON_0156 = (*ON_0156, "0265_preview_price_by_image_size.sql")
 #: 0266 (a film take and a workflow step carry their start's country) replaces 0230's gate and refuses to apply without it: last.
 ON_0156 = (*ON_0156, "0266_geo_claim_carry.sql")
 ON_0156 = (*(f for f in ON_0156 if f != "0277_film_no_bytedance.sql"), "0277_film_no_bytedance.sql")
@@ -489,12 +488,11 @@ MIGRATION_0258 = MIGRATIONS / "0258_film_new_org_rollout.sql"
 ROLLBACK_0258 = REPO / "docs" / "sql" / "rollback_0258_film_new_org_rollout.sql"
 ON_0139 = (*ON_0139, MIGRATION_0247.name, MIGRATION_0257.name, MIGRATION_0258.name)
 ON_0139 = (*(f for f in ON_0139 if f not in SEGMENT_MIGRATIONS), *SEGMENT_MIGRATIONS)
-#: 0265 sits on 0228's creative_price: after it, last (ON_0156's copy moved here).
-ON_0139 = (*(f for f in ON_0139 if f != "0265_preview_price_by_image_size.sql"), "0265_preview_price_by_image_size.sql")
 #: 0264 sits on 0239's film_price and film_save_scenes: after 0239 and after main's 0247/0257/0258/0259/0260, last.
 ON_0139 = (*(f for f in ON_0139 if f != "0264_film_scene_dialogue.sql"), "0264_film_scene_dialogue.sql")
 #: The latest files in their order: 0264, 0265, 0266, 0277. 0265 (on 0228's creative_price) and 0277 (on 0235's film_check_model)
 #: touch nothing of 0264's or 0266's; 0266 sits on 0264's film_take_job, so it follows 0264.
+#: 0265 sits on 0228's creative_price: after it (ON_0156's copy moved here).
 ON_0139 = (*(f for f in ON_0139 if f != "0265_preview_price_by_image_size.sql"), "0265_preview_price_by_image_size.sql")
 #: 0266 sits on 0230's gate, 0215's two film starts, 0264's film_take_job and 0226's start_workflow_run, and asks for 0231's step
 #: key: after all of them (and after the film and segment files above, which it does not touch), last (ON_0156's copy moved here).
@@ -541,13 +539,12 @@ ON_0124 = ("0151_model_probe_seconds.sql", "0162_api_creative_models.sql", "0164
            # 0277 replaces 0235's four-argument film_check_model and refuses to apply without it: out and back with it.
            "0277_film_no_bytedance.sql")
 ON_0124 = (*ON_0124, MIGRATION_0247.name, MIGRATION_0257.name, MIGRATION_0258.name, *SEGMENT_MIGRATIONS)
-#: 0265 sits on 0228's creative_price (and refuses any other body): out and back with it, last.
-ON_0124 = (*ON_0124, "0265_preview_price_by_image_size.sql")
 #: 0264 replaces 0239's film_price and film_save_scenes and refuses to apply without them: after everything above, last.
 ON_0124 = (*ON_0124, "0264_film_scene_dialogue.sql")
 #: The latest files in their order: 0264, 0265, 0266, 0277. 0265 (on 0228's creative_price) and 0277 (on 0235's film_check_model)
 #: touch nothing of 0264's or 0266's; 0266 sits on 0264's film_take_job, so it follows 0264.
-ON_0124 = (*(f for f in ON_0124 if f != "0265_preview_price_by_image_size.sql"), "0265_preview_price_by_image_size.sql")
+#: 0265 sits on 0228's creative_price (and refuses any other body): out and back with it.
+ON_0124 = (*ON_0124, "0265_preview_price_by_image_size.sql")
 # 0266 sits on 0230's gate, 0264's film_take_job and 0215's and 0226's film and workflow bodies: out and back with them, after 0264.
 ON_0124 = (*ON_0124, "0266_geo_claim_carry.sql")
 ON_0124 = (*(f for f in ON_0124 if f != "0277_film_no_bytedance.sql"), "0277_film_no_bytedance.sql")
