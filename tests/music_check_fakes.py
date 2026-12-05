@@ -38,3 +38,19 @@ def with_check(adapter, check: Optional[FakeMusicCheck] = None):
     inner = getattr(adapter, "adapter", adapter)
     inner.music_check = check if check is not None else FakeMusicCheck()
     return adapter
+
+
+class FakeMediaStore:
+    """The library's catalogue, as tests/test_creative_worker.py fakes it: since 0268 (#1004) the worker refuses a job before
+    'submitting' unless its media library is writable, so every Lyria worker here carries one."""
+
+    def register(self, **kwargs):
+        return {"id": kwargs["asset_id"]}
+
+
+def fake_library(root):
+    from pathlib import Path
+
+    from modules import creative_worker
+
+    return creative_worker.Library(FakeMediaStore(), Path(root) / "media")

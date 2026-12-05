@@ -42,7 +42,7 @@ from modules.capabilities import build_adapter
 from modules.capabilities.base import E_BAD_RESPONSE, E_NOT_CONFIGURED, E_UNAVAILABLE, MUSIC, AdapterError, CapabilityRequest
 from modules.capabilities.safe_fetch import AFTER_COMPLETION
 from tests.loopback_vendor import FakeVendor, Resp, cleanup_certificate
-from tests.music_check_fakes import INSTRUMENTAL, TOKEN, FakeMusicCheck, with_check
+from tests.music_check_fakes import INSTRUMENTAL, TOKEN, FakeMusicCheck, fake_library, with_check
 from tests.test_creative_worker import FakeCredits, FakeQueue
 from tools import music_check_server as srv
 from tools import vocal_activity as va
@@ -643,7 +643,7 @@ class WorkerMoneyTests(unittest.TestCase):
         # A routed job has somewhere to go if anything asks: the tests below prove nothing does.
         q.reroutes = [{"model": "elevenlabs-music-v1", "params": {"prompt": "a calm solo piano piece"}}]
         w = cw.CreativeWorker(q, lambda m: ra if m == LYRIA else None, worker_id="w1", out_dir=self.tmp,
-                              credits=FakeCredits(), enforce=True, sleep=lambda s: None, heartbeat_seconds=0)
+                              credits=FakeCredits(), library=fake_library(self.tmp), enforce=True, sleep=lambda s: None, heartbeat_seconds=0)
         self.assertTrue(w.run_once())
         return q
 

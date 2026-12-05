@@ -474,7 +474,7 @@ class Money(unittest.TestCase):
         ra = tv.ca.RegistryAdapter(tv.reg.load()[tv.LYRIA], adapter, sync_store={})
         q = tv.FakeQueue(tv.music_job(**job))
         w = tv.cw.CreativeWorker(q, lambda m: ra if m == tv.LYRIA else None, worker_id="w1", out_dir=self.tmp,
-                                 credits=tv.FakeCredits(), enforce=True, sleep=lambda s: None, heartbeat_seconds=0)
+                                 credits=tv.FakeCredits(), library=tv.fake_library(self.tmp), enforce=True, sleep=lambda s: None, heartbeat_seconds=0)
         self.assertTrue(w.run_once())
         return q
 
@@ -694,7 +694,7 @@ class RoutedFailover(unittest.TestCase):
         q = tv.FakeQueue(tv.music_job(mode="auto"))
         q.reroutes = [{"model": "sonilo-music", "params": {"prompt": "a calm solo piano piece"}}]
         w = tv.cw.CreativeWorker(q, lambda m: ra if m == tv.LYRIA else None, worker_id="w1", out_dir=self.tmp,
-                                 credits=tv.FakeCredits(), enforce=True, sleep=lambda s: None, heartbeat_seconds=0)
+                                 credits=tv.FakeCredits(), library=tv.fake_library(self.tmp), enforce=True, sleep=lambda s: None, heartbeat_seconds=0)
         vendor.on("POST", tv.POST, tv.Resp(status, body))
         self.assertTrue(w.run_once())
         return [c for c in q.calls if c[0] == "reroute"]

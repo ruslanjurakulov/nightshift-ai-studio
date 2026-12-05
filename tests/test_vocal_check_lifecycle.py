@@ -31,7 +31,7 @@ from modules import vocal_check as vc
 from modules import vocal_chunks as vchunks
 from modules.capabilities import build_adapter
 from tests.loopback_vendor import FakeVendor, Resp, cleanup_certificate
-from tests.music_check_fakes import TOKEN, FakeMusicCheck, with_check
+from tests.music_check_fakes import TOKEN, FakeMusicCheck, fake_library, with_check
 from tests.test_creative_worker import FakeCredits, FakeQueue
 from tests.test_vocal_check import KEY, LYRIA, MEASURED, MP3, NUMBERS, POST, VENDOR, Script, _answer, music_job, serve
 from tools import vocal_activity as va
@@ -73,7 +73,7 @@ class LifecycleBase(unittest.TestCase):
             resolved.append(m)
             return ra if m == LYRIA else None
 
-        w = cw.CreativeWorker(q, resolve, worker_id="w1", out_dir=self.tmp, credits=FakeCredits(), enforce=True,
+        w = cw.CreativeWorker(q, resolve, worker_id="w1", out_dir=self.tmp, credits=FakeCredits(), library=fake_library(self.tmp), enforce=True,
                               sleep=lambda s: None, heartbeat_seconds=0)
         self.assertTrue(w.run_once())
         self.assertNotIn(ELSEWHERE, resolved)          # never another model, whatever happened
