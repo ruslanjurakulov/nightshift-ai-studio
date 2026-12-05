@@ -241,6 +241,37 @@ describe("C8: nobody but the operator spends the operator's ElevenLabs quota", (
     expect(rpcCalls.some((c) => c.fn === "take_web_rate")).toBe(false);
   });
 
+  it("a Default voice's clip is still prepared at 23:59:59Z and at 00:30 in Tashkent (31 Dec UTC), for that voice only (Probe)", async () => {
+    operator();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      for (const instant of ["2026-12-31T23:59:59Z", "2027-01-01T00:30:00+05:00"]) {
+        vi.setSystemTime(new Date(instant));
+        expect((await preview.POST(post({ voice_id: "JBFqnCBsd6RMkjVDRZzb" }))).status, instant).toBe(200);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(dispatchWorkflow).toHaveBeenCalledTimes(2);
+    const sent = JSON.stringify((dispatchWorkflow as unknown as { mock: { calls: unknown[] } }).mock.calls);
+    expect(sent).toContain("JBFqnCBsd6RMkjVDRZzb");
+    expect(sent).not.toContain("6WwXjDDEMyNmFG95zycZ"); // ElevenLabs' suggested replacement is never prepared in its place
+  });
+
+  it("a padded retired id after the cut-off is refused without repeating it (Probe)", async () => {
+    operator();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-01-01T00:00:00Z"));
+    try {
+      const res = await preview.POST(post({ voice_id: " JBFqnCBsd6RMkjVDRZzb " }));
+      expect(res.status).toBe(400);
+      expect(await res.text()).not.toContain("JBFqnCBsd6RMkjVDRZzb");
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(dispatchWorkflow).not.toHaveBeenCalled();
+  });
+
   it("a clip that already exists is never prepared (paid for) again", async () => {
     operator();
     state.clipExists = true;

@@ -398,3 +398,49 @@ describe.each(["actions", "queue"] as const)("%s backend: a retired ElevenLabs D
     expect(dictionaries.uz.agents.runVoiceRetired).not.toBe(dictionaries.en.agents.runVoiceRetired);
   });
 });
+
+// Probe (PR #924): the run route at the exact second, on a server ahead of UTC, under a double press, and with a padded id.
+describe("a retired ElevenLabs Default voice at the boundary (Probe)", () => {
+  const GEORGE = "JBFqnCBsd6RMkjVDRZzb";
+  const TZ = process.env.TZ;
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    process.env.TZ = "Asia/Tashkent";
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    if (TZ === undefined) delete process.env.TZ;
+    else process.env.TZ = TZ;
+  });
+
+  it("23:59:59Z on 31 Dec still runs in the same voice; the dispatch carries that voice, never ElevenLabs' suggestion", async () => {
+    vi.setSystemTime(new Date("2026-12-31T23:59:59Z"));
+    expect((await post({ voice_id: GEORGE })).status).toBe(200);
+    const sent = JSON.stringify(h.dispatch.mock.calls) + JSON.stringify(h.insert.mock.calls);
+    expect(sent).toContain(GEORGE);
+    expect(sent).not.toContain("6WwXjDDEMyNmFG95zycZ"); // Eldrin, the suggested replacement
+  });
+
+  it("00:30 on 1 Jan in Tashkent is 31 Dec in UTC: the run goes on", async () => {
+    vi.setSystemTime(new Date("2027-01-01T00:30:00+05:00"));
+    h.channelConfig = { tts_provider: "elevenlabs", elevenlabs_voice_id: STOCK, elevenlabs_secondary_voice_id: GEORGE };
+    expect((await post({ voice_id: GEORGE })).status).toBe(200);
+  });
+
+  it("a double press after the cut-off is refused twice and holds nothing either time", async () => {
+    vi.setSystemTime(new Date("2027-01-01T00:00:00Z"));
+    const answers = await Promise.all([post({ voice_id: GEORGE }), post({ voice_id: GEORGE })]);
+    for (const r of answers) expect(r.status).toBe(400);
+    nothingStarted();
+  });
+
+  it("a padded retired id is refused, and the answer names neither the id nor the voice", async () => {
+    vi.setSystemTime(new Date("2027-01-01T00:00:00Z"));
+    const res = await post({ voice_id: `  ${GEORGE}\t` });
+    expect(res.status).toBe(400);
+    const text = await res.text();
+    expect(JSON.parse(text)).toEqual({ error: "voice_retired" });
+    expect(text).not.toContain(GEORGE);
+    nothingStarted();
+  });
+});
