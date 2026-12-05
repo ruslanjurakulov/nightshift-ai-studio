@@ -10,7 +10,7 @@ import { HUB_STATES, NO_HUB_FILTERS, filterHubModels, hubFacets, type HubDoc, ty
 import { StatusLamp } from "@/components/ui/StatusLamp";
 import { StateBlock } from "@/components/states/StateBlock";
 import { CapabilityIcons } from "./CapabilityIcons";
-import { HubDetail } from "./HubDetail";
+import { HubDetail, type HubConfigHints } from "./HubDetail";
 import { STATE_TONE, balanceShort, priceShort } from "./hub-text";
 import "./models-hub.css";
 
@@ -23,7 +23,7 @@ import "./models-hub.css";
 /** The history-state key on an entry pushed by opening a model from the list (the back key reads it). */
 const FROM_LIST = "nsModelsHubFromList";
 
-export function ModelsHub({ doc }: { doc: HubDoc }) {
+export function ModelsHub({ doc, hints = null }: { doc: HubDoc; hints?: HubConfigHints | null }) {
   const { t } = useI18n();
   const h = t.modelsHub;
   const params = useSearchParams();
@@ -183,7 +183,7 @@ export function ModelsHub({ doc }: { doc: HubDoc }) {
           </a>
         )}
         {selected ? (
-          <HubDetail key={selected.id} m={selected} doc={doc} />
+          <HubDetail key={selected.id} m={selected} doc={doc} hints={hints} />
         ) : selectedId ? (
           <div tabIndex={-1} data-detail-focus="">
           <StateBlock tone="warn" role="status">

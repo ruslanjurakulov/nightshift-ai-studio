@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { localeHref } from "@/lib/i18n/locale-path";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { readFileSync } from "node:fs";
@@ -200,7 +201,8 @@ describe("the 404 page", () => {
       .map((a) => a.getAttribute("href"));
     // Its label differs from the header's, so the two navigation landmarks can be told apart.
     expect(t.site.notFound.more).not.toBe(t.landing.nav.label);
-    expect(hrefs).toEqual(["/", "/pricing", "/studio", "/solutions", "/login"]);
+    // In the 404's language (a /ru/… URL that is not a page answers it in Russian); the sign-in flow has one URL.
+    expect(hrefs).toEqual([...["/", "/pricing", "/studio", "/solutions"].map((p) => localeHref(locale, p)), "/login"]);
     expect(within(main).getByRole("link", { name: t.site.nav.studio })).toBeTruthy();
     expect(within(main).getByRole("navigation", { name: t.site.notFound.more })).toBeTruthy();
   });

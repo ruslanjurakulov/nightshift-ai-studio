@@ -14,6 +14,7 @@ import { en } from "../lib/i18n/en";
 import { ru } from "../lib/i18n/ru";
 import { uz } from "../lib/i18n/uz";
 import { EMPTY, esc, supabaseStub } from "./helpers/supabaseStub";
+import { configHints } from "../lib/server/config-hints";
 
 vi.mock("server-only", () => ({}));
 
@@ -21,6 +22,7 @@ const ORG = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const OTHER = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const DICTS = { en, ru, uz } as const;
 type Locale = keyof typeof DICTS;
+const adminNotice = (l: Locale) => configHints(l)?.credits.testOnlyPaddle ?? DICTS[l].credits.buy.testOnlyPaddle;
 
 const state = vi.hoisted(() => ({ client: null as unknown, locale: "en" as "en" | "ru" | "uz" }));
 
@@ -119,10 +121,10 @@ describe.each(["en", "ru", "uz"] as Locale[])("credits page, Paddle gating, %s",
   it("sandbox, workspace not listed, platform admin: told it is sandbox-only, in this language, not the misleading 'not configured'", async () => {
     sandbox(OTHER);
     const html = await render(true);
-    expect(html).toContain(esc(t.credits.buy.testOnlyPaddle));
+    expect(html).toContain(esc(adminNotice(locale)));
     expect(html).not.toContain(esc(t.credits.buy.notConfigured));
     for (const other of Object.keys(DICTS) as Locale[]) {
-      if (other !== locale) expect(html).not.toContain(esc(DICTS[other].credits.buy.testOnlyPaddle));
+      if (other !== locale) expect(html).not.toContain(esc(adminNotice(other)));
     }
   });
 
@@ -176,7 +178,7 @@ describe.each(["en", "ru", "uz"] as Locale[])("credits page, Paddle gating, %s",
     sandbox(ORG.slice(0, -1) + "g");
     const html = await render(true);
     expect(html).not.toContain(`>${esc(t.creditsPage.buy)}<`);
-    expect(html).toContain(esc(t.credits.buy.testOnlyPaddle));
+    expect(html).toContain(esc(adminNotice(locale)));
   });
 });
 
@@ -192,12 +194,20 @@ describe("testEnvironment copy (what a customer sees)", () => {
 });
 
 describe("testOnlyPaddle copy", () => {
-  it("exists, is distinct and names the variable in all three languages", () => {
+  it("the dictionary's sentence exists and is distinct in all three languages, and names no configuration (vendor sweep 4)", () => {
     const copies = [en, ru, uz].map((d) => d.credits.buy.testOnlyPaddle);
     for (const c of copies) {
+      expect(c.length).toBeGreaterThan(0);
+      expect(c).not.toMatch(/PADDLE_|DODO_|_IDS|docs\//);
+    }
+    expect(new Set(copies).size).toBe(3);
+  });
+
+  it("the operator's sentence names the variable and the setup guide, where the language has operator sentences", () => {
+    for (const l of ["en", "ru"] as Locale[]) {
+      const c = configHints(l)?.credits.testOnlyPaddle ?? "";
       expect(c).toContain("PADDLE_TEST_ORG_IDS");
       expect(c).toContain("docs/PADDLE_SETUP.md");
     }
-    expect(new Set(copies).size).toBe(3);
   });
 });
