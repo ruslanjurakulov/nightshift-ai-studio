@@ -33,7 +33,7 @@ MARKER = "-- 0272 (parameter parity"
 BASES = (("0228", "1a684c0853ea1851223265336c09cc85", "14dc7b4af8b57e8f7966c41bab81bcab"),
          ("0228+0265", "41f905d22c0af2b950ad856f8d8d4a7e", "8ee9d2a9e5bbaf3a38f80a887fbb5a87"))
 #: film_price: 0264's body before (0239's plus 0264's three hunks, live since 2026-12-05), 0272's after (folded).
-FILM = ("4495ade87717c22ddaa4254dd27947dd", "e78f4041828ddcd29d835ae59d40aa6a")
+FILM = ("4495ade87717c22ddaa4254dd27947dd", "c6ba82dd84f438c10f1a79e1b004a1b3")
 FILM_RAW_0264 = "82aa7e3a5b496da35dba661637a5dff3"
 #: Atlas's live reading of main's creative_price, 2026-12-04: folded and raw md5(prosrc).
 LIVE = ("1a684c0853ea1851223265336c09cc85", "aee9d80290ab44eeda846912307c6c0b")
@@ -85,10 +85,11 @@ class ParamParityMigration(unittest.TestCase):
     def test_the_film_hunks_give_exactly_the_end_state_md5_on_0264s_body(self):
         body = body_0264()
         self.assertEqual((fold(body), hashlib.md5(body.encode()).hexdigest()), (FILM[0], FILM_RAW_0264))
-        for tag in ("old1", "anchor2"):
+        for tag in ("old1", "anchor2", "anchor3"):
             self.assertEqual(body.count(tagged(TEXT, tag)), 1, tag)
         patched = body.replace(tagged(TEXT, "old1"), tagged(TEXT, "new1")).replace(
-            tagged(TEXT, "anchor2"), tagged(TEXT, "hunk2") + tagged(TEXT, "anchor2"))
+            tagged(TEXT, "anchor2"), tagged(TEXT, "hunk2") + tagged(TEXT, "anchor2")).replace(
+            tagged(TEXT, "anchor3"), tagged(TEXT, "hunk3") + tagged(TEXT, "anchor3"))
         self.assertEqual(fold(patched), FILM[1])
 
     def test_the_guard_and_the_end_state_name_both_bases_and_nothing_else(self):
@@ -125,8 +126,9 @@ class ParamParityMigration(unittest.TestCase):
         self.assertEqual(hunk(TEXT).count(MARKER), 1)
         self.assertEqual(tagged(TEXT, "new1").count("-- 0272 (parameter parity, film)"), 1)
         self.assertEqual(tagged(TEXT, "hunk2").count("-- 0272 (parameter parity, film)"), 1)
+        self.assertEqual(tagged(TEXT, "hunk3").count("-- 0272 (parameter parity, film)"), 1)
         self.assertIn("execute replace(body, anchor, hunk || anchor)", TEXT)
-        self.assertIn("execute replace(replace(body, old1, new1), anchor2, hunk2 || anchor2)", TEXT)
+        self.assertIn("execute replace(replace(replace(body, old1, new1), anchor2, hunk2 || anchor2), anchor3, hunk3 || anchor3)", TEXT)
         self.assertIn("if strpos(body, '-- 0272 (parameter parity') > 0 then", TEXT)
         self.assertIn("if strpos(body, '-- 0272 (parameter parity, film)') > 0 then", TEXT)
         self.assertNotIn("function public.creative_params_problem", c)
@@ -155,11 +157,22 @@ class ParamParityMigration(unittest.TestCase):
         for piece in ("chr(8192) || '-' || chr(8205)", "chr(8288)", "chr(65279)"):
             self.assertIn(piece, h)
 
+    def test_a_spoken_scene_too_long_is_never_told_to_take_more_shots(self):
+        """0264 keeps a spoken scene to one shot, so scene_too_long_for_model's "more shots" would name a fix the save refuses (rule
+        6). The spoken branch must come before it, read 0264's dialogue marker, and name only fixes that work."""
+        h3 = tagged(TEXT, "hunk3")
+        self.assertIn("sc.sound_role is not distinct from 'dialogue'", h3)
+        self.assertIn("'reason', 'dialogue_too_long_for_model'", h3)
+        self.assertNotIn("more shots", code(h3))
+        self.assertIn("fewer seconds", h3)
+        self.assertIn("longer clips at this resolution", h3)
+        self.assertIn("'reason', 'scene_too_long_for_model'", tagged(TEXT, "anchor3"))
+
     def test_the_rollback_removes_the_same_hunk_and_checks_the_base(self):
-        for tag in ("hunk", "old1", "new1", "anchor2", "hunk2"):
+        for tag in ("hunk", "old1", "new1", "anchor2", "hunk2", "anchor3", "hunk3"):
             self.assertEqual(tagged(RB, tag), tagged(TEXT, tag), tag)
         self.assertIn("execute replace(body, hunk || anchor, anchor)", RB)
-        self.assertIn("execute replace(replace(body, new1, old1), hunk2 || anchor2, anchor2)", RB)
+        self.assertIn("execute replace(replace(replace(body, new1, old1), hunk2 || anchor2, anchor2), hunk3 || anchor3, anchor3)", RB)
         self.assertIn(FILM[0], RB)
         self.assertIn(FILM[1], RB)
         for _, before, after in BASES:

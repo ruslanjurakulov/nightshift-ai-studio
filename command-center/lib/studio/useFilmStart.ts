@@ -79,6 +79,9 @@ export const START_REMEDIES: Readonly<Record<string, StartRemedy>> = {
   style_needs_description: "fix_and_requote",
   source_unavailable: "fix_and_requote",
   scene_too_long_for_model: "fix_and_requote",
+  // 0272 (film_price): a spoken scene that its clip model cannot make in one shot. Only the person shortens it or picks another
+  // model; it is never split or cut to fit (rule 4).
+  dialogue_too_long_for_model: "fix_and_requote",
   // 0218 (creative_price): a scene line's prompt is over its model's limit, or carries a negative prompt (or a seed) the model does not
   // take. The scene is never altered to fit (rule 4): only the person shortens it or chooses another model.
   prompt_too_long: "fix_and_requote",

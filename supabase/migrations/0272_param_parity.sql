@@ -1,7 +1,7 @@
 -- 0272_param_parity.sql — the quote refuses, before anything is held, the requests the worker would refuse before the vendor call.
 --
 -- *** LIVE ON APPLY. *** It changes TWO functions that exist there, by text, at named anchors: creative_price (one marked hunk) and
--- film_price (two marked hunks). It adds nothing else, writes no row and grants nothing. It refuses MORE requests, and picks a Film
+-- film_price (three marked hunks). It adds nothing else, writes no row and grants nothing. It refuses MORE requests, and picks a Film
 -- clip length the clip model really makes; it never prices a request differently.
 --
 -- EVIDENCE (docs/studio/S9_PARAM_PARITY.md, measured in the security lab on real registry rows, 2026-11-28). 109 cases were accepted
@@ -41,8 +41,10 @@
 --     - blank words (white space and zero-width characters only, the worker's own test): prompt_required where the model lists the
 --       capability in inputs.prompt_required, else invalid_params "prompt is required ..." whenever a prompt is sent; and
 --       "region N: words are required" for each region of a region edit.
---   film_price, TWO hunks: the clip length is picked from what the clip model makes for i2v at the clip's resolution, so a scene that
---   cannot fit is scene_too_long_for_model (its fix: more shots); and a narration without a voice of the account is voice_not_set.
+--   film_price, THREE hunks: the clip length is picked from what the clip model makes for i2v at the clip's resolution, so a scene
+--   that cannot fit is scene_too_long_for_model (its fix: more shots); a spoken scene (0264's dialogue, always ONE shot) that cannot
+--   fit is dialogue_too_long_for_model instead, whose fix is one that works (fewer seconds, or a clip model that makes longer clips
+--   at this resolution: "more shots" is refused for it); and a narration without a voice of the account is voice_not_set.
 --   A spec without these fields (every model before the registry --sync) is quoted exactly as before. creative_params_problem is
 --   untouched.
 --
@@ -50,7 +52,7 @@
 -- its own result on a replay). Both functions must be owned by postgres (BR-0243-02: a body re-created by another role is drift).
 --   creative_price, base A (0228)          before 1a684c0853ea1851223265336c09cc85, after 14dc7b4af8b57e8f7966c41bab81bcab
 --   creative_price, base B (0228 + 0265)   before 41f905d22c0af2b950ad856f8d8d4a7e, after 8ee9d2a9e5bbaf3a38f80a887fbb5a87
---   film_price (0264, on 0239)             before 4495ade87717c22ddaa4254dd27947dd, after e78f4041828ddcd29d835ae59d40aa6a
+--   film_price (0264, on 0239)             before 4495ade87717c22ddaa4254dd27947dd, after c6ba82dd84f438c10f1a79e1b004a1b3
 --   The live order is 0265 ("operator preview priced by picture size", on 0228's creative_price), then this file: base B. Base A (0228
 --   alone) is accepted too, for a database without 0265; 0265's own guard reads 0228's exact body, so it never goes on after 0272.
 --   film_price's base is 0264's (a scene's own sound and its lines: 0239's body plus three marked hunks, live since 2026-12-05);
@@ -89,7 +91,7 @@ begin
   if who is distinct from 'postgres' then
     raise exception '0272 found a film_price() owned by % (not postgres): it was re-created outside the migrations; read the live body first', who;
   end if;
-  if h <> all (array['4495ade87717c22ddaa4254dd27947dd', 'e78f4041828ddcd29d835ae59d40aa6a']) then
+  if h <> all (array['4495ade87717c22ddaa4254dd27947dd', 'c6ba82dd84f438c10f1a79e1b004a1b3']) then
     raise exception '0272 found a film_price() that is neither 0264''s body nor 0272''s (md5 %): read the live body first', h;
   end if;
 end $$;
@@ -198,7 +200,7 @@ $patch$;
 revoke all on function public.creative_price(uuid, text, text, jsonb) from public, anon, authenticated, service_role;
 
 -- ───────────────────────────────────────────────────────────────────────────
--- film_price: two marked hunks (0272), the clip length and the narration's voice
+-- film_price: three marked hunks (0272), the clip length, a spoken scene's own refusal, and the narration's voice
 -- ───────────────────────────────────────────────────────────────────────────
 
 do $film$
@@ -237,15 +239,25 @@ $new1$;
       q := jsonb_build_object('priced', false, 'reason', 'voice_not_set',
                               'detail', 'the narration needs a voice of the account; choose one from the voice list');
 $hunk2$;
+  anchor3 constant text := $anchor3$      elsif dur is null then
+        q := jsonb_build_object('priced', false, 'reason', 'scene_too_long_for_model',$anchor3$;
+  hunk3   constant text := $hunk3$      -- 0272 (parameter parity, film): a spoken scene is one shot (0264), so "more shots" is no fix for it; its own word
+      -- names the two that work. 0272's narrower lengths (Luma i2v 5 s, LTX Fast at 4k) made this reachable.
+      elsif dur is null and longest is not null and sc.sound_role is not distinct from 'dialogue' then
+        q := jsonb_build_object('priced', false, 'reason', 'dialogue_too_long_for_model',
+                                'detail', format('%s: a spoken scene is one shot, and %s makes at most %s s a shot at this resolution; %s s does not fit. Give the scene fewer seconds, or choose a clip model that makes longer clips at this resolution',
+                                                 label, cmodel, longest, sc.planned_seconds));
+$hunk3$;
 begin
   if strpos(body, '-- 0272 (parameter parity, film)') > 0 then
     return;  -- a replay: the hunks are in
   end if;
   if (length(body) - length(replace(body, old1, ''))) / length(old1) <> 1
-     or (length(body) - length(replace(body, anchor2, ''))) / length(anchor2) <> 1 then
-    raise exception '0272: film_price has no single clip-length choice or narration branch to change (read the live body first)';
+     or (length(body) - length(replace(body, anchor2, ''))) / length(anchor2) <> 1
+     or (length(body) - length(replace(body, anchor3, ''))) / length(anchor3) <> 1 then
+    raise exception '0272: film_price has no single clip-length choice, narration branch or too-long refusal to change (read the live body first)';
   end if;
-  execute replace(replace(body, old1, new1), anchor2, hunk2 || anchor2);
+  execute replace(replace(replace(body, old1, new1), anchor2, hunk2 || anchor2), anchor3, hunk3 || anchor3);
 end
 $film$;
 
@@ -270,7 +282,7 @@ begin
   select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')),
          pg_get_userbyid(p.proowner)
     into h, who from pg_proc p where p.oid = 'public.film_price(public.films)'::regprocedure;
-  if h is distinct from 'e78f4041828ddcd29d835ae59d40aa6a' or who is distinct from 'postgres' then
+  if h is distinct from 'c6ba82dd84f438c10f1a79e1b004a1b3' or who is distinct from 'postgres' then
     raise exception '0272 end state: film_price is not 0272''s body, owned by postgres (md5 %, owner %)', h, who;
   end if;
   for r in select * from unnest(array['anon', 'authenticated', 'service_role']) role_ loop
@@ -293,7 +305,7 @@ commit;
 --     (select md5(regexp_replace(regexp_replace(prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g'))
 --        from pg_proc where oid = 'public.creative_price(uuid,text,text,jsonb)'::regprocedure) in ('14dc7b4af8b57e8f7966c41bab81bcab', '8ee9d2a9e5bbaf3a38f80a887fbb5a87') as price_is_0272s,
 --     (select md5(regexp_replace(regexp_replace(prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g'))
---        from pg_proc where oid = 'public.film_price(public.films)'::regprocedure) = 'e78f4041828ddcd29d835ae59d40aa6a' as film_price_is_0272s,
+--        from pg_proc where oid = 'public.film_price(public.films)'::regprocedure) = 'c6ba82dd84f438c10f1a79e1b004a1b3' as film_price_is_0272s,
 --     (select position('-- 0272 (parameter parity' in prosrc) > 0 from pg_proc
 --       where oid = 'public.creative_price(uuid,text,text,jsonb)'::regprocedure) as hunk_is_in,
 --     (select pg_get_userbyid(proowner) = 'postgres' from pg_proc where oid = 'public.film_price(public.films)'::regprocedure) as owned,

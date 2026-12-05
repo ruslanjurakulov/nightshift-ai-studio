@@ -533,7 +533,7 @@ CP, FP = "public.creative_price(uuid, text, text, jsonb)", "public.film_price(pu
 BEFORE_CP_A = ("1a684c0853ea1851223265336c09cc85", "aee9d80290ab44eeda846912307c6c0b")  # 0228's body (live on 2026-12-04)
 BEFORE_CP_B = ("41f905d22c0af2b950ad856f8d8d4a7e", "f26188fd4071cc9a8991a1160a505706")  # 0265 on 0228 (main's chain)
 BEFORE_FP = ("4495ade87717c22ddaa4254dd27947dd", "82aa7e3a5b496da35dba661637a5dff3")    # 0264's film_price (on 0239's)
-AFTER = {"cp_a": "14dc7b4af8b57e8f7966c41bab81bcab", "cp_b": "8ee9d2a9e5bbaf3a38f80a887fbb5a87", "fp": "e78f4041828ddcd29d835ae59d40aa6a"}
+AFTER = {"cp_a": "14dc7b4af8b57e8f7966c41bab81bcab", "cp_b": "8ee9d2a9e5bbaf3a38f80a887fbb5a87", "fp": "c6ba82dd84f438c10f1a79e1b004a1b3"}
 
 
 def _md5(lab, sig):

@@ -1003,7 +1003,7 @@ def has_0228(conn_or_session) -> bool:
 #: (the lab's reading). 0272's own guard reads 0248's fold, which strips comments first (docs/MIGRATIONS.md, 0272).
 CREATIVE_PRICE_0272 = "3557bf00a17b7a52d5bd31da611ef9e9"
 CREATIVE_PRICE_0272_A = "f0b420f7590cae02033b032b044fc26a"
-FILM_PRICE_0272 = "9f3ce11b7701f8ca08b475d3a3716e3f"
+FILM_PRICE_0272 = "94c29bd8fa90dad4737ff26328bec69f"
 
 
 def has_0272(conn_or_session) -> bool:

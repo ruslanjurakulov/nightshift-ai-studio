@@ -212,6 +212,8 @@ export const studioTimelineEn = {
       style_needs_description: "A scene's style kit or @character has no description, and its key-frame model cannot take their pictures. Add a description to the style kit or character, or choose a key-frame model that takes reference pictures.",
       source_unavailable: "A scene's starting picture is not ready. Make or choose it in the project.",
       scene_too_long_for_model: "A scene is longer than its model can make. Shorten it or choose another model.",
+      // 0272: a spoken scene is one shot (0264), so "more shots" is no fix; these two are.
+      dialogue_too_long_for_model: "A scene with spoken lines is one shot, and it is longer than its clip model makes at this resolution. Give the scene fewer seconds, or choose a clip model that makes longer clips at this resolution, in the project, then ask for the price again.",
       prompt_too_long: "A scene's description, with its spoken lines and its style kit's and @characters' descriptions, is longer than its model takes. Shorten one of them by the characters the price names, or choose another model.",
       negative_prompt_not_supported: "A scene has an \"avoid\" text that its model cannot take. Remove it or choose another model.",
       prompt_required: "A scene's model needs a description of the motion. Write one in the project or choose another model.",

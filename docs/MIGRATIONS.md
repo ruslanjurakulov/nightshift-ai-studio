@@ -3848,12 +3848,16 @@ refuses more requests at the quote, before anything is held, and it picks a Film
       read as "no rule". The worker raises on the same row (`MalformedRegistryRow`).
     Every other refusal answers `invalid_params`. The web route answers `prompt_required` 422, as it already did for minimax-h3;
     the API and MCP answer `invalid_params` with the detail; Film shows it on the scene's line.
-  - `film_price`: two marked hunks on 0264's body (0239's plus 0264's three hunks for a scene's sound and lines). They compose:
+  - `film_price`: three marked hunks on 0264's body (0239's plus 0264's three hunks for a scene's sound and lines). They compose:
     a dialogue scene's clip is priced through the same length choice; only its prompt differs (0264).
     - The clip length is picked from what the clip model makes for an animated picture at the clip's resolution (the clip's, else
       the film's, else the model's default): `limits.durations_s_by_capability.i2v`, else `durations_s`, narrowed by
       `limits.durations_s_by_resolution`. Before, it was picked from the flat list, and a Luma scene's 10 s line was then refused
       as a bare `invalid_params`. Now a scene that cannot fit is `scene_too_long_for_model`, whose detail names the fix (more shots).
+    - A spoken scene (0264's `dialogue`, always one shot) that cannot fit is `dialogue_too_long_for_model` instead: "more shots" is
+      no fix for it, so its detail and its en/ru/uz sentence name the two that work (fewer seconds, or a clip model that makes
+      longer clips at this resolution). 0272's narrower lengths (Luma i2v, LTX Fast at 4k) made this reachable. The Start dialog
+      offers `fix_and_requote` for it (`START_REMEDIES`).
     - A narration whose voice model needs a voice of the account, without one, is `voice_not_set` (en/ru/uz copy already there).
   A spec without these fields is quoted exactly as before. `creative_params_problem` is not touched.
 - **Why.** docs/studio/S9_PARAM_PARITY.md measured requests that the quote accepted and the worker then refused (`bad_request`,
@@ -3868,7 +3872,7 @@ refuses more requests at the quote, before anything is held, and it picks a Film
   | :-- | :-- | :-- | :-- |
   | `creative_price` | A: 0228 (live on 2026-12-04; raw `aee9d80290ab44eeda846912307c6c0b`) | `1a684c0853ea1851223265336c09cc85` | `14dc7b4af8b57e8f7966c41bab81bcab` |
   | `creative_price` | B: 0228 + 0265 (main's chain) | `41f905d22c0af2b950ad856f8d8d4a7e` | `8ee9d2a9e5bbaf3a38f80a887fbb5a87` |
-  | `film_price` | 0264, on 0239 (raw `82aa7e3a5b496da35dba661637a5dff3`; white-space fold `0a290ff6a655cbd2a930257027926892`) | `4495ade87717c22ddaa4254dd27947dd` | `e78f4041828ddcd29d835ae59d40aa6a` (raw `466a8bd1c0ec79efe09a578cb943a1b5`; white-space fold `9f3ce11b7701f8ca08b475d3a3716e3f`) |
+  | `film_price` | 0264, on 0239 (raw `82aa7e3a5b496da35dba661637a5dff3`; white-space fold `0a290ff6a655cbd2a930257027926892`) | `4495ade87717c22ddaa4254dd27947dd` | `c6ba82dd84f438c10f1a79e1b004a1b3` (raw `12580f55522bfdb8323b096350b3c0db`; white-space fold `94c29bd8fa90dad4737ff26328bec69f`) |
 
   Its own result on a replay changes nothing. On any other body, or another owner, it refuses and prints the md5 or the owner.
   **Live order: 0265, then 0272** (base B). 0265's own guard reads 0228's exact body, so it never goes on after 0272. 0277 replaces
