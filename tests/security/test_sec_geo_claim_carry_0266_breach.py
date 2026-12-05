@@ -184,10 +184,14 @@ def test_br0266_r2_2_each_lookalike_trait_of_the_marks_table_is_refused(db, chan
 
 
 def test_br0266_r2_2_an_exact_marks_table_is_taken(db):
-    """Control: a marks table exactly as this file makes it (a replay) is taken again."""
+    """Control: a marks table exactly as this file makes it (a replay: closed, row security on) is taken again. A bare
+    `create table` would also carry Supabase's default grants to anon and authenticated, which the first check refuses
+    (BR-0266R4-1), so the copy is closed the way the file closes it."""
     with psycopg.connect(db.dsn, autocommit=False) as c:
         c.execute(sec_db.rollback_0266_body())
         c.execute(_MARKS)
+        c.execute("alter table public.creative_geo_carry_marks enable row level security; "
+                  "revoke all on table public.creative_geo_carry_marks from public, anon, authenticated, service_role")
         c.execute(sec_db.migration_0266_body())
         c.rollback()
 

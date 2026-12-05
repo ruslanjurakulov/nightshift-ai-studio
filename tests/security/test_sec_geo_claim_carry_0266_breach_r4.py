@@ -1,5 +1,5 @@
 """Breach round 4 on 0266 (head 189dc5d32): the apply model, the rebuilt film_take_job (0264's body plus the carry hunk) and the
-resume's claim. Each test here that fails is an open hole (BR-0266R4-n); the rest pin what an attack did not get through.
+resume's claim. BR-0266R4-1 to -3 failed at 850235086 and pass since the fix; the rest pin what an attack did not get through.
 
 Runs on test_sec_geo_claim_carry_0266's scratch database and helpers (imported as they are).
 """
@@ -23,16 +23,16 @@ def _statements() -> list[str]:
 
 
 def _apply_until(db, last: str) -> list[str]:
-    """The integration's apply (separate autocommit statements) stopped right after the first statement whose text starts with
-    `last` (a dropped connection, a deploy cancelled, a lock wait given up): what ran."""
+    """The integration's apply (separate autocommit statements) stopped right after the first statement whose text holds `last`
+    (a dropped connection, a deploy cancelled, a lock wait given up): what ran."""
     ran: list[str] = []
     with psycopg.connect(db.dsn, autocommit=True) as c:
         for stmt in _statements():
             c.execute(stmt)
             ran.append(stmt)
-            if _core(stmt).startswith(last):
+            if last in _core(stmt):
                 return ran
-    raise AssertionError(f"no statement starts with {last!r}")
+    raise AssertionError(f"no statement holds {last!r}")
 
 
 def _as(db, uid, q, p=None):
@@ -62,28 +62,39 @@ def off_0266(db):
 
 
 def test_br0266_r4_1_a_split_apply_stopped_after_create_table_lets_a_member_plant_the_country_that_survives_the_rerun(db, off_0266):
-    """MEDIUM (needs a split apply and a member in its window). When 0266 is applied statement by statement (the header's own model: 'SAFE STATEMENT BY STATEMENT', the integration
-    applied 0264 as 36 statements). `create table if not exists public.creative_geo_carry` commits on its own, and Supabase's default
-    privileges grant ALL on it to anon and authenticated with row security OFF until two statements later. A member who writes a row
-    in that window (a stop there, or the race on a run that does not stop) keeps it: the rerun's first DO block asks the table's
-    shape, not its grants or its rows, and nothing removes a row the starts never wrote. Their segment, started on a Google model
-    with NO claim before 0266's start_film was live, then carries the country they typed and every take is made.
-    Expected: the take is refused country_unverified (the first check refuses a carry or marks table holding a row no start wrote,
-    or the table is created closed in the same statement, e.g. inside one DO block)."""
+    """MEDIUM, fixed. When 0266 was applied statement by statement, `create table if not exists public.creative_geo_carry` committed
+    on its own, and Supabase's default privileges granted ALL on it to anon and authenticated with row security OFF until two
+    statements later: a member who wrote a row in that window kept it (the rerun's first check asked the shape, not grants or rows)
+    and their segment, started with NO claim before 0266's start_film was live, carried the country they typed.
+    Now: each table is created, closed and revoked in ONE statement (no window), and the first check refuses a table holding an API
+    grant, or a carried country while no start of 0266's could have written it."""
     o = org(db)
     fid = db.film(o, settings=G_SETTINGS)
     q = db.quote(o.editor, fid)
     seg = db.start(o.admin, fid, q["quote_id"])        # 0215's start_film: no claim asked, the whole film held
     assert seg["ok"] is True, seg
     _apply_until(db, "create table if not exists public.creative_geo_carry (")
-    granted = db.su("select has_table_privilege('authenticated', 'public.creative_geo_carry', 'INSERT'), "
-                    "relrowsecurity from pg_class where oid = 'public.creative_geo_carry'::regclass")[0]
-    assert granted == (True, False), granted               # the window: open to every signed-up person, no row security
-    _as(db, o.admin, "insert into public.creative_geo_carry (film_segment_id, country, recorded_by) values (%s, 'UZ', %s)",
-        [seg["id"], o.admin])
+    shut = db.su("select has_table_privilege('authenticated', 'public.creative_geo_carry', 'INSERT'), "
+                 "has_table_privilege('anon', 'public.creative_geo_carry', 'INSERT'), "
+                 "relrowsecurity from pg_class where oid = 'public.creative_geo_carry'::regclass")[0]
+    assert shut == (False, False, True), f"the carry table was left open after the statement that made it: {shut}"
+    with pytest.raises(psycopg.Error) as e:
+        _as(db, o.admin, "insert into public.creative_geo_carry (film_segment_id, country, recorded_by) values (%s, 'UZ', %s)",
+            [seg["id"], o.admin])
+    assert e.value.sqlstate == "42501", e.value
+    # What a stopped apply of the old file could have left: the row planted in its open window (written here as the owner).
+    db.su("insert into public.creative_geo_carry (film_segment_id, country, recorded_by) values (%s, 'UZ', %s)", [seg["id"], o.admin])
     ran = _integration_apply(db, sec_db.MIGRATION_0266.read_text(encoding="utf-8"))   # the rerun the header prescribes
+    assert ran[-1].startswith("ERROR") and "no start of this file could have written them" in ran[-1], ran[-1]
+    assert [_core(x) for x in ran[:-1]] == ["set local lock_timeout = '5s';"], "the first check must refuse before anything"
+    db.su("delete from public.creative_geo_carry where film_segment_id = %s", [seg["id"]])
+    # And a table opened since (a grant to an API role) is refused too.
+    db.su("grant select on public.creative_geo_carry to authenticated")
+    ran = _integration_apply(db, sec_db.MIGRATION_0266.read_text(encoding="utf-8"))
+    assert ran[-1].startswith("ERROR") and "granted to public, anon or authenticated" in ran[-1], ran[-1]
+    db.su("revoke all on public.creative_geo_carry from authenticated")
+    ran = _integration_apply(db, sec_db.MIGRATION_0266.read_text(encoding="utf-8"))
     assert not ran[-1].startswith("ERROR"), ran[-1]
-    assert carried(db, seg=seg["id"]) == [("UZ", o.admin)], "the planted row did not survive (the hole is closed)"
     assert db.claim()["id"] == seg["id"]
     tid = keyframe_take(db, seg["id"])
     db.begin(tid)
@@ -92,7 +103,16 @@ def test_br0266_r4_1_a_split_apply_stopped_after_create_table_lets_a_member_plan
     except psycopg.Error as e:
         made = e
     assert isinstance(made, psycopg.Error) and made.sqlstate == "NS400" and "country_unverified" in str(made), \
-        f"a Google take started with no claim was made on the country a member wrote during a split apply: {made}"
+        f"a Google take started with no claim was made on a country written during a split apply: {made}"
+
+
+def test_br0266_r4_1_a_stray_mark_is_refused_by_the_first_check(db, off_0266):
+    """A mark lives inside one transaction (written and deleted around one insert): one found at apply time is not a mark."""
+    _apply_until(db, "create table if not exists public.creative_geo_carry_marks (")
+    db.su("insert into public.creative_geo_carry_marks (txid, film_take_id) values (1, gen_random_uuid())")
+    ran = _integration_apply(db, sec_db.MIGRATION_0266.read_text(encoding="utf-8"))
+    db.su("delete from public.creative_geo_carry_marks")
+    assert ran[-1].startswith("ERROR") and "only ever holds a row inside one transaction" in ran[-1], ran[-1]
 
 
 def _lab_role(db, name):
@@ -113,6 +133,9 @@ def test_br0266_r4_2_a_new_function_owned_by_another_role_is_refused_only_at_the
     db.su("alter function public.creative_geo_refusal(text, text) owner to lab_rule_owner_0266")
     ran = _integration_apply(db, sec_db.MIGRATION_0266.read_text(encoding="utf-8"))
     assert ran[-1].startswith("ERROR"), "the split apply passed its end state with a foreign-owned rule"
+    # Fixed: refused by the first check, before any body is replaced.
+    assert "creative_geo_refusal (lab_rule_owner_0266) owned by someone other than postgres" in ran[-1], ran[-1]
+    assert [_core(x) for x in ran[:-1]] == ["set local lock_timeout = '5s';"], ran[:-1]
     with psycopg.connect(db.dsn, autocommit=True) as c:
         live = sec_db._cut_md5(c, "public.creative_jobs_geo_gate()")
         owner = c.execute("select pg_get_userbyid(proowner) from pg_proc where oid = 'public.creative_geo_refusal(text, text)'::regprocedure").fetchone()[0]
@@ -137,36 +160,20 @@ def test_br0266_r4_2_a_new_function_owned_by_another_role_is_refused_only_at_the
 
 
 def test_br0266_r4_3_a_carry_table_owned_by_another_role_is_refused_only_at_the_end_so_a_split_apply_hands_it_the_country(db, off_0266):
-    """LOW, the same gap for a table: the first DO block asks creative_geo_carry's kind, columns, constraints, rules, triggers,
-    policies and inheritance, but not its owner (only the end state does). A table of exactly this shape owned by another role
-    passes the first check; a split apply then makes it live under 0266's gate and refuses at its end. Its owner opens it (a grant
-    and a policy), a member writes their own segment's country, and a Google take started with no claim is made.
-    Expected: the first check refuses either table when it exists and is not owned by postgres."""
+    """LOW, fixed: the first check asked creative_geo_carry's shape but not its owner (only the end state did), so a table of this
+    shape owned by another role passed it, a split apply made it live under 0266's gate, and its owner could open it to members.
+    Now the first check refuses either table (and the sequence) when another role owns it, before anything is replaced."""
     _lab_role(db, "lab_table_owner_0266")
-    o = org(db)
-    fid = db.film(o, settings=G_SETTINGS)
-    seg = db.start(o.admin, fid, db.quote(o.editor, fid)["quote_id"])     # 0215's start_film: no claim asked
-    assert seg["ok"] is True, seg
+    before = None
+    with psycopg.connect(db.dsn, autocommit=True) as c:
+        before = sec_db._cut_md5(c, "public.creative_jobs_geo_gate()")
     _apply_until(db, "create table if not exists public.creative_geo_carry (")
     db.su("alter table public.creative_geo_carry owner to lab_table_owner_0266")
-    ran = _integration_apply(db, sec_db.MIGRATION_0266.read_text(encoding="utf-8"))
-    assert ran[-1].startswith("ERROR") and "end state" in ran[-1], ran[-1]
-    with psycopg.connect(db.dsn, autocommit=True) as c:
-        c.execute("set role lab_table_owner_0266")
-        c.execute("grant insert on public.creative_geo_carry to authenticated")
-        c.execute("grant usage on sequence public.creative_geo_carry_id_seq to authenticated")
-        c.execute("create policy lab_open on public.creative_geo_carry for insert to authenticated with check (true)")
-    _as(db, o.admin, "insert into public.creative_geo_carry (film_segment_id, country, recorded_by) values (%s, 'UZ', %s)",
-        [seg["id"], o.admin])
-    assert db.claim()["id"] == seg["id"]
-    tid = keyframe_take(db, seg["id"])
-    db.begin(tid)
     try:
-        made = take_job(db, tid)
-    except psycopg.Error as e:
-        made = e
-    with psycopg.connect(db.dsn, autocommit=True) as c:
-        c.execute("drop policy if exists lab_open on public.creative_geo_carry")
-        c.execute("alter table public.creative_geo_carry owner to postgres")
-    assert isinstance(made, psycopg.Error) and "country_unverified" in str(made), \
-        f"a Google take with no claim at its start was made on a country written into a carry table another role owns: {made}"
+        ran = _integration_apply(db, sec_db.MIGRATION_0266.read_text(encoding="utf-8"))
+        assert ran[-1].startswith("ERROR") and "public.creative_geo_carry owned by someone other than postgres" in ran[-1], ran[-1]
+        assert [_core(x) for x in ran[:-1]] == ["set local lock_timeout = '5s';"], ran[:-1]
+        with psycopg.connect(db.dsn, autocommit=True) as c:
+            assert sec_db._cut_md5(c, "public.creative_jobs_geo_gate()") == before, "the gate was replaced before the refusal"
+    finally:
+        db.su("alter table public.creative_geo_carry owner to postgres")

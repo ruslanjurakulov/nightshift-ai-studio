@@ -109,7 +109,9 @@
 --   this file does not depend on one. Every check is in the first DO block below, which raises before anything is created or
 --   replaced: the md5 of each body it replaces (each must be the earlier body or this file's own), the two bodies it relies on, the
 --   two tables (kind, typed columns, constraints, rules, triggers, policies, inheritance), each replaced body's owner (postgres),
---   the enabled creative_jobs_geo_gate trigger on creative_jobs, and the role. Everything after it is
+--   the enabled creative_jobs_geo_gate trigger on creative_jobs, the role, the owner (postgres) of the four functions this file
+--   makes and of both tables, no API grant on either table, and no row no start of this file could have written (BR-0266R4-1 to -3).
+--   Each table is created, closed and revoked in ONE statement (a DO block), so no split apply leaves it open. Everything after it is
 --   idempotent (create if not exists, drop-and-create, create or replace, unschedule-then-schedule), so an apply that stops halfway
 --   is completed by running the file again, and each body is asked on its own, so a half-applied database passes the first check.
 --   The file has NO begin;/commit; (nor any statement that cannot run in a transaction): the Supabase CLI sends a file's
@@ -257,29 +259,82 @@ begin
                                                 or i.inhparent = to_regclass('public.creative_geo_carry_marks'))) then
     raise exception '0266 found a table public.creative_geo_carry_marks that is not this file''s: read it first';
   end if;
+  -- BR-0266R4-2: a function this file makes (create or replace keeps an existing one's owner) that another role owns would hold the
+  -- one copy of the rule the gate asks, or what it carries: refused here, before anything is replaced, any overload.
+  select string_agg(distinct p.proname || ' (' || pg_get_userbyid(p.proowner) || ')', ', ') into miss
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public'
+     and p.proname in ('creative_geo_refusal', 'creative_geo_carried', 'creative_geo_carry_frozen', 'creative_geo_carry_prune')
+     and pg_get_userbyid(p.proowner) <> 'postgres';
+  if miss is not null then
+    raise exception '0266 found % owned by someone other than postgres: read it first', miss;
+  end if;
+  -- BR-0266R4-3: either table, owned by another role, would be that role's to open (a grant, a policy) once the gate reads it.
+  -- BR-0266R4-1: and neither may already hold a grant to an API role (a table left open by an earlier apply, or opened since).
+  for r in select * from (values ('public.creative_geo_carry'), ('public.creative_geo_carry_marks'),
+                                 ('public.creative_geo_carry_id_seq')) v(rel) loop
+    continue when to_regclass(r.rel) is null;
+    if (select pg_get_userbyid(c.relowner) from pg_class c where c.oid = to_regclass(r.rel)) <> 'postgres' then
+      raise exception '0266 found % owned by someone other than postgres: read it first', r.rel;
+    end if;
+    if exists (select 1 from pg_class c, aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) x
+                where c.oid = to_regclass(r.rel)
+                  and (x.grantee = 0 or x.grantee in (select oid from pg_roles where rolname in ('anon', 'authenticated')))) then
+      raise exception '0266 found % with a privilege granted to public, anon or authenticated, which this file never grants: read it first', r.rel;
+    end if;
+  end loop;
+  -- BR-0266R4-1: rows no start could have written. A carried country is written only by 0266's start_film / start_film_resume (a
+  -- segment's) and start_workflow_run (a run's); a row of either kind while those bodies are not yet 0266's was written by someone
+  -- else (an earlier, stopped apply's open window), and a take would carry it. A mark lives inside one transaction (written and
+  -- deleted around one insert): any mark found here is not one.
+  if to_regclass('public.creative_geo_carry') is not null then
+    if exists (select 1 from public.creative_geo_carry g where g.film_segment_id is not null)
+       and (select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g'))
+              from pg_proc p where p.oid = to_regprocedure('public.start_film(uuid, text, text)')) is distinct from 'c74f5b0b9801a28bd12880daf9aee0a2'
+       and (select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g'))
+              from pg_proc p where p.oid = to_regprocedure('public.start_film_resume(uuid, text, text)')) is distinct from '192f2cb98924afcc3e99eed13b9536a8' then
+      raise exception '0266 found countries recorded for film segments while no start of this file could have written them: read public.creative_geo_carry first';
+    end if;
+    if exists (select 1 from public.creative_geo_carry g where g.workflow_run_id is not null)
+       and (select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g'))
+              from pg_proc p where p.oid = to_regprocedure('public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)')) is distinct from '5004bc19dba5249a2573f4dc0fea1980' then
+      raise exception '0266 found countries recorded for workflow runs while no start of this file could have written them: read public.creative_geo_carry first';
+    end if;
+  end if;
+  -- (Nested, so the row query is planned only where the table exists.)
+  if to_regclass('public.creative_geo_carry_marks') is not null then
+    if exists (select 1 from public.creative_geo_carry_marks) then
+      raise exception '0266 found rows in public.creative_geo_carry_marks, which only ever holds a row inside one transaction: read it first';
+    end if;
+  end if;
 end $$;
 
 -- ───────────────────────────────────────────────────────────────────────────
 -- 1. Where a start's country is kept (closed: no API role reads or writes it)
 -- ───────────────────────────────────────────────────────────────────────────
 
-create table if not exists public.creative_geo_carry (
-  id              bigint generated always as identity primary key,
-  film_segment_id uuid unique references public.film_segments (id) on delete cascade,
-  workflow_run_id uuid unique references public.workflow_runs (id) on delete cascade,
-  country         text not null,
-  recorded_at     timestamptz not null default now(),
-  recorded_by     uuid not null,
-  constraint creative_geo_carry_one_start check (num_nonnulls(film_segment_id, workflow_run_id) = 1),
-  constraint creative_geo_carry_country_shape check (country ~ '^[A-Z]{2}$')
-);
+-- One statement (BR-0266R4-1): created, row security on and every API grant revoked together, so an apply run statement by
+-- statement never leaves the table open to Supabase's default grants between a create and its revoke (a member could write a
+-- country there that a later take would carry).
+do $t$
+begin
+  create table if not exists public.creative_geo_carry (
+    id              bigint generated always as identity primary key,
+    film_segment_id uuid unique references public.film_segments (id) on delete cascade,
+    workflow_run_id uuid unique references public.workflow_runs (id) on delete cascade,
+    country         text not null,
+    recorded_at     timestamptz not null default now(),
+    recorded_by     uuid not null,
+    constraint creative_geo_carry_one_start check (num_nonnulls(film_segment_id, workflow_run_id) = 1),
+    constraint creative_geo_carry_country_shape check (country ~ '^[A-Z]{2}$')
+  );
+  alter table public.creative_geo_carry enable row level security;
+  revoke all on table public.creative_geo_carry from public, anon, authenticated, service_role;
+  revoke all on sequence public.creative_geo_carry_id_seq from public, anon, authenticated, service_role;
+end $t$;
 
 comment on table public.creative_geo_carry is
   'The country a film segment''s or a workflow run''s start read from the starter''s signed claim (migration 0266), which its takes or steps carry to creative_jobs_geo_gate until that start''s deadline. Written only by start_film, start_film_resume and start_workflow_run; never updated; no API role reads or writes it.';
-
-alter table public.creative_geo_carry enable row level security;
-revoke all on table public.creative_geo_carry from public, anon, authenticated, service_role;
-revoke all on sequence public.creative_geo_carry_id_seq from public, anon, authenticated, service_role;
 
 -- Never extended, never refreshed: a recorded country changes only by a new start, which is a new row. (Row security is not asked of
 -- the table's owner, so the definer functions could update it; this trigger refuses them too.)
@@ -299,21 +354,23 @@ create trigger creative_geo_carry_frozen before update on public.creative_geo_ca
 -- transaction (txid_current()). Written right before that one insert and deleted right after, by those two definer functions only:
 -- row security on, no policy, nothing granted to any API role. A setting (set_config, SET, options=-c) is not such a mark: any
 -- connection can name one (BR0244-2).
-create table if not exists public.creative_geo_carry_marks (
-  txid            bigint not null,
-  film_take_id    uuid,
-  workflow_run_id uuid,
-  step_index      integer,
-  constraint creative_geo_carry_marks_one check (num_nonnulls(film_take_id, workflow_run_id) = 1
-                                                 and (workflow_run_id is null) = (step_index is null))
-);
+do $t$
+begin
+  create table if not exists public.creative_geo_carry_marks (
+    txid            bigint not null,
+    film_take_id    uuid,
+    workflow_run_id uuid,
+    step_index      integer,
+    constraint creative_geo_carry_marks_one check (num_nonnulls(film_take_id, workflow_run_id) = 1
+                                                   and (workflow_run_id is null) = (step_index is null))
+  );
+  alter table public.creative_geo_carry_marks enable row level security;
+  revoke all on table public.creative_geo_carry_marks from public, anon, authenticated, service_role;
+end $t$;
 create index if not exists creative_geo_carry_marks_txid on public.creative_geo_carry_marks (txid);
 
 comment on table public.creative_geo_carry_marks is
   'Migration 0266: written and deleted around one creative_jobs insert by film_take_job or workflow_advance_locked, read by creative_geo_carried for txid_current(). No API role reads or writes it.';
-
-alter table public.creative_geo_carry_marks enable row level security;
-revoke all on table public.creative_geo_carry_marks from public, anon, authenticated, service_role;
 
 -- ───────────────────────────────────────────────────────────────────────────
 -- 2. The gate's rule, in one place, and what a take or a step carries

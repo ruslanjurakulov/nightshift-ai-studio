@@ -3852,7 +3852,8 @@ request. A Film Studio take's job is written by the film worker (`film_take_job`
   BR-0266R2-2, BR-0266R3-2, -3). Everything after it is idempotent, so a stop halfway is completed by applying the file again (each
   body is asked on its own). The file is wrapped in `begin;` ... `commit;` only so that plain `psql -f` is one transaction (a refused
   check rolls back the rest, BR-0266R3-1); nothing relies on it. The transaction-id mark of earlier drafts (BR-0266R2-1) is gone: a
-  statement-by-statement apply loses it and was refused. The lab applies the file split into statements on top of 0264 and checks the
+  statement-by-statement apply loses it and was refused. Each table is created, row-secured and revoked in one statement (BR-0266R4-1), and the first check also refuses a table or a function
+  of this file owned by another role, a table with an API grant, and rows no start of 0266 could have written (BR-0266R4-1 to -3). The lab applies the file split into statements on top of 0264 and checks the
   end state, and checks that a refused first check changes nothing (`test_0266_applied_as_separate_statements_*`).
 - **On 0264.** 0264 (live) replaced 0198's `film_take_job`; 0266's `film_take_job` is 0264's body with the carry hunk, its rollback
   puts 0264's body back, and the first check names 0264 when it finds 0198's body. The lab order is 0262, 0263, 0264, 0265, 0266, 0277.
