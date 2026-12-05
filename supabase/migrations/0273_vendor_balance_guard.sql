@@ -62,7 +62,7 @@
 --      (reroute_creative_job) and Film's price (film_price -> creative_price: start_film refuses before reserve_credits).
 --      creative_price stays STABLE and writes nothing: a refusal there aborts the caller's transaction, so no alert written in it could
 --      survive. The refused-alert is written where it can commit (below).
---   a2. start_workflow_run (0226's body, one marked hunk): workflow_quote_steps prices each step through creative_price, and a step on a
+--   a2. start_workflow_run (0266's body, or 0226's where 0266 is held back; one marked hunk): workflow_quote_steps prices each step through creative_price, and a step on a
 --      refused vendor is now refused as `provider_unavailable`, naming the steps, before the generic `unpriced`. Nothing is held.
 --   b. advance_creative_job('submitting'): one marked hunk before the job is locked. A job that has not been sent and whose vendor turned
 --      empty or low after it was created is ended, `provider_unavailable`, by vendor_balance_stop_unsent: it takes the organization's
@@ -106,7 +106,7 @@
 --                         0228+0265, 0228+0272, or all three);
 --   advance_creative_job  before "select * into j from public.creative_jobs where id = p_job for update;" (0124's body);
 --   api_creative_refusal  before the NS400 "when 'invalid_idempotency_key' then" branch (0192's body);
---   start_workflow_run    before the generic 'unpriced' refusal (0226's body), after 0174's acknowledgement_required: a step on a
+--   start_workflow_run    before the generic 'unpriced' refusal (0266's body or 0226's), after 0174's acknowledgement_required: a step on a
 --                         refused vendor is named, "step(s) N use a model that is temporarily unavailable from its provider".
 -- A body that already holds the hunk is left as it is (a replay). The end state checks, for each function, that the hunk is there
 -- exactly once and directly at its anchor. The bodies are patched in place from pg_get_functiondef (0259/0260/0272's technique): no

@@ -119,9 +119,11 @@ export const aiChatUz: AiChatDictionary = {
   gate: {
     retry: "Yoshingiz tasdigʻini hozir oʻqib boʻlmadi, shuning uchun Nightshift AI hali javob bera olmaydi. Birozdan soʻng qayta urinib koʻring.",
     not_in_region: "Nightshift AI sizning hududingizda mavjud emas. Hech narsa ishlatilmadi va hisobdan yechilmadi.",
+    check_connection: "Nightshift AI uchun hududingizni tasdiqlab boʻlmadi. VPN yoki proksini oʻchirib, sahifani yangilang; bu takrorlansa, {email} manziliga yozing.",
+    check_connection_no_email: "Nightshift AI uchun hududingizni tasdiqlab boʻlmadi. VPN yoki proksini oʻchirib, sahifani yangilang; bu takrorlansa, sayt kontaktlar sahifasi orqali qoʻllab-quvvatlash xizmatiga yozing.",
     contact_support: "Nightshift AI hozir bu hisobda ishlatilmaydi va buni bu yerda oʻzgartirib boʻlmaydi. {email} manziliga yozing, biz hal qilamiz.",
     contact_support_no_email: "Nightshift AI hozir bu hisobda ishlatilmaydi va buni bu yerda oʻzgartirib boʻlmaydi. Sayt kontaktlar sahifasi orqali qoʻllab-quvvatlash xizmatiga murojaat qiling.",
-    contact: "Qoʻllab-quvvatlashga yozish",
+    contact: "Qoʻllab-quvvatlash xizmatiga yozish",
   },
   checkAgain: "Qayta tekshirish",
   seePlans: "Tariflarni koʻrish",

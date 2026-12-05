@@ -1114,7 +1114,65 @@ def _response_json(r, name: str):
     try:
         return json.loads(r.text, parse_int=_bounded_int)
     except ValueError:
-        raise RuntimeError(f"{name}: unreadable response") from None
+        raise MediaStoreUnavailable(name, "unreadable_response") from None
+
+
+#: reason code -> what to do about it. Codes, not HTTP statuses: 401 (a wrong key) and 429 (a rate limit)
+#: need opposite responses (CLAUDE.md rule 6).
+_STORE_REMEDIES = {
+    "unreachable": "check SUPABASE_URL and that the database host is reachable from this worker",
+    "timeout": "the database did not answer in time; it is retried on the next poll, check Supabase status",
+    "invalid_service_key": "the service key was refused; check SUPABASE_SERVICE_KEY on the worker",
+    # 403 is not always the key: a security-definer function's own permission check (42501) answers 403 too.
+    "forbidden": "the database refused this call; check SUPABASE_SERVICE_KEY on the worker, then the function's grants",
+    "rate_limited": "Supabase is throttling this worker; wait, the next poll retries",
+    "server_error": "Supabase failed on its side; check its status page, the next poll retries",
+    # Not one migration's name: _rpc serves 0038's upload functions and 0054's export functions alike.
+    "http_error": "the database refused the request; check that the applied migrations match this worker's version",
+    "unreadable_response": "the database answered something that is not JSON; check SUPABASE_URL points at the REST API",
+    "request_failed": "the request could not be made; check the worker's network and SUPABASE_URL",
+}
+
+
+class MediaStoreError(RuntimeError):
+    """A MediaStore call failed. ``code`` is a short reason, ``remedy`` the fix. Never raised itself: it is either
+    :class:`MediaStoreUnavailable` (no answer, nothing decided: retry) or :class:`MediaStoreRefused` (the database
+    answered no: fail now). Still a RuntimeError, which the service loop treats as 'queue unavailable'. The message
+    holds the function name, the code and the remedy: never the URL (it can carry a project id), a header or a payload."""
+
+    def __init__(self, name: str, code: str, status: Optional[int] = None):
+        self.name, self.code, self.status = name, code, status
+        self.remedy = _STORE_REMEDIES.get(code, _STORE_REMEDIES["request_failed"])
+        extra = f" (HTTP {status})" if status is not None else ""
+        super().__init__(f"{name}: {code}{extra}: {self.remedy}")
+
+
+class MediaStoreUnavailable(MediaStoreError, StoreUnavailable):
+    """Timeout, unreachable, 5xx, 429, an unreadable answer: the call may or may not have landed and nothing is
+    decided, so it is a StoreUnavailable and every caller leaves the job for a retry. A lost register_asset answer
+    must stay here: film assembly reuses the registered master on the next claim instead of recording a failure
+    (Sentinel R1)."""
+
+
+class MediaStoreRefused(MediaStoreError):
+    """A 4xx other than 404 and 429: a refused key, a refused or invalid call. A decision, deliberately NOT a
+    StoreUnavailable: a retry gets the same answer, and treating it as an outage delays the failure and loses its
+    reason (CLAUDE.md rule 6)."""
+
+
+def _http_failure(name: str, status: Optional[int]) -> MediaStoreError:
+    if status == 401:
+        return MediaStoreRefused(name, "invalid_service_key", status)
+    if status == 403:
+        return MediaStoreRefused(name, "forbidden", status)
+    if status == 429:
+        return MediaStoreUnavailable(name, "rate_limited", status)
+    if status is not None and 400 <= status < 500:
+        return MediaStoreRefused(name, "http_error", status)
+    if status is not None and status >= 500:
+        return MediaStoreUnavailable(name, "server_error", status)
+    # A 3xx (PostgREST never redirects an RPC: SUPABASE_URL points elsewhere) or no status at all: no decision was read.
+    return MediaStoreUnavailable(name, "unreadable_response", status)
 
 
 class MediaStore:
@@ -1140,12 +1198,23 @@ class MediaStore:
         return h
 
     def _rpc(self, name: str, payload: dict):
-        r = self.http().post(f"{self.url}/rest/v1/rpc/{name}", json=payload,
-                             headers=self._h({"Content-Type": "application/json"}), timeout=self._timeout)
+        import requests  # noqa: PLC0415
+
+        try:
+            r = self.http().post(f"{self.url}/rest/v1/rpc/{name}", json=payload,
+                                 headers=self._h({"Content-Type": "application/json"}), timeout=self._timeout)
+        except requests.exceptions.Timeout:
+            raise MediaStoreUnavailable(name, "timeout") from None  # from None: requests' text can hold the full URL
+        except requests.exceptions.ConnectionError:
+            raise MediaStoreUnavailable(name, "unreachable") from None
+        except requests.exceptions.HTTPError as e:
+            raise _http_failure(name, getattr(getattr(e, "response", None), "status_code", None)) from None
+        except requests.exceptions.RequestException:
+            raise MediaStoreUnavailable(name, "request_failed") from None
         if r.status_code == 404:
             return None  # 0038 not applied: nothing to do
         if r.status_code >= 300:
-            raise RuntimeError(f"{name}: HTTP {r.status_code}")
+            raise _http_failure(name, r.status_code)
         return _response_json(r, name)
 
     def claim(self, worker_id: str) -> Optional[dict]:
@@ -1312,6 +1381,11 @@ def ingest(ticket: Mapping, *, store: MediaStore, staging_root: Path, media_root
             provenance={"rights": "uploaded_by_member", "upload_id": tid, "sniffed_mime": info.mime},
             derived_bytes=derived, variants=variants, upload_id=tid,
         )
+    except MediaStoreRefused:
+        # The database answered no: not an outage, so it must not become a StoreUnavailable that is retried forever
+        # with its code and remedy lost (CLAUDE.md rule 6). process_ticket rejects the ticket and names the fix.
+        shutil.rmtree(final, ignore_errors=True)
+        raise
     except Exception as e:
         shutil.rmtree(final, ignore_errors=True)
         raise StoreUnavailable(type(e).__name__) from e
@@ -1345,6 +1419,15 @@ def process_ticket(ticket: Mapping, *, store: MediaStore, staging_root: Path, me
         # Nothing is decided: keep the staged file for the retry.
         logger.warning("media upload %s: could not be recorded (%s); left for a retry", tid, e)
         return "retry"
+    except MediaStoreRefused as e:
+        # A retry gets the same answer. The reason stays the generic one the dashboard already words; the detail names
+        # the code and the fix (env var names only, never a value). With a refused key the rejection itself may be
+        # refused too: then nothing is recorded and the staged file is kept, so the member's upload is not lost to a
+        # configuration error; the stale sweep hands the ticket back once the key is fixed. Neither case is a "retry".
+        logger.error("media upload %s: register_asset refused (%s): %s", tid, e.code, e.remedy)
+        if not _reject(store, tid, worker_id, "worker_error", f"{e.code}: {e.remedy}"):
+            return "refused"
+        outcome = "rejected"
     except IngestReject as stop:
         _reject(store, tid, worker_id, stop.reason, stop.detail or None)
         logger.info("media upload %s: rejected (%s)", tid, stop.reason)
@@ -1372,11 +1455,14 @@ def _placed(out: Mapping) -> str:
         return "folder not reported"
 
 
-def _reject(store: MediaStore, tid: str, worker_id: str, reason: str, detail: Optional[str]) -> None:
+def _reject(store: MediaStore, tid: str, worker_id: str, reason: str, detail: Optional[str]) -> bool:
+    """True when the rejection was recorded."""
     try:
         store.reject(tid, worker_id, reason, detail)
+        return True
     except Exception as e:
         logger.warning("media upload %s: could not record the rejection (%s)", tid, type(e).__name__)
+        return False
 
 
 # ── housekeeping ─────────────────────────────────────────────────────────────
@@ -1646,7 +1732,8 @@ class MediaService:
 
 
 __all__ = [
-    "ALLOWED_MIME", "DEMUXER", "EXT_MIME", "HEIF_MIMES", "IngestReject", "MediaService", "MediaStore", "Probe",
+    "ALLOWED_MIME", "DEMUXER", "EXT_MIME", "HEIF_MIMES", "IngestReject", "MediaService", "MediaStore", "MediaStoreError", "MediaStoreRefused",
+    "MediaStoreUnavailable", "Probe",
     "Tools", "VARIANT_FILES", "asset_dir", "asset_file", "canonical_id", "check_declared", "decode_heic",
     "find_tools", "gc_staging", "heic_available", "heif_has_image_item", "ingest", "interpret_probe",
     "process_ticket", "purge_deleted", "sniff", "staged_path", "storage_key",
