@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { FILM_CAPTION_COLUMNS, namesFilmCaptions } from "@/lib/media";
-import { NO_STORE, filmFail, filmGateFor, readFilm, type FilmGate } from "@/lib/server/films";
+import { NO_STORE, currentFilmOrg, filmFail, filmGateFor, readFilm, type FilmGate } from "@/lib/server/films";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -49,7 +49,12 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   if (!gate.ok) return gate.response;
   const read = await readFilm(gate.supabase, id);
   if (!read.ok) return filmFail(read.error, read.status);
-  const filmId = read.view.film.id;
+  const film = read.view.film;
+  const filmId = film.id;
+  // The recovery panel (FilmRecovery) is shown only to an owner or admin of the open workspace, and only for that workspace's film;
+  // the id scopes the tab's pending confirmation to this person. quote_film_resume and start_film_resume decide who may spend.
+  const org = film.status === "paused" ? await currentFilmOrg() : null;
+  const viewerId = org?.id === film.orgId && (org.role === "owner" || org.role === "admin") ? gate.userId : null;
   const topicRead = realtimeTopic(gate.supabase, filmId);
 
   // 0246's assembly_progress first; a database without it answers the shape before it (the progress then reads "not known").
@@ -57,7 +62,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const segmentBase = "id,status,assembly_status,assembly_asset_id,confirmed_credits,captured_credits,assembly_confirmed_credits,assembly_charged_credits,created_at";
   for (const columns of [`${segmentBase},assembly_progress,assembly_progress_at`, segmentBase]) {
     try {
-      const s = await gate.supabase.from("film_segments").select(columns).eq("film_id", filmId).order("created_at", { ascending: false }).limit(MAX_SEGMENTS);
+      const s = await gate.supabase.from("film_segments").select(columns).eq("film_id", filmId).order("n", { ascending: false }).limit(MAX_SEGMENTS);
       if (!s.error && Array.isArray(s.data)) {
         segments = s.data;
         break;
@@ -144,6 +149,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       takes: onlyWhileRunning(takes, "status", ["progress", "vendor_state", "progress_at"]),
       master,
       typical,
+      viewer_id: viewerId,
       ...(realtime_topic ? { realtime_topic } : {}),
     },
     { headers: NO_STORE },

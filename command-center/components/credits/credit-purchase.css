@@ -1,0 +1,51 @@
+.credit-purchase-action {
+  flex-wrap: wrap;
+}
+
+.credit-purchase-action .ns-price-label {
+  flex: 1 1 min(100%, 10ch);
+  padding: 8px 12px;
+  text-align: center;
+}
+
+.credit-purchase-action .ns-price-label > span:last-child {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.credit-purchase-action .ns-price-tag {
+  max-width: 100%;
+  margin-inline-start: auto;
+  padding: 8px 12px;
+  border-inline-start: 0;
+  font-size: .875rem;
+}
+
+.credit-purchase-action .ns-price-tag .ns-tc {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.credit-purchase-action[aria-disabled="true"]:not(:disabled) {
+  cursor: not-allowed;
+  color: var(--color-muted);
+  background: var(--studio-field);
+  box-shadow: inset 0 0 0 1px var(--color-border);
+  filter: none;
+  transform: none;
+}
+
+.credit-purchase-action[aria-disabled="true"][aria-busy="true"]:not(:disabled) {
+  cursor: wait;
+}
+
+.credit-purchase-action[aria-disabled="true"]:not(:disabled) .ns-price-tag {
+  color: var(--color-muted);
+}
+
+.ns-tc.plan-card-price {
+  font-size: 1.75rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

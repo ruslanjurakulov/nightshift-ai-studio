@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { fmt } from "@/lib/i18n";
 import { formatUsdAmount } from "@/lib/number-format";
@@ -32,11 +32,15 @@ function presetText(cents: number): string {
 export function AddCreditsSheet({
   amount,
   busy,
+  opening,
+  feedback,
   onSubmit,
   packsBetter = false,
 }: {
   amount: DodoAmountView;
   busy: boolean;
+  opening: boolean;
+  feedback?: { id: string; content: ReactNode };
   onSubmit: (usdCents: number) => void;
   /** Some pack on sale here gives more credits per dollar than this rate (packBonusPercent); only then is it said. */
   packsBetter?: boolean;
@@ -63,6 +67,7 @@ export function AddCreditsSheet({
         : ac.invalid[parsed.reason];
   // An out-of-bounds or malformed number is said at once; an empty box only after the person has typed in it.
   const showError = error !== null && (touched || (!parsed.ok && parsed.reason !== "empty"));
+  const submitDescription = [showError ? ids.error : null, feedback?.id].filter(Boolean).join(" ") || undefined;
 
   function submit() {
     setTouched(true);
@@ -142,7 +147,7 @@ export function AddCreditsSheet({
                   inputMode="decimal"
                   autoComplete="off"
                   value={text}
-                  disabled={busy}
+                  readOnly={busy}
                   onChange={(e) => {
                     setText(e.target.value);
                     setTouched(true);
@@ -186,14 +191,18 @@ export function AddCreditsSheet({
 
             <PriceButton
               type="submit"
-              disabled={busy || cents === null}
-              aria-describedby={showError ? ids.error : undefined}
-              label={busy ? ac.processing : ac.submit}
+              className="credit-purchase-action"
+              disabled={cents === null}
+              aria-disabled={busy || undefined}
+              aria-busy={opening || undefined}
+              aria-describedby={submitDescription}
+              label={opening ? ac.processing : ac.submit}
               priceText={cents === null ? null : totalText}
             />
           </form>
         )}
       </div>
+      {feedback?.content}
     </div>
   );
 }

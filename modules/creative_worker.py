@@ -1434,7 +1434,8 @@ class CreativeWorker:
         except OSError as e:
             raise _Refused("source_unavailable", f"the end frame could not be read ({type(e).__name__})") from None
 
-    def _style(self, request: GenerationRequest, adapter: CreativeAdapter, *, reserved_slots: int = 0) -> GenerationRequest:
+    def _style(self, request: GenerationRequest, adapter: CreativeAdapter, *, reserved_slots: int = 0,
+               snapshot: Any = None, stored_prompt: Optional[str] = None) -> GenerationRequest:
         """The job's style kit and mentioned characters, applied to the request
         (module doc). Before 'submitting': a refusal here costs nobody anything.
 
@@ -1442,7 +1443,13 @@ class CreativeWorker:
         caller sends itself beside these (a film key frame's own references,
         put in front of them): the kit and the characters get what is left,
         so the request never carries more than the model takes (the adapter
-        refuses that at submit, after the film's hold)."""
+        refuses that at submit, after the film's hold).
+
+        ``snapshot`` is a started film's pictures as they were at Start
+        (migration 0264, ``creative_style.restrict``); None reads them live,
+        as every Studio job does. ``stored_prompt`` is the job's prompt as
+        stored, the one creative_job_style reads the @names from, when the
+        request's differs (a spoken clip's request carries its lines)."""
         try:
             info = self.queue.job_style(request.job_id, self.worker_id)
         except CreativeFunctionMissing:
@@ -1450,6 +1457,8 @@ class CreativeWorker:
             # leave the job to be re-claimed until its attempts run out.
             raise _Refused("style_unavailable", "style kits and characters cannot be used for generations "
                                                 "on this deployment yet") from None
+        if cs.kit_gone(info, request.params.get("style_kit_id"), snapshot):
+            raise _Refused("style_unavailable", cs.KIT_GONE)  # a started film's kit, deleted since Start (migration 0264)
         if not isinstance(info, dict) or info.get("ok") is not True:
             problem = info.get("problem") if isinstance(info, dict) else None
             raise _Refused("style_unavailable", str(problem or "the style kit cannot be used"))
@@ -1457,6 +1466,8 @@ class CreativeWorker:
         try:
             inputs = cs.parse_answer(info, org_id=request.org_id,
                                      kit_id=request.params.get("style_kit_id"), prompt=prompt)
+            if snapshot is not None:
+                inputs = cs.restrict(inputs, snapshot, prompt=prompt if stored_prompt is None else str(stored_prompt))
         except cs.StyleProblem as e:
             logger.warning("job %s: the style answer was refused (%s)", request.job_id, e)
             raise _Refused("style_unavailable", str(e)) from None

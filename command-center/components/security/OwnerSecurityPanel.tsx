@@ -71,7 +71,7 @@ export function OwnerSecurityPanel({
 
           <div className="flex flex-col gap-1.5">
             <h3 className="text-sm font-semibold text-[var(--color-fg)]">{s.limitsTitle}</h3>
-            <dl className="divide-y divide-[var(--color-border)] rounded-xl border border-[var(--color-border)] text-sm">
+            <dl className="divide-y divide-[var(--color-border)] rounded-xl border border-[var(--color-border)] text-sm [overflow-wrap:anywhere]">
               {[
                 [s.limitCall, credits(security.grantMaxPerCall)],
                 [s.limitDay, credits(security.grantMax24h)],
@@ -91,15 +91,15 @@ export function OwnerSecurityPanel({
             <h3 className="text-sm font-semibold text-[var(--color-fg)]">{s.adminsTitle}</h3>
             {!hideAdminList && <ul className="flex flex-col">
               {security.admins.map((a) => (
-                <li key={a.email} className="flex items-start justify-between gap-3 border-t border-[var(--color-border)] py-2.5 first:border-t-0">
-                  <div className="min-w-0">
+                <li key={a.email} className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 border-t border-[var(--color-border)] py-2.5 first:border-t-0">
+                  <div className="min-w-0 max-w-full grow basis-48 [overflow-wrap:anywhere]">
                     <p className="break-words text-sm text-[var(--color-fg)]">{a.email}</p>
                     <p className="text-xs text-[var(--color-muted)]">
                       {Object.hasOwn(roleLabel, a.role) ? roleLabel[a.role] : a.role}
                       {a.bound ? "" : ` · ${s.notSignedIn}`}
                     </p>
                   </div>
-                  <p className="tnum shrink-0 text-right text-xs text-[var(--color-fg)]">
+                  <p className="tnum min-w-0 max-w-full text-xs text-[var(--color-fg)] [overflow-wrap:anywhere] sm:text-right">
                     {a.verifiedFactors === null ? s.factorsUnknown : a.verifiedFactors === 0 ? s.noFactor : a.verifiedFactors === 1 ? s.factorsOne : fmt(s.factors, { n: a.verifiedFactors })}
                   </p>
                 </li>
@@ -127,9 +127,11 @@ export function OwnerSecurityPanel({
           <ul className="flex flex-col">
             {events.map((e) => (
               <li key={e.id} className="flex flex-col gap-0.5 border-t border-[var(--color-border)] py-2.5 first:border-t-0">
-                <p className="text-sm text-[var(--color-fg)]">
-                  {Object.hasOwn(s.kinds, e.kind) ? s.kinds[e.kind as keyof typeof s.kinds] : e.kind}
-                  <span className="ml-2 text-xs text-[var(--color-muted)]">{s.severity[e.severity]}</span>
+                <p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm text-[var(--color-fg)]">
+                  <span className="min-w-0 [overflow-wrap:anywhere]">
+                    {Object.hasOwn(s.kinds, e.kind) ? s.kinds[e.kind as keyof typeof s.kinds] : e.kind}
+                  </span>
+                  <span className="min-w-0 text-xs text-[var(--color-muted)] [overflow-wrap:anywhere]">{s.severity[e.severity]}</span>
                 </p>
                 <p className="break-words text-xs text-[var(--color-muted)]">
                   {[ownerTime(e.at, locale), e.target, e.actorEmail ? fmt(s.by, { who: e.actorEmail }) : "", e.reason].filter(Boolean).join(" · ")}

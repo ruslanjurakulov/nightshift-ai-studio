@@ -6,6 +6,7 @@
  * here is a projection and says so.
  */
 
+import { ReportTableRegion } from "./ReportTableRegion";
 import { useId, useState } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { num } from "@/lib/owner-analytics/format";
@@ -54,7 +55,7 @@ export function RunwayVolume({ rows }: { rows: VolumeRow[] }) {
         </p>
       )}
       <p className="oa-note">{d.runwayVolumeNote}</p>
-      <div className="oa-table-wrap">
+      <ReportTableRegion label={d.runwayVolume}>
         <table>
           <thead>
             <tr>
@@ -76,7 +77,7 @@ export function RunwayVolume({ rows }: { rows: VolumeRow[] }) {
             })}
           </tbody>
         </table>
-      </div>
+      </ReportTableRegion>
     </div>
   );
 }

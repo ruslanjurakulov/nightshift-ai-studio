@@ -1,0 +1,78 @@
+/* Keep the native form bridge and the current-value description inside the picker. */
+.workspace-picker > select[aria-hidden="true"],
+.workspace-picker > .sr-only {
+  inset-inline-start: 0;
+  inset-block-start: 0;
+}
+
+.workspace-picker-list {
+  --workspace-picker-width: 360px;
+  z-index: 60;
+  width: min(var(--workspace-picker-width), var(--radix-select-content-available-width));
+  max-height: var(--radix-select-content-available-height);
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  background: var(--color-panel);
+  color: var(--color-fg);
+  box-shadow: var(--shadow-elevated);
+  outline: none;
+}
+
+.workspace-picker-list[data-compact] { --workspace-picker-width: 240px; }
+
+.workspace-picker-list [data-radix-select-viewport] { padding: 4px; }
+
+.workspace-picker-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: .875rem;
+  outline: none;
+}
+
+.workspace-picker-option[data-state="checked"] { color: var(--color-primary); }
+
+.workspace-picker-option[data-highlighted] {
+  background: var(--color-panel-2);
+  outline: 2px solid var(--ns-focus, var(--color-primary));
+  outline-offset: -2px;
+}
+
+.workspace-picker-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.workspace-picker-text small {
+  display: block;
+  color: var(--color-muted);
+  font-size: .75rem;
+}
+
+.workspace-picker-suffix { flex: none; color: var(--color-muted); font-size: .75rem; }
+.workspace-picker-check { display: grid; flex: none; width: 16px; height: 16px; place-items: center; }
+.workspace-picker-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--color-idle); }
+.workspace-picker-dot[data-tone="active"] { background: var(--color-ok); }
+
+.workspace-picker-scroll {
+  display: grid;
+  height: 28px;
+  place-items: center;
+  color: var(--color-muted);
+}
+
+.workspace-picker-status {
+  max-width: 240px;
+  margin: 4px 0 0;
+  color: var(--color-warn);
+  font-size: .75rem;
+  overflow-wrap: anywhere;
+}
+
+.workspace-picker-status:empty { margin: 0; }

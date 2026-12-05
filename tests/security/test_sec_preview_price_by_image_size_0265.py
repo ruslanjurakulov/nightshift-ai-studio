@@ -365,7 +365,10 @@ def test_the_lab_takes_0265_off_with_the_chain_and_puts_it_back_last(conn, sc):
         assert _md5_conn(conn) == sec_db.CREATIVE_PRICE_LIVE
     for name in ("ON_0156", "ON_0139", "ON_0125", "ON_0124"):
         seq = list(getattr(sec_db, name))
-        assert seq[-2:] == [sec_db.MIGRATION_0265.name, sec_db.MIGRATION_0273.name], name
+        # 0273 (the vendor balance guard) is last of all; before it 0265, or 0265 then 0264 (on 0239's film_price and film_save_scenes;
+        # it names nothing of 0265's).
+        assert seq[-1] == sec_db.MIGRATION_0273.name and (seq[-2] == sec_db.MIGRATION_0265.name
+                                                         or seq[-3:-1] == [sec_db.MIGRATION_0265.name, sec_db.MIGRATION_0264.name]), name
         assert seq.index("0228_music_per_request_price.sql") < seq.index(sec_db.MIGRATION_0265.name), name
 
 

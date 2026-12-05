@@ -1263,7 +1263,9 @@ def test_replaying_the_migration_twice_changes_nothing(db):
         # 0215's is_org_spender: off first of all, on again last. 0235 sits on 0218's film_price and 0215's film_resume_precheck,
         # whose rollbacks refuse it: off before them, on again after them; 0236 sits on
         # 0235's film_price, and 0239 on 0236's: off before them, on again after them. 0277 sits on 0235's film_check_model:
-        # off before it.
+        # off before it. 0264 sits on 0239's: off first of all
+        # (before 0259's params), on again last.
+        sec_db.apply_files(db.dsn, [sec_db.ROLLBACK_0264])
         with psycopg.connect(db.dsn) as connection:
             sec_db.take_off_0259_params(connection)
         # 0273 sits on 0265's creative_price, 0192's api_creative_refusal and 0226's start_workflow_run: off first, on again last.
@@ -1301,7 +1303,7 @@ def test_replaying_the_migration_twice_changes_nothing(db):
                                     sec_db.MIGRATION_0196, sec_db.MIGRATION_0198, sec_db.MIGRATION_0208,
                                     sec_db.MIGRATION_0215, sec_db.MIGRATION_0218, sec_db.MIGRATION_0219, sec_db.MIGRATION_0224, sec_db.MIGRATION_0228,
                                     sec_db.MIGRATION_0226, sec_db.MIGRATION_0231, sec_db.MIGRATION_0235, sec_db.MIGRATION_0236, sec_db.MIGRATION_0239, sec_db.MIGRATION_0259, sec_db.MIGRATION_0260,
-                                    sec_db.MIGRATION_0265, sec_db.MIGRATION_0273])
+                                    sec_db.MIGRATION_0265, sec_db.MIGRATION_0264, sec_db.MIGRATION_0273])
         assert db.su("select to_regprocedure('public.film_adult_refusals(uuid, uuid)') is not null")[0][0] is True
 
 

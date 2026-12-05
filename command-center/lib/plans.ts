@@ -553,8 +553,8 @@ export function yearlySavingPercent(monthly: number, yearly: number): number | n
 export interface BalanceSource {
   source: "plan" | "pack" | "other";
   credits: number;
-  /** Soonest expiry among this source's live lots; null = never / unknown. */
-  expiresAt: string | null;
+  /** Soonest expiry of this source. Null means no expiry; undefined means unknown. */
+  expiresAt: string | null | undefined;
 }
 
 export interface BalanceSplit {
@@ -584,13 +584,18 @@ export function balanceSplit(
   lots: readonly CreditLot[] | null,
 ): BalanceSplit {
   const held = account ? account.reserved : summary ? summary.credits.held : null;
-  const soonest = (pick: (l: CreditLot) => boolean): string | null => {
+  const sourceExpiry = (pick: (l: CreditLot) => boolean, credits: number): BalanceSource["expiresAt"] => {
+    if (lots === null) return undefined;
+    let observedHundredths = 0;
     let best: string | null = null;
-    for (const l of lots ?? []) {
-      if (!pick(l) || l.expired || l.remaining - l.held <= 0 || !l.expiresAt) continue;
-      if (best === null || Date.parse(l.expiresAt) < Date.parse(best)) best = l.expiresAt;
+    for (const l of lots) {
+      if (!pick(l) || l.expired || l.remaining - l.held <= 0) continue;
+      // Lot amounts are stored with two decimal places. Compare exact hundredths.
+      observedHundredths += Math.round(l.remaining * 100) - Math.round(l.held * 100);
+      if (l.expiresAt && (best === null || Date.parse(l.expiresAt) < Date.parse(best))) best = l.expiresAt;
     }
-    return best;
+    // The lot list is capped. An older lot outside the list can expire first.
+    return observedHundredths === Math.round(credits * 100) ? best : undefined;
   };
   let sources: BalanceSource[] | null = null;
   if (summary) {
@@ -601,12 +606,14 @@ export function balanceSplit(
       sources.push({
         source: "plan",
         credits: c.subscription,
-        expiresAt: soonest((l) => l.source === "subscription") ?? (c.subscription > 0 ? (summary.subscription?.periodEnd ?? null) : null),
+        expiresAt: c.subscription > 0
+          ? sourceExpiry((l) => l.source === "subscription", c.subscription) ?? summary.subscription?.periodEnd ?? undefined
+          : null,
       });
     }
-    if (c.pack > 0) sources.push({ source: "pack", credits: c.pack, expiresAt: soonest((l) => l.source === "pack") });
+    if (c.pack > 0) sources.push({ source: "pack", credits: c.pack, expiresAt: sourceExpiry((l) => l.source === "pack", c.pack) });
     if (c.other > 0) {
-      sources.push({ source: "other", credits: c.other, expiresAt: soonest((l) => l.source === "grant" || l.source === "adjustment") });
+      sources.push({ source: "other", credits: c.other, expiresAt: sourceExpiry((l) => l.source === "grant" || l.source === "adjustment", c.other) });
     }
   }
   return {
