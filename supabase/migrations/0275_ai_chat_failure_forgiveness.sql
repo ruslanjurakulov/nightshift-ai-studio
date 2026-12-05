@@ -41,7 +41,8 @@
 --     ceiling (Breach BR-M1-01). ai_chat_forgiven_by does NOT count pending: it is what is taken off the charged count.
 --   * THE INTERVAL, 600 s: app/api/brain/turn and app/api/brain/film both declare maxDuration = 300, the longest a request may hold a
 --     pending call (a single vendor call is cut at 150 s, lib/server/brain/llm.ts TIMEOUT_MS; 0211's lease ends at 320 s). The
---     self-hosted server does not enforce maxDuration (only the proxy's timeout ends a request), so the interval is twice it. A call
+--     self-hosted server does not enforce maxDuration, and the proxy's timeout closes only the browser's connection, not the work,
+--     which still finishes its call; only a killed server leaves one pending, so the interval is twice maxDuration. A call
 --     forgiven too early that is finished later is judged by its finished outcome again (the predicate is computed, never stored), so
 --     the cost of a short interval is a moment of under-counting; the cost of a long one is a crashed turn charged longer.
 --   * Six bodies replaced, each the earlier one verbatim plus inserted lines that open with a 0275 comment (md5 guard below):
