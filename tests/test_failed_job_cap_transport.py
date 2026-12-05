@@ -59,9 +59,10 @@ EVER_COUNTED = {"policy", "bad_request", "invalid_params", "source_too_large", "
 
 
 class _Resp:
-    def __init__(self, status):
+    def __init__(self, status, text=""):
         self.status_code = status
         self.headers = {}
+        self.text = text
 
     def __enter__(self):
         return self
@@ -74,11 +75,12 @@ class _Resp:
 
 
 class _Session:
-    def __init__(self, status):
+    def __init__(self, status, text=""):
         self.status = status
+        self.text = text
 
     def get(self, *a, **k):
-        return _Resp(self.status)
+        return _Resp(self.status, self.text)
 
 
 class TransportIsNeverTheCustomers(unittest.TestCase):
@@ -103,12 +105,15 @@ class TransportIsNeverTheCustomers(unittest.TestCase):
 
 
     def test_an_authenticated_download_refused_is_auth(self):
-        # A file endpoint that takes our API key: its 401/403 is the key refused, the operator's remedy, never "the link is gone".
-        for status in (401, 403):
-            self.assertEqual(download_code(status, authenticated=True), E_AUTH)
-            self.assertNotIn(download_code(status, authenticated=True), EVER_COUNTED)
+        # A file endpoint that takes our API key: its 401, or a 403 naming the key, is the key refused, the operator's remedy, never
+        # "the link is gone". A bare 403 there is still an expired file (Google answers so).
+        key_refused = '{"error": {"code": 403, "message": "API key not valid. Please pass a valid API key.", "status": "INVALID_ARGUMENT"}}'
+        self.assertEqual(download_code(403, authenticated=True, text='{"error": "expired"}'), "not_found")
+        for status, text in ((401, ""), (403, key_refused)):
+            self.assertEqual(download_code(status, authenticated=True, text=text), E_AUTH)
+            self.assertNotIn(download_code(status, authenticated=True, text=text), EVER_COUNTED)
             with tempfile.TemporaryDirectory() as d:
-                a = HttpAdapter(env={}, session=_Session(status))
+                a = HttpAdapter(env={}, session=_Session(status, text))
                 with self.assertRaises(AdapterError) as e:
                     a._download("https://vendor.example/files/1", Path(d) / "o", {"x-goog-api-key": "test-NOT-A-KEY"})
                 self.assertEqual(e.exception.code, E_AUTH)
@@ -144,13 +149,87 @@ class PolicyIsTheVendorsSafetyFilterOnly(unittest.TestCase):
 
     def test_the_safety_words_rule(self):
         for text in ("Content blocked by NSFW moderation", "The prompt violates our content policy",
-                     "video description contains sensitive content", "flagged as unsafe"):
+                     "video description contains sensitive content", "Your request was rejected as a result of our safety system",
+                     "The output was flagged as NSFW. No credits were charged; repeated violations may suspend your account."):
             self.assertTrue(safety_refusal_text(text), text)
         for text in ("Your account has been blocked: payment required", "API key blocked", "case-sensitive value",
                      "Request rejected under the fair-use rate limit policy", "safety_identifier is not allowed",
-                     "the request was blocked", "high risk of timeout"):
+                     "the request was blocked", "high risk of timeout", "Inappropriate value for parameter 'size'",
+                     "Prohibited parameter combination", "Unsafe URL", "Invalid value for 'moderation'",
+                     "connection blocked by firewall policy", "see our privacy policy"):
             self.assertFalse(safety_refusal_text(text), text)
 
+
+class StructuredVerdictsPerVendor(unittest.TestCase):
+    """Round 3: 'policy' comes from each vendor's own verdict, mapped in its adapter."""
+
+    def test_kling_risk_control_is_policy(self):
+        # Kling's documented failure text for its content check; any other failure stays unavailable.
+        from unittest import mock
+
+        from modules.capabilities.base import FAILED, ProviderTask
+        from modules.capabilities.video import KlingAdapter
+
+        ad = KlingAdapter(env={"KLING_API_KEY": "test-NOT-A-REAL-KEY-0123"})
+        for msg, want in (("Failure to pass the risk control system", E_POLICY),
+                          ("internal error, please retry", E_UNAVAILABLE)):
+            with mock.patch.object(KlingAdapter, "get", return_value={"code": 0, "data": {"task_status": "failed",
+                                                                                          "task_status_msg": msg}}):
+                r = ad.poll(ProviderTask("video.kling", "kling-v2-6", "text2video/abc123"))
+            self.assertEqual((r.state, r.error.code), (FAILED, want), msg)
+
+    def test_minimax_h3_reads_all_three_content_safety_codes(self):
+        from modules.capabilities import minimax
+
+        for code in (1026, 1027, 1042):
+            self.assertEqual(minimax._CODES[code], E_POLICY, code)
+            ad = minimax.MiniMaxH3Adapter(env={"MINIMAX_API_KEY": "test-NOT-A-REAL-KEY-0123"})
+            err = ad._failure({"error": {"code": code, "message": "the request was refused"}}, "failed")
+            self.assertEqual(err.code, E_POLICY, code)
+
+    def test_a_safe_fetch_download_with_our_key_refused_is_auth(self):
+        # Google's file URI takes our key (download_headers): a revoked key there is the operator's remedy, not "the link is gone".
+        key_refused = '{"error": {"message": "API key expired. Please renew the API key.", "status": "INVALID_ARGUMENT"}}'
+        self.assertEqual(safe_fetch._download_code(401, authenticated=True), E_AUTH)
+        self.assertEqual(safe_fetch._download_code(403, authenticated=True, text=key_refused), E_AUTH)
+        self.assertEqual(safe_fetch._download_code(403, authenticated=True, text='{"error": "expired"}'), "not_found")
+        for status in (401, 403):
+            self.assertNotEqual(safe_fetch._download_code(status, text=key_refused), E_AUTH)
+
+    def test_a_safe_fetch_adapter_passes_whether_the_key_went(self):
+        from modules.capabilities import google_interactions as gi
+
+        ad = gi.GeminiNanoBananaAdapter(env={"GEMINI_API_KEY": "test-NOT-A-REAL-KEY-0123"},
+                                        session=_Session(403, '{"error": {"message": "API key not valid.", "status": "INVALID_ARGUMENT"}}'))
+        url = ad.base_url.rstrip("/") + "/files/abc:download"
+        self.assertTrue(ad.download_headers(url), "the key rides the API's own file URI")
+        with tempfile.TemporaryDirectory() as d, self.assertRaises(AdapterError) as e:
+            ad._download(url, Path(d) / "out.png")
+        self.assertEqual(e.exception.code, E_AUTH)
+
+    def test_google_reads_its_own_block_names_not_bare_words(self):
+        from modules.capabilities import google_interactions as gi
+
+        ad = gi.GeminiNanoBananaAdapter(env={"GEMINI_API_KEY": "test-NOT-A-REAL-KEY-0123"})
+
+        def code(msg):
+            return ad.vendor_error_code(400, json.dumps({"error": {"code": 400, "status": "INVALID_ARGUMENT", "message": msg}}))
+
+        for msg in ("The prompt was blocked: PROHIBITED_CONTENT", "Output blocked: recitation", "blocked by safety filters"):
+            self.assertEqual(code(msg), E_POLICY, msg)
+        # A validation message with a bare safety word is the request's shape, not Google's verdict on the content.
+        for msg in ("Invalid value at 'safety_settings[0].threshold'", "The request violates the parameter policy for 'seed'",
+                    "Requested URL is blocked", "prohibited value for aspect_ratio"):
+            self.assertNotEqual(code(msg), E_POLICY, msg)
+
+    def test_meta_reads_its_exact_policy_codes_only(self):
+        from modules.capabilities.meta import MuseImageAdapter
+
+        ad = MuseImageAdapter(env={"META_API_KEY": "test-NOT-A-REAL-KEY-0123"})
+        for err_code, counted in (("content_policy_violation", True), ("usage_policy_limit", False)):
+            with self.assertRaises(AdapterError) as e:
+                ad._images({"status": "failed", "output": [], "error": {"code": err_code, "message": "refused"}})
+            self.assertEqual(e.exception.code == E_POLICY, counted, err_code)
 
 if __name__ == "__main__":
     unittest.main()

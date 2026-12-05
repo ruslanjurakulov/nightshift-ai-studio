@@ -39,6 +39,8 @@ from pathlib import Path
 from typing import List, Optional
 
 from modules.capabilities.base import (
+    json_body,
+    safety_refusal_text,
     E_BAD_REQUEST,
     E_BAD_RESPONSE,
     E_AUTH,
@@ -82,7 +84,12 @@ def _refused(message: str, *, http_status=None, not_accepted: bool = False) -> A
 _ID = re.compile(r"^[A-Za-z0-9_.:-]{1,200}$")
 #: xAI's ``user``: "a unique identifier representing your end-user" (abuse monitoring).
 _USER = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
-_POLICY_WORDS = ("moderation", "policy", "safety", "blocked", "guideline")
+#: xAI gives a failed video no structured safety code: its documented wording for one is an invalid_argument whose message says
+#: the content was "blocked by moderation". That phrase, or the shared last-resort rule (base.safety_refusal_text), and nothing
+#: looser: a blocked URL or the privacy policy is an invalid_argument too, and since 0280 a 'policy' pauses an organization.
+#: Its synchronous refusal (HTTP 400) says the generated content "violates our usage guidelines".
+_MODERATION = re.compile(r"\bblocked by (?:our |the )?moderation\b|\bmoderation (?:block|blocked)\b"
+                         r"|\bviolates? (?:our |the )?usage guidelines\b", re.IGNORECASE)
 #: error.code of a failed video -> ours (docs.x.ai/developers/model-capabilities/video/generation).
 _VIDEO_ERRORS = {
     "invalid_argument": E_BAD_REQUEST,        # incl. "content blocked by moderation": see _failed
@@ -108,6 +115,16 @@ class _GrokBase(SafeResultMixin, HttpAdapter):
             if e.code == E_POLICY and not e.message.startswith(CHARGED):
                 raise _refused(e.message, http_status=e.http_status, not_accepted=e.not_accepted) from None
             raise
+
+    def vendor_error_code(self, status: int, text: str) -> Optional[str]:
+        """xAI's documented safety wording on a 4xx (its body has no safety code): 'policy'. Anything else: the shared reading."""
+        if 400 <= status < 500 and status not in (401, 402, 403, 404, 429):
+            body = json_body(text)
+            err = body.get("error")
+            message = err.get("message") if isinstance(err, dict) else err
+            if isinstance(message, str) and _MODERATION.search(message):
+                return E_POLICY
+        return super().vendor_error_code(status, text)
 
     def _user(self, request: CapabilityRequest) -> Optional[str]:
         return request.end_user if request.end_user and _USER.fullmatch(request.end_user) else None
@@ -150,7 +167,7 @@ class _GrokVideoTasks(_GrokBase):
             err = data.get("error") if isinstance(data.get("error"), dict) else {}
             text = self.message(err.get("message") or err.get("code") or "the vendor reported the job failed")
             code = _VIDEO_ERRORS.get(str(err.get("code") or ""), E_UNAVAILABLE)
-            if code == E_BAD_REQUEST and any(w in text.lower() for w in _POLICY_WORDS):
+            if code == E_BAD_REQUEST and (_MODERATION.search(text) or safety_refusal_text(text)):
                 return PollResult(FAILED, error=_refused(text))   # invalid_argument also carries "blocked by moderation"
             return PollResult(FAILED, error=AdapterError(code, text))
         return PollResult(PENDING, vendor_state=status)

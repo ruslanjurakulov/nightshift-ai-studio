@@ -91,8 +91,17 @@ def _image_ref(path: str) -> str:
     return path if is_url(path) else image_data_uri(path)
 
 
-def _failed(adapter: HttpAdapter, msg, default: str = E_UNAVAILABLE) -> PollResult:
+#: Kling's documented failure text for its content check: a task whose task_status_msg says it failed "to pass the risk control
+#: system". It has no structured code on a polled task (the submit's 1301 is mapped in _check), so this phrase is its verdict.
+_KLING_RISK_CONTROL = re.compile(r"\brisk[ _-]?control\b", re.IGNORECASE)
+
+
+def _failed(adapter: HttpAdapter, msg, default: str = E_UNAVAILABLE, verdict: Optional["re.Pattern"] = None) -> PollResult:
+    """A failed task: 'policy' when the vendor's own safety wording (``verdict``, per adapter) or the shared last-resort rule
+    says so, ``default`` otherwise."""
     text = adapter.message(msg) or "the vendor reported the task failed"
+    if verdict is not None and verdict.search(text):
+        return PollResult(FAILED, error=AdapterError(E_POLICY, text))
     # The one safety rule (base.safety_refusal_text): whole words, never "blocked" or "risk" alone, never an account or a rate.
     code = E_POLICY if safety_refusal_text(text) else default
     return PollResult(FAILED, error=AdapterError(code, text))
@@ -359,7 +368,7 @@ class KlingAdapter(HttpAdapter):
                 raise AdapterError(E_BAD_RESPONSE, "succeeded without a video URL")
             return PollResult(SUCCEEDED, [Output("video/mp4", url=str(url))])
         if status == "failed":
-            return _failed(self, data.get("task_status_msg") or "task failed")
+            return _failed(self, data.get("task_status_msg") or "task failed", verdict=_KLING_RISK_CONTROL)
         return PollResult(PENDING, vendor_state=status)
 
 

@@ -130,9 +130,10 @@ def checked_polling_url(url, domain: str, ports: Sequence[Optional[int]] = (None
                                            f"the key was not sent to it") from None
 
 
-def _download_code(status: int) -> str:
-    """The code for a refused DOWNLOAD: base.download_code, the one rule HttpAdapter._download reads too."""
-    return download_code(status)
+def _download_code(status: int, authenticated: bool = False, text: str = "") -> str:
+    """The code for a refused DOWNLOAD: base.download_code, the one rule HttpAdapter._download reads too. ``authenticated``: our
+    key went with it (download_headers, e.g. a Google file URI), so a 401, or a 403 naming the key, is that key refused (auth)."""
+    return download_code(status, authenticated, text)
 
 
 def _looks_like(mime: str, head: bytes) -> bool:
@@ -269,7 +270,14 @@ class SafeResultMixin:
                 if status in (301, 302, 303, 307, 308):
                     raise AdapterError(E_BAD_RESPONSE, "download: the host redirected; redirects are never followed")
                 if status >= 300:
-                    raise AdapterError(_download_code(status), f"download: HTTP {status}", http_status=status)
+                    body = ""
+                    if extra:
+                        try:
+                            body = str(getattr(resp, "text", "") or "")[:2048]
+                        except Exception:  # noqa: BLE001 - an unreadable body is no body; the status still decides
+                            body = ""
+                    raise AdapterError(_download_code(status, authenticated=bool(extra), text=body), f"download: HTTP {status}",
+                                       http_status=status)
                 try:
                     declared = int((getattr(resp, "headers", None) or {}).get("Content-Length") or 0)
                 except (TypeError, ValueError):

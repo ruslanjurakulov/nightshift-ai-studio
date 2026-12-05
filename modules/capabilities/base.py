@@ -168,14 +168,18 @@ ERROR_CODES = (E_NOT_CONFIGURED, E_AUTH, E_QUOTA, E_RATE_LIMITED, E_BAD_REQUEST,
 #: policy or a bad request — retrying those only spends or fails again.
 RETRYABLE = frozenset({E_RATE_LIMITED, E_UNAVAILABLE})
 
-#: A vendor's own words for its safety filter, matched as WHOLE words in the vendor's message (never in a parameter name: our
-#: adapters send a field called safety_identifier, and a 400 naming it is our request's shape). No bare "sensitive" (a
-#: "case-sensitive" field) and no "blocked" (an account or a key is blocked too): since 0280 a 'policy' pauses an organization.
-_SAFETY_WORDS = re.compile(r"\b(?:safety|polic(?:y|ies)|moderat\w*|nsfw|prohibited|inappropriate|unsafe|sensitive[ _-]content)\b")
-#: Words that make a message about OUR account, key, billing or rate, whatever else it says ("the fair-use rate limit policy",
-#: "your account has been blocked"): never the customer's safety refusal.
-_NOT_SAFETY_WORDS = re.compile(r"\b(?:accounts?|api[ _-]?keys?|keys?|payment|billing|credits?|quota|rate[ _-]?limit\w*|fair[ _-]?use|"
-                               r"subscription|privacy policy|retry policy)\b")
+#: LAST RESORT, for a vendor answer that carries no structured safety verdict (each adapter maps its vendor's own codes, statuses
+#: and finish reasons first). Conservative on purpose, because since 0280 a 'policy' pauses an organization: a safety word only
+#: NEXT TO what it is about ("sensitive content", "content policy", "safety system"), whole words, so a validation message about an
+#: "inappropriate value", a "prohibited parameter", an "unsafe URL", a field named moderation or safety_identifier, a "privacy
+#: policy" or a "firewall policy" is not one. No cancel words: a real refusal that also says "no credits were charged" or "your
+#: account may be suspended" is still one. A vendor that words its refusal otherwise is not counted (the safe direction).
+_SAFETY_WORDS = re.compile(
+    r"\b(?:(?:sensitive|unsafe|inappropriate|prohibited|harmful|explicit|adult|nsfw) content"
+    r"|content[ _-]?(?:polic(?:y|ies)|moderation|filter|safety|violation)"
+    r"|safety (?:systems?|filters?|reviews?|checks?|polic(?:y|ies)|guidelines?)"
+    r"|moderation (?:systems?|filters?)|flagged by (?:our |the )?moderation|blocked by (?:our |the )?moderation"
+    r"|(?:usage|acceptable use) polic(?:y|ies) violation|nsfw)\b")
 #: A vendor's structured code for a safety refusal (OpenAI's moderation_blocked / content_policy_violation, and the like).
 _SAFETY_CODES = frozenset({"moderation_blocked", "content_policy_violation", "content_filter", "content_filtered",
                            "content_moderated", "content_moderation", "safety_violation", "policy_violation", "prohibited_content",
@@ -264,10 +268,10 @@ def google_no_output_error(reason: object, what: str, message) -> "AdapterError"
 
 
 def safety_refusal_text(message: object) -> bool:
-    """Whether a vendor's MESSAGE (not its whole body) reads as its safety filter refusing the content. Whole words only, and
-    never a message about our account, key, billing or rate. Every adapter that has no structured verdict reads this one rule."""
+    """Whether a vendor's MESSAGE (not its whole body) reads as its safety filter refusing the content: the last-resort rule above,
+    for an adapter whose vendor gives no structured verdict for that failure."""
     low = str(message or "").lower()
-    return bool(_SAFETY_WORDS.search(low)) and not _NOT_SAFETY_WORDS.search(low)
+    return bool(_SAFETY_WORDS.search(low))
 
 
 def _error_code_and_message(text: str):
@@ -317,19 +321,32 @@ def classify_http(status: int, text: str = "") -> str:
     return E_UNAVAILABLE
 
 
-def download_code(status: int, authenticated: bool = False) -> str:
+#: A refused download's body that names OUR key (Google: API_KEY_INVALID, "API key not valid", "API key expired").
+_KEY_REFUSED = re.compile(r"api[ _-]?key|unauthenticated|invalid[ _-]credentials", re.IGNORECASE)
+
+
+def download_code(status: int, authenticated: bool = False, text: str = "") -> str:
     """The code for a refused DOWNLOAD of a result. A result link is a signed URL: its 4xx means the link expired or is gone (an
     expired signature answers 400 on some stores), never that our key is wrong or that the customer's request was bad. The vendor
     already made the file, so this is our fetch failing: never ``auth``, ``bad_request`` or ``policy``. Overload and server errors
     are worth another try with the same task. safe_fetch's downloader reads the same rule.
 
-    ``authenticated``: OUR key went with the request (a vendor whose file endpoint takes the API key, not a signed link). Then a
-    401/403 is that key refused: ``auth``, whose remedy is the operator's (replace the key), never "the link expired"."""
-    if authenticated and status in (401, 403):
+    ``authenticated``: OUR key went with the request (a vendor whose file endpoint takes the API key, e.g. a Google file URI). Then
+    a 401, or a 403 whose body names the key, is that key refused: ``auth``, whose remedy is the operator's (replace the key). A
+    bare 403 there is still the file gone or expired (Google answers an expired file URI so), ``not_found``."""
+    if authenticated and (status == 401 or (status == 403 and _KEY_REFUSED.search(text or ""))):
         return E_AUTH
     if status in (408, 425, 429) or status >= 500:
         return E_UNAVAILABLE
     return E_NOT_FOUND
+
+
+def _body_text(resp) -> str:
+    """At most 2 KB of a refused download's body, for download_code; never raises (a body that cannot be read is no body)."""
+    try:
+        return str(getattr(resp, "text", "") or "")[:2048]
+    except Exception:  # noqa: BLE001 - a broken stream is read as no body, the status still decides
+        return ""
 
 
 # Token shapes that must never survive into stored text even when we do not
@@ -704,7 +721,8 @@ class HttpAdapter:
                     self._download(nxt, dest, None, _hops + 1)
                     return
                 if status >= 300:
-                    raise AdapterError(download_code(status, authenticated=bool(headers)), f"download: HTTP {status}",
+                    raise AdapterError(download_code(status, authenticated=bool(headers), text=_body_text(resp)),
+                                       f"download: HTTP {status}",
                                        http_status=status)
                 with open(dest, "wb") as fh:
                     for chunk in resp.iter_content(chunk_size=1 << 16):

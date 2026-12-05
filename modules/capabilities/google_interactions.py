@@ -47,6 +47,7 @@ from typing import Dict, List, Optional
 from urllib.parse import urlsplit
 
 from modules.capabilities.base import (
+    safety_refusal_text,
     E_AUTH,
     E_BAD_REQUEST,
     E_BAD_RESPONSE,
@@ -87,8 +88,13 @@ _ID = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,199}$")
 #: whole-word phrases in GOOGLE'S OWN error text. A substring test read "harmonies" as harm and a field named "artist_id" as an
 #: artist's voice, which sent the person to the wrong remedy (rule 6). Text the MODEL wrote (lyrics, a description) is never read for
 #: them: it is the model's words, not Google's verdict.
-_POLICY_PHRASES = re.compile(r"\b(safety|policy|prohibited|blocked|violat(e|es|ed|ion|ions|ing)|harm(ful)?|copyright(ed)?|"
-                             r"recitation)\b|\bartists?'?s? voices?\b", re.IGNORECASE)
+#: Round 3 of #786 (0280 counts 'policy' against the customer): no bare 'safety', 'policy', 'prohibited', 'blocked', 'violates' or
+#: 'harm' any more, which match validation and access messages too. Google's own refusal phrases only (recitation, copyright, an
+#: artist's voice: the Lyria page's wording), plus the shared conservative rule (base.safety_refusal_text) in the code below.
+_POLICY_PHRASES = re.compile(r"\b(?:copyright(?:ed)?|recitation)\b|\bartists?'?s? voices?\b|\bharmful content\b", re.IGNORECASE)
+#: Google's block reasons as it names them inside its own error text ("The prompt was blocked: PROHIBITED_CONTENT"): the structured
+#: verdict echoed, read case-sensitively so that a lower-case word in a validation message is not one.
+_BLOCK_REASON_NAMES = re.compile(r"\b(?:SAFETY|BLOCKLIST|PROHIBITED_CONTENT|SPII|IMAGE_SAFETY|IMAGE_PROHIBITED_CONTENT|RECITATION)\b")
 #: The block reasons Google's generative APIs name in a structured field (promptFeedback.blockReason and finishReason in
 #: generateContent; the Interactions shape of a block is UNVERIFIED, so the same names are looked for in its error and metadata).
 _BLOCK_REASONS = frozenset({"SAFETY", "RECITATION", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "IMAGE_SAFETY"})
@@ -213,7 +219,7 @@ class _InteractionsBase(SafeResultMixin, HttpAdapter):
         # not a key, quota, lookup or rate answer: a 503 page about a "privacy policy", a 500 "retry policy" or a 403 "Request
         # blocked." is an outage or an access problem, and calling it the person's prompt names the wrong fix (rule 6).
         plain = name == "" and 400 <= status < 500 and status not in (401, 402, 403, 404, 429)
-        if (name in ("INVALID_ARGUMENT", "FAILED_PRECONDITION") or plain) and _POLICY_PHRASES.search(low):
+        if (name in ("INVALID_ARGUMENT", "FAILED_PRECONDITION") or plain) and (_POLICY_PHRASES.search(low) or _BLOCK_REASON_NAMES.search(str(err.get("message") or text or "")) or safety_refusal_text(low)):
             return E_POLICY
         return None
 
@@ -257,7 +263,8 @@ class _InteractionsBase(SafeResultMixin, HttpAdapter):
         err = data.get("error") if isinstance(data.get("error"), dict) else {}
         text = self.message(err.get("message") or err.get("status") or f"the vendor reported the job {data.get('status')}")
         low = text.lower()
-        if _structured_block(err) or _structured_block({k: v for k, v in data.items() if k != "error"}) or _POLICY_PHRASES.search(text):
+        if (_structured_block(err) or _structured_block({k: v for k, v in data.items() if k != "error"}) or _POLICY_PHRASES.search(text)
+                or _BLOCK_REASON_NAMES.search(text) or safety_refusal_text(text)):
             return PollResult(FAILED, error=_refused(text))
         code = E_QUOTA if any(w in low for w in _QUOTA_WORDS) else E_UNAVAILABLE
         return PollResult(FAILED, error=AdapterError(code, f"{BILLING_UNKNOWN}. {text}"))

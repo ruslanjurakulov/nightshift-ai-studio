@@ -88,7 +88,10 @@ _TYPES = {
     "server_error": E_UNAVAILABLE,
 }
 #: The trailing / ``error.code`` numbers the V2 docs show (create + query pages).
-_CODES = {1000: E_UNAVAILABLE, 1002: E_RATE_LIMITED, 1004: E_AUTH, 1008: E_QUOTA, 1026: E_POLICY, 2013: E_BAD_REQUEST}
+#: 1026, 1027 and 1042 are MiniMax's content-safety codes (input, output, and image input): the structured verdict, as video.py's
+#: v1 adapter maps them.
+_CODES = {1000: E_UNAVAILABLE, 1002: E_RATE_LIMITED, 1004: E_AUTH, 1008: E_QUOTA, 1026: E_POLICY, 1027: E_POLICY, 1042: E_POLICY,
+          2013: E_BAD_REQUEST}
 
 _DURATIONS = tuple(range(4, 16))
 

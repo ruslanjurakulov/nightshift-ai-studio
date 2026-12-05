@@ -398,7 +398,9 @@ class MuseImageAdapter(SafeResultMixin, HttpAdapter):
             err = data.get("error") if isinstance(data.get("error"), dict) else {}
             code = str(err.get("code") or "").lower()
             text = f"{UNCONFIRMED}. " + self.message(err.get("message") or code or f"the vendor reported the response {status}")
-            if code in _POLICY_CODES or "policy" in code:
+            # The vendor's own codes, exactly: a code that merely contains "policy" (a billing or usage policy) is not its safety
+            # filter, and since 0280 a 'policy' pauses an organization.
+            if code in _POLICY_CODES:
                 raise AdapterError(E_POLICY, f"{text} (the vendor's safety filter refused it)")
             if code == "rate_limit_exceeded":
                 raise AdapterError(E_RATE_LIMITED, text)
