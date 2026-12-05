@@ -468,6 +468,9 @@ ON_0139 = (*ON_0139, "0226_org_spender_everywhere.sql")
 #: 0232 (one plan per film, its turns reserved) replaces 0226's ai_chat_reserve_turn and ai_chat_plan_end and refuses to apply
 #: without them: right after it, in both lists.
 ON_0139 = (*ON_0139, "0232_ai_chat_film_plan_leases.sql")
+#: 0275 (a failure never costs a turn) replaces 0232's ai_chat_reserve_turn and ai_chat_film_plan_begin and refuses to apply without
+#: them: right after it, in both lists.
+ON_0139 = (*ON_0139, "0275_ai_chat_failure_forgiveness.sql")
 #: 0230 sits on 0208's gate: after 0208 (and everything put back after it), last.
 ON_0139 = (*(f for f in ON_0139 if f != "0230_geo_gate_allow_list.sql"), "0230_geo_gate_allow_list.sql")
 #: 0231 (cancel audit) asks for 0226's cancel_workflow_run and refuses to apply without it: after it, in both lists.
@@ -523,6 +526,8 @@ ON_0124 = ("0151_model_probe_seconds.sql", "0162_api_creative_models.sql", "0164
            "0231_cancel_audit.sql",
            # 0232 sits on 0226's ai_chat_reserve_turn and ai_chat_plan_end: out and back right after it.
            "0232_ai_chat_film_plan_leases.sql",
+           # 0275 sits on 0232's ai_chat_reserve_turn and ai_chat_film_plan_begin and 0226's ai_chat_plan_begin: right after 0232.
+           "0275_ai_chat_failure_forgiveness.sql",
            # 0218 sits on 0208's creative_price and creative_params_problem: out and back with it, after it.
            "0218_creative_prompt_limits.sql",
            # 0219 replaces 0192's and 0191's oauth_creative_* bodies and refuses to apply without 0218: last.
@@ -1717,8 +1722,9 @@ def take_off_0232(conn_or_session) -> None:
     rollback drops the film lease table (it references films, so 0166's rollback needs it gone): the rows are kept here and
     put_back_0232 writes them again, so the scenario's seeded leases survive a take-off and put-back that is committed."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
+    take_off_0275(conn)  # 0275 sits on 0232's ai_chat_reserve_turn and ai_chat_film_plan_begin, which 0232's rollback refuses
     if has_0232(conn):
-        _STASH_0232[conn.info.dbname] = conn.execute("select coalesce(jsonb_agg(to_jsonb(l)), '[]'::jsonb)::text "
+        _STASH_0232[conn.info.dbname] =conn.execute("select coalesce(jsonb_agg(to_jsonb(l)), '[]'::jsonb)::text "
                                              "from public.ai_chat_film_plan_leases l").fetchone()[0]
         text = ROLLBACK_0232.read_text(encoding="utf-8")
         conn.execute("\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;")))
@@ -1728,6 +1734,7 @@ def put_back_0232(conn_or_session) -> None:
     """0232 again, once the bodies it sits on are 0226's and 0199's (its guard refuses any other), when it is not on already."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
     if has_0232(conn):
+        put_back_0275(conn)
         return
     import sec_film_lease_0232  # the one list of the bodies 0232 replaces and relies on
 
@@ -1742,10 +1749,43 @@ def put_back_0232(conn_or_session) -> None:
                          "where exists (select 1 from public.films f where f.id = r.film_id) "
                          "and exists (select 1 from public.ai_chat_sessions x where x.id = r.session_id) on conflict (film_id) do nothing",
                          [rows])
+        put_back_0275(conn)
 
 
 #: What take_off_0232 found in the film lease table, by database (a take-off and its put-back may use two connections).
 _STASH_0232: dict = {}
+
+
+MIGRATION_0275 = MIGRATIONS / "0275_ai_chat_failure_forgiveness.sql"
+ROLLBACK_0275 = REPO / "docs" / "sql" / "rollback_0275_ai_chat_failure_forgiveness.sql"
+
+
+def has_0275(conn_or_session) -> bool:
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    return bool(conn.execute("select to_regprocedure('public.ai_chat_call_failure(uuid, text)') is not null").fetchone()[0])
+
+
+def take_off_0275(conn_or_session) -> None:
+    """0275 (a failure never costs a turn) replaces 0199's ai_chat_used and ai_chat_trial_left, 0232's ai_chat_reserve_turn and
+    ai_chat_film_plan_begin, 0226's ai_chat_plan_begin and 0261's research body. 0232's and 0226's guards and rollbacks refuse its
+    bodies, so take_off_0232 takes it off first. Its rollback drops the error_code column (the codes recorded go with it)."""
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    if has_0275(conn):
+        text = ROLLBACK_0275.read_text(encoding="utf-8")
+        conn.execute("\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;")))
+
+
+def put_back_0275(conn_or_session) -> None:
+    """0275 again, when it is not on and every body it replaces is the one it is written on (a chain that left 0232 or 0226 out
+    leaves 0275 out too, the way put_back_0232 does)."""
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    if has_0275(conn):
+        return
+    import sec_brain_m1_0275  # the one list of the bodies 0275 replaces
+
+    session = SimpleSession(conn)
+    if all(_live_md5(session, sig) == was for sig, was, _now in sec_brain_m1_0275.GUARD):
+        conn.execute(MIGRATION_0275.read_text(encoding="utf-8"))
 
 
 MIGRATION_0266 = MIGRATIONS / "0266_geo_claim_carry.sql"

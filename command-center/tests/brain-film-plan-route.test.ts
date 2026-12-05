@@ -102,7 +102,9 @@ const client = {
     }
     if (fn === "ai_chat_quota") {
       state.onQuota?.();
-      return { data: { ...state.quota, model_ref: ref("anthropic-claude-sonnet-5-5") }, error: null };
+      // As the database counts it: every turn reserved so far is used (the plan re-reads the quota after its calls, 0275).
+      const q = state.quota as { used?: unknown };
+      return { data: { ...state.quota, ...(typeof q.used === "number" ? { used: q.used + reserved } : {}), model_ref: ref("anthropic-claude-sonnet-5-5") }, error: null };
     }
     if (fn === "ai_chat_start") return state.startError ? { data: null, error: state.startError } : { data: SESSION, error: null };
     if (fn === "ai_chat_save_brief") {

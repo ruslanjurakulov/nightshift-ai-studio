@@ -15,6 +15,17 @@ export const aiChatEn = {
   researchWatching: "Your message is saved. An answer isn’t available yet. Studio checks for it while this tab is open.",
   researchCheckingOnReconnect: "Studio couldn’t confirm the send. It will check the same request when the connection is available.",
   researchAnswerUnavailable: "The earlier message is saved. This conversation has no saved answer for it.",
+  /** Why a turn got no answer (migration 0275's closed codes), by remedy. The model and its provider are never named here. */
+  failed: {
+    transient: "Nightshift AI couldn’t answer just now. Try again in a minute.",
+    timeout: "Nightshift AI took too long to answer. Try again in a minute, or ask something shorter.",
+    operator: "Nightshift AI isn’t working because of a setup problem on our side. The Nightshift team needs to check it; contact support if it continues.",
+    interrupted: "The answer was interrupted before it was saved. Ask again.",
+    unknown: "Nightshift AI couldn’t answer this message. Try again; contact support if it keeps happening.",
+    model_failing: "Too many of your recent answers failed, so Nightshift AI is paused for you for now. Try again later; contact support if it continues.",
+    model_failing_until: "Too many of your recent answers failed, so Nightshift AI is paused for you until {time}. Try again then; contact support if it continues.",
+    notCharged: "This message wasn’t counted.",
+  },
   researchContext: {
     openCurrent: "View current data",
     openCurrentContext: "for {category} (opens in a new tab)",
@@ -318,6 +329,7 @@ export const aiChatEn = {
     unavailable: "Nightshift AI could not answer right now. Try again.",
     plan_failed: "The storyboard could not be written: chapter {n} of {total} failed. Nothing was priced. Try again.",
     plan_failed_plain: "The storyboard could not be written. Nothing was priced. Try again.",
+    plan_failed_setup: "The storyboard could not be written because of a setup problem on our side. Nothing was priced. The Nightshift team needs to fix it; contact support if it continues.",
     plan_length_mismatch: "Chapter {n} of {total} did not add up to its length, even when asked again, so the storyboard was not used. Nothing was priced. Try again.",
     plan_length_mismatch_plain: "The storyboard did not add up to the length you chose, so it was not used. Nothing was priced. Try again.",
     plan_over_cap: "To be sure it can finish, writing this storyboard needs at least {needed} today, and {left}. It was not started and nothing was used. Choose a shorter film, or try again within 24 hours.",
