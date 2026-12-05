@@ -47,8 +47,10 @@ def test_not_sent_and_refused_turns_are_not_charged_to_the_plan(conn, sc):
                 call = s.value(RESERVE, [sc.alice.ai_chat_session, f"try {outcome}"])["call_id"]
                 assert s.run(FINISH, [call, outcome]).ok
             assert s.value("select public.ai_chat_quota(%s)", [sc.alice.org])["used"] == before
+            # A turn the vendor answered is charged. (0275: a vendor_error with no output is forgiven too, so the charged example is
+            # an answer the vendor was paid for: tests/security/test_sec_brain_m1_0275.py pins the vendor_error cases.)
             call = s.value(RESERVE, [sc.alice.ai_chat_session, "a real turn"])["call_id"]
-            assert s.run(FINISH, [call, "vendor_error"]).ok
+            assert s.run(FINISH, [call, "invalid_output"]).ok
             assert s.value("select public.ai_chat_quota(%s)", [sc.alice.org])["used"] == before + 1
 
 

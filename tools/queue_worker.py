@@ -288,6 +288,12 @@ def format_error(header: str, tail: Iterable[str], secrets: Iterable[str],
 
 # ── the queue (PostgREST, service key) ──────────────────────────────────────
 
+# The error codes that mean "this row will never take these receipt columns", as opposed to "try again": PostgREST's
+# unknown column (PGRST204), Postgres's undefined column (42703), a guard trigger's refusal (42501) and a check
+# constraint (23514, render_jobs_result_slug_check).
+RECEIPT_REFUSALS = frozenset({"PGRST204", "42703", "42501", "23514"})
+
+
 class QueueClient:
     """``render_jobs`` over Supabase's REST API with the service key.
 
@@ -344,21 +350,42 @@ class QueueClient:
             logger.warning("job %s: update failed (%s)", job_id, type(e).__name__)
             return None
         if r.status_code >= 300:
+            # The result columns are bookkeeping; the terminal status is not. A finish that carries them can be refused
+            # for a reason that has nothing to do with the job: a worker deployed ahead of 0270 (PGRST204 / 42703, no such
+            # column), or a guard (0189 result_slug written once, 0270 write-once receipt: 42501; a check: 23514). Left as a
+            # failed update, the job would stay "running" after its credits were captured, be re-queued, and refuse the
+            # same write again on every attempt. So shed the identity and finish: the job reads video_id NULL, "not known".
+            # Only those definite refusals: a 429, a 408 or an auth error is not about the receipt, and answers "unknown"
+            # (None) so _with_retries resends the FULL payload after its backoff instead of dropping a good receipt.
+            if 400 <= r.status_code < 500 and self._refusal_code(r) in RECEIPT_REFUSALS:
+                shed = (("result_video_id", "result_held_at") if any(k in values for k in ("result_video_id", "result_held_at"))
+                        else ("result_slug",) if "result_slug" in values else ())
+                if shed:
+                    logger.warning("job %s: the update with %s was refused (HTTP %s); finishing without it",
+                                   job_id, "/".join(shed), r.status_code)
+                    return self._patch_mine(job_id, worker_id, {k: v for k, v in values.items() if k not in shed})
             logger.warning("job %s: update failed: HTTP %s", job_id, r.status_code)
             return None
         return bool(r.json())
 
+    @staticmethod
+    def _refusal_code(r) -> str:
+        """The PostgREST / Postgres error code of a refused write, or "" when the body carries none."""
+        try:
+            body = r.json()
+        except ValueError:
+            return ""
+        return str(body.get("code") or "") if isinstance(body, dict) else ""
+
     def heartbeat(self, job_id: int, worker_id: str) -> Optional[bool]:
         return self._patch_mine(job_id, worker_id, {"heartbeat_at": _now()})
 
-    def record_result_slug(self, job_id: int, worker_id: str, slug: str) -> Optional[bool]:
-        """0189: the slug of the video this run made (render_jobs.result_slug), while the job is running and ours."""
-        return self._patch_mine(job_id, worker_id, {"result_slug": slug})
-
-    def finish(self, job_id: int, worker_id: str, status: str, error: Optional[str]) -> Optional[bool]:
-        return self._patch_mine(job_id, worker_id, {
-            "status": status, "finished_at": _now(), "heartbeat_at": _now(), "error": error,
-        })
+    def finish(self, job_id: int, worker_id: str, status: str, error: Optional[str], *,
+               result: Optional[dict] = None) -> Optional[bool]:
+        values = {"status": status, "finished_at": _now(), "heartbeat_at": _now(), "error": error}
+        if result:
+            values.update(result)
+        return self._patch_mine(job_id, worker_id, values)
 
     def release(self, job_id: int, worker_id: str, *, status: str, attempts: int,
                 error: Optional[str]) -> Optional[bool]:
@@ -938,7 +965,7 @@ class Worker:
             hold = self._open_credit_hold(job, channel_id, clean)
         except credit_rules.CreditRefused as e:
             if self._already_delivered_and_charged(job):
-                status = self._finish(job, "succeeded", None)
+                status = self._finish(job, "succeeded", None, result=self._primary_result(job))
                 # Only once the row is finished: if this write is lost too, the next attempt still
                 # needs the file to see that the video exists (else it fails a charged job).
                 if not self._row_unconfirmed:
@@ -957,17 +984,11 @@ class Worker:
         # its render stage left a video behind: main.py reports it in a result
         # file. Without one, the job fails and the hold is released.
         result_file: Optional[Path] = None
-        if (hold is not None or str(job.get("api_hold_ref") or "").strip()) and job.get("kind") == "daily":
+        paid_render = hold is not None or bool(str(job.get("api_hold_ref") or "").strip())
+        if job.get("kind") == "daily":
             result_file = self._result_path(job_id)
             result_file.unlink(missing_ok=True)
             run_env = dict(run_env, **{run_request.RESULT_FILE_ENV: str(result_file)})
-        # 0189: every video run reports its slug so get_job_status can name the video it made, a free (exempt) run too. Only a
-        # paid run's file gates the charge (video_check below); this one is read once, after success, and then removed.
-        slug_file: Optional[Path] = result_file
-        if slug_file is None and job.get("kind") == "daily":
-            slug_file = self._result_path(job_id)
-            slug_file.unlink(missing_ok=True)
-            run_env = dict(run_env, **{run_request.RESULT_FILE_ENV: str(slug_file)})
         settled = {"done": False}
 
         def settle(succeeded: bool) -> None:
@@ -980,9 +1001,7 @@ class Worker:
             outcome = self._execute(job, argv, run_env, channel_row,
                                     settle=settle if hold is not None else None,
                                     video_check=(lambda: self._run_made_video(result_file))
-                                    if result_file is not None else None,
-                                    on_success=(lambda: self._record_result_slug(job, slug_file))
-                                    if slug_file is not None else None)
+                                    if paid_render and result_file is not None else None)
             # "paused": the run stopped at its storyboard (modules/storyboard_review)
             # and waits for a person. Released in full like a failed run — planning
             # is never charged on its own; the render is paid by the hold placed
@@ -995,10 +1014,8 @@ class Worker:
             # not be finished (Supabase down for the retries), is re-queued by the stale sweep; its next
             # attempt finds the hold captured and decides from THIS file (_already_delivered_and_charged).
             # Deleting it here made that attempt fail a job the customer had already paid for.
-            if slug_file is not None and slug_file is not result_file:
-                slug_file.unlink(missing_ok=True)
             if result_file is not None:
-                if self._row_unconfirmed:
+                if paid_render and self._row_unconfirmed:
                     logger.warning("job %s: its queue row could not be finished, so %s is kept for the "
                                    "re-queued attempt", job_id, result_file.name)
                 else:
@@ -1067,21 +1084,36 @@ class Worker:
     def _result_path(self, job_id) -> Path:
         return self.repo_dir / f".run_result_{job_id}.json"
 
-    def _record_result_slug(self, job: Mapping, slug_file: Path) -> None:
-        """0189: write the slug the run reported onto its queue row (while it is still running and ours), so get_job_status can name
-        the video. Bookkeeping only: a missing file, an unreadable slug or an unreachable database leaves the job's video_id NULL
-        ("not recorded"), and never changes the job's outcome or its charge."""
+    def _primary_result(self, job: Mapping) -> Optional[dict]:
+        """Read the primary video acknowledged by this run, including the version of a mutable held row."""
+        if job.get("kind") != "daily":
+            return None
         try:
-            slug = str(json.loads(slug_file.read_text(encoding="utf-8")).get("slug") or "")
+            receipt = json.loads(self._result_path(job["id"]).read_text(encoding="utf-8"))
+            slug, video_id, held_at = receipt.get("slug"), receipt.get("video_id"), receipt.get("held_at")
+            if not (isinstance(slug, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,199}", slug)):
+                return None
+            # An older worker may have recorded a different slug before it
+            # lost this job. Its write-once slug cannot identify this attempt.
+            if job.get("result_slug") not in (None, slug):
+                return None
+            # A run that rendered but acknowledged no primary video (its held row could not be written, Supabase off)
+            # still reports its slug, as 0189 did: the Studio's run page (lib/server/run-video.ts) finds the video by it.
+            if not (isinstance(video_id, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", video_id)):
+                return {"result_slug": slug}
+            if re.fullmatch(r"run-[0-9a-f]{20}", video_id):
+                # A held id is reused by every run of the topic: only its exact held_at names this run's hold.
+                try:
+                    zoned = isinstance(held_at, str) and datetime.fromisoformat(held_at).tzinfo is not None
+                except ValueError:
+                    zoned = False
+                if not zoned:
+                    return {"result_slug": slug}
+            elif held_at is not None:
+                return {"result_slug": slug}
+            return {"result_slug": slug, "result_video_id": video_id, "result_held_at": held_at}
         except (OSError, ValueError, AttributeError):
-            logger.info("job %s: no run result to name its video", job.get("id"))
-            return
-        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,199}", slug):
-            logger.warning("job %s: the run reported a slug the queue row cannot hold; its video is not named", job.get("id"))
-            return
-        record = getattr(self.client, "record_result_slug", None)
-        if callable(record) and record(job["id"], self.worker_id, slug) is not True:
-            logger.warning("job %s: could not record the video it made; get_job_status will not name it", job.get("id"))
+            return None
 
     def _run_made_video(self, result_file: Path) -> bool:
         """True when main.py wrote its result file after the render stage and
@@ -1397,14 +1429,14 @@ class Worker:
 
     def _execute(self, job: Mapping, argv: List[str], run_env: Mapping[str, str],
                  channel_row: Mapping, settle: Optional[Callable[[bool], None]] = None,
-                 video_check: Optional[Callable[[], bool]] = None,
-                 on_success: Optional[Callable[[], None]] = None) -> str:
+                 video_check: Optional[Callable[[], bool]] = None) -> str:
         job_id = job["id"]
 
         def end(status: str, error: Optional[str], charge: bool = False) -> str:
             # Settle the job's hold (when it has one) BEFORE the queue row ends.
             return self._finish(job, status, error,
-                                before=(lambda: settle(charge)) if settle is not None else None)
+                                before=(lambda: settle(charge)) if settle is not None else None,
+                                result=self._primary_result(job) if charge else None)
 
         def ended_early(how: str, tail: List[str]) -> str:
             if how == "timeout":
@@ -1466,8 +1498,6 @@ class Worker:
                     # (nothing to deliver): failed, hold released.
                     logger.warning("job %s: the run exited 0 but its render stage left no video", job_id)
                     return end("failed", f"{render_error.NO_VIDEO_HEADER}; nothing was charged.")
-                if on_success is not None:
-                    on_success()
                 return end("succeeded", None, charge=True)
             if rc == STORYBOARD_PAUSED_EXIT:
                 # The job did what it was asked: the run is planned and waits
@@ -1628,7 +1658,8 @@ class Worker:
         return "released"
 
     def _finish(self, job: Mapping, status: str, error: Optional[str],
-                before: Optional[Callable[[], None]] = None, code: Optional[str] = None) -> str:
+                before: Optional[Callable[[], None]] = None, code: Optional[str] = None,
+                result: Optional[dict] = None) -> str:
         if before is not None:
             # The hold's settlement, ahead of the row: never raises past here.
             try:
@@ -1648,8 +1679,9 @@ class Worker:
         # Confirmed only by an explicit True (the row is terminal and ours). None (no answer) and False
         # ("no longer ours": a stale sweep re-queued it while this worker was cut off) both leave the
         # result file in place: the re-queued attempt may need it to see that this run was paid for.
+        result_arg = {"result": result} if result else {}
         self._row_unconfirmed = self._with_retries(
-            lambda: self.client.finish(job["id"], self.worker_id, status, error)) is not True
+            lambda: self.client.finish(job["id"], self.worker_id, status, error, **result_arg)) is not True
         logger.info("job %s: %s%s", job["id"], status, f" — {error.splitlines()[0]}" if error else "")
         return status
 

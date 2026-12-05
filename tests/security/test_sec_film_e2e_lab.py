@@ -200,8 +200,20 @@ class FakePostgrest:
             self.calls.append(("get", table, tuple(sorted(params))))
         if not self._IDENT.match(table):
             return Resp(404, {"code": "42P01", "message": "relation does not exist"})
+        params = dict(params)
         cols = params.pop("select", "*")
         order = params.pop("order", None)
+        # limit and offset are PostgREST's paging parameters, not column filters (has_cost reads one row with limit=1): read as
+        # a filter, every such read answered 400 here and the worker took its "cannot be read" branch on every resumed call.
+        paging, paging_vals = [], []
+        for key in ("limit", "offset"):
+            raw = params.pop(key, None)
+            if raw is None:
+                continue
+            if not str(raw).isdigit():
+                return Resp(400, {"code": "PGRST103", "message": f"{key} must be a non-negative integer"})
+            paging.append(sql.SQL(" limit %s" if key == "limit" else " offset %s"))
+            paging_vals.append(int(raw))
         sel = sql.SQL("*") if cols == "*" else sql.SQL(", ").join(sql.Identifier(x.strip()) for x in cols.split(","))
         conds, vals = [], []
         for col, spec in params.items():
@@ -220,15 +232,23 @@ class FakePostgrest:
         where = sql.SQL(" where ") + sql.SQL(" and ").join(conds) if conds else sql.SQL("")
         ob = sql.SQL("")
         if order:
-            col, _, d = order.partition(".")
-            ob = sql.SQL(" order by {} {}").format(sql.Identifier(col), sql.SQL("desc" if d == "desc" else "asc"))
-        q = sql.SQL("select coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb)::text from (select {} from public.{}{}{}) x").format(
-            sel, sql.Identifier(table), where, ob)
+            # PostgREST: order=col[.asc|.desc][.nullsfirst|.nullslast], comma-separated.
+            terms = []
+            for term in order.split(","):
+                col, *mods = term.strip().split(".")
+                if not col or any(m not in ("asc", "desc", "nullsfirst", "nullslast") for m in mods):
+                    return Resp(400, {"code": "PGRST100", "message": f"unsupported order {order}"})
+                d = "desc" if "desc" in mods else "asc"
+                n = " nulls first" if "nullsfirst" in mods else " nulls last" if "nullslast" in mods else ""
+                terms.append(sql.SQL("{} " + d + n).format(sql.Identifier(col)))
+            ob = sql.SQL(" order by ") + sql.SQL(", ").join(terms)
+        q = sql.SQL("select coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb)::text from (select {} from public.{}{}{}{}) x").format(
+            sel, sql.Identifier(table), where, ob, sql.SQL("").join(paging))
         with psycopg.connect(self.dsn, autocommit=False) as c:
             try:
                 c.execute("select set_config('request.jwt.claims', %s, true)", [json.dumps({"role": "service_role"})])
                 c.execute("set local role service_role")
-                text = c.execute(q, vals).fetchone()[0]
+                text = c.execute(q, vals + paging_vals).fetchone()[0]
                 c.commit()
             except psycopg.Error as e:
                 c.rollback()
@@ -423,6 +443,26 @@ def settled_money_holds(lab, o, sid, before_balance):
 
 
 # ── the happy path ────────────────────────────────────────────────────────────
+
+def test_the_stand_in_reads_limit_offset_and_order_as_postgrest_does_not_as_filters(lab, a):
+    """Probe on #1286: the stand-in read `limit` as a column filter, so CreativeRest.has_cost (limit=1) got HTTP 400 on every
+    resumed call and the worker always took its "cannot be read" branch. The worker's real reads must reach the real answer."""
+    fid, _seg = lab.started(a)
+    rest = lab.rest.creative
+    assert rest.has_cost(str(uuid.uuid4())) is False  # read, not refused: no row
+    scenes = lab.pg.get(f"{URL}/rest/v1/film_scenes", headers={"apikey": KEY, "Authorization": f"Bearer {KEY}"},
+                        params={"select": "position", "film_id": f"eq.{fid}", "order": "position.desc.nullslast", "limit": "1"})
+    assert scenes.status_code == 200 and len(scenes.json()) == 1
+    top = max(r[0] for r in lab.d.su("select position from public.film_scenes where film_id = %s", [fid]))
+    assert scenes.json()[0]["position"] == top
+    page = lab.pg.get(f"{URL}/rest/v1/film_scenes", headers={"apikey": KEY, "Authorization": f"Bearer {KEY}"},
+                      params={"select": "position", "film_id": f"eq.{fid}", "order": "position.asc", "limit": "1", "offset": "1"})
+    assert page.status_code == 200 and page.json() == [{"position": sorted(
+        r[0] for r in lab.d.su("select position from public.film_scenes where film_id = %s", [fid]))[1]}]
+    bad = lab.pg.get(f"{URL}/rest/v1/film_scenes", headers={"apikey": KEY, "Authorization": f"Bearer {KEY}"},
+                     params={"select": "position", "limit": "x"})
+    assert bad.status_code == 400
+
 
 @pytest.mark.parametrize("captions_mode", ["none", "sidecar", "both"])
 def test_happy_path_real_worker_makes_every_take_assembles_and_captures_exactly_the_charges(lab, a, captions_mode):

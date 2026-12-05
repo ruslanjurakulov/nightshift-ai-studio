@@ -4,7 +4,7 @@
 --
 -- What it does. Each function is undone on its own, and only from 0272's body (0248's fold) owned by postgres:
 --   creative_price  0272 on 0228 14dc7b4af8b57e8f7966c41bab81bcab -> 1a684c0853ea1851223265336c09cc85; 0272 on 0228 + 0265 8ee9d2a9e5bbaf3a38f80a887fbb5a87 -> 41f905d22c0af2b950ad856f8d8d4a7e
---   film_price      0272 c6ba82dd84f438c10f1a79e1b004a1b3 -> 0264's 4495ade87717c22ddaa4254dd27947dd
+--   film_price      0272 19ced4701e60e13d3bd0b259d1958e3a -> 0269's a790409533c05c7f2f33141d9e94982c
 -- It removes (or puts back) exactly the text 0272 changed, then checks that what remains is the base 0272 was applied to. A body
 -- that is not 0272's is left as it is, with a notice: this file never guesses at a body it did not write. A function owned by any
 -- role but postgres is refused (BR-0243-02): it was re-created outside the migrations, and its text cannot be trusted.
@@ -182,7 +182,7 @@ begin
   if who is distinct from 'postgres' then
     raise exception 'rollback 0272: film_price is owned by % (not postgres); read the live body first', who;
   end if;
-  if h is distinct from 'c6ba82dd84f438c10f1a79e1b004a1b3' then
+  if h is distinct from '19ced4701e60e13d3bd0b259d1958e3a' then
     raise notice 'rollback 0272: film_price is not 0272''s body (md5 %); nothing changed', h;
   else
     if strpos(body, new1) = 0 or strpos(body, hunk2 || anchor2) = 0
@@ -191,8 +191,8 @@ begin
     end if;
     execute replace(replace(replace(body, new1, old1), hunk2 || anchor2, anchor2), hunk3 || anchor3, anchor3);
     select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) into h from pg_proc p where p.oid = 'public.film_price(public.films)'::regprocedure;
-    if h is distinct from '4495ade87717c22ddaa4254dd27947dd' then
-      raise exception 'rollback 0272: what remains is not 0264''s film_price (md5 %)', h;
+    if h is distinct from 'a790409533c05c7f2f33141d9e94982c' then
+      raise exception 'rollback 0272: what remains is not 0269''s film_price (md5 %)', h;
     end if;
   end if;
 end
@@ -207,5 +207,5 @@ commit;
 --   select md5(regexp_replace(regexp_replace(prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) = '1a684c0853ea1851223265336c09cc85' as is_0228s,
 --          md5(regexp_replace(regexp_replace(prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) = '41f905d22c0af2b950ad856f8d8d4a7e' as is_0265s
 --     from pg_proc where oid = 'public.creative_price(uuid, text, text, jsonb)'::regprocedure;
---   select md5(regexp_replace(regexp_replace(prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) = '4495ade87717c22ddaa4254dd27947dd' as film_price_is_0264s
+--   select md5(regexp_replace(regexp_replace(prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) = 'a790409533c05c7f2f33141d9e94982c' as film_price_is_0269s
 --     from pg_proc where oid = 'public.film_price(public.films)'::regprocedure;

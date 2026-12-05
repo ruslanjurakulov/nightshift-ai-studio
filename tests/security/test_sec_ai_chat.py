@@ -409,7 +409,8 @@ def test_research_attempt_lookup_is_read_only_and_scoped_to_the_original_author(
             [tenant.org, tenant.actor.uid, session, args[2]],
         )
         with acting(conn, tenant.actor) as user:
-            assert user.value(lookup, args) == {"state": "pending", "session": session}
+            # 0275 adds why (reason) and whether the database charged it (charged).
+            assert user.value(lookup, args) == {"state": "pending", "session": session, "reason": None, "charged": True}
             assert user.value(lookup, [tenant.org, sc.bob.channel, args[2]]) is None
             assert user.value(lookup, [sc.bob.org, tenant.channel, args[2]]) is None
             assert not user.run("select outcome from public.ai_chat_calls").ok
@@ -420,11 +421,11 @@ def test_research_attempt_lookup_is_read_only_and_scoped_to_the_original_author(
 
         su.rows("update public.ai_chat_calls set outcome = 'vendor_error' where id = %s returning 1", [call])
         with acting(conn, tenant.actor) as user:
-            assert user.value(lookup, args) == {"state": "unanswered", "session": session}
+            assert user.value(lookup, args) == {"state": "unanswered", "session": session, "reason": "vendor_error", "charged": False}
         su.rows(
             "insert into public.ai_chat_messages (session_id, created_by, role, content) "
             "values (%s, %s, 'assistant', 'Saved answer') returning 1",
             [session, tenant.actor.uid],
         )
         with acting(conn, tenant.actor) as user:
-            assert user.value(lookup, args) == {"state": "answered", "session": session}
+            assert user.value(lookup, args) == {"state": "answered", "session": session, "reason": None, "charged": None}

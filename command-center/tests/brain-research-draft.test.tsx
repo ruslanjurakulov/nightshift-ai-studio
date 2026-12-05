@@ -22,6 +22,8 @@ const attemptReads: string[] = [];
 let attemptState: "not_found" | "answered" | "pending" | "unanswered" = "not_found";
 let attemptGate: Promise<void> | null = null;
 let attemptError: "unavailable" | "not_enabled" | null = null;
+/** 0275: why an unanswered first send has no answer, and whether it was charged (absent before 0275). */
+let attemptExtra: Record<string, unknown> = {};
 let listReads = 0;
 const box = () => screen.getByRole("textbox", { name: "Your message to Nightshift AI" }) as HTMLTextAreaElement;
 const send = () => screen.getByRole("button", { name: "Send" }) as HTMLButtonElement;
@@ -47,6 +49,7 @@ beforeEach(() => {
   attemptState = "not_found";
   attemptGate = null;
   attemptError = null;
+  attemptExtra = {};
   listReads = 0;
   Element.prototype.scrollIntoView = vi.fn();
   vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
@@ -72,7 +75,7 @@ beforeEach(() => {
       if (!navigator.onLine) throw new TypeError("Network unavailable");
       if (attemptGate) await attemptGate;
       if (attemptError) return json({ error: attemptError }, 503);
-      return json({ state: attemptState, session: SID });
+      return json({ state: attemptState, session: SID, ...attemptExtra });
     }
     if (url.startsWith("/api/brain/history") && url.includes(`session=${SID}`)) {
       historyReads.push(url);
@@ -414,6 +417,32 @@ describe("recovering an edited research starter", () => {
     await screen.findByText(/The earlier message is saved/);
     expect(location.search).toBe(`?brain=${SID}`);
     expect(box().value).toBe("A later edit");
+    expect(requests).toEqual([]);
+  });
+
+  // 0275 (BR on 0261): an unanswered first send used to dead-end with no cause and no way forward. With the database's reason the
+  // panel names the remedy and offers the turn's own Retry (the stored message asked again, never a second copy).
+  it("an interrupted first send says so, says it was not charged, and its Retry asks the stored message again", async () => {
+    researchSendId(scope, "My first idea", () => "first-press");
+    attemptState = "unanswered";
+    attemptExtra = { reason: "interrupted", charged: false };
+    openDraft();
+    const words = "The answer was interrupted before it was saved. Ask again. This message wasn’t counted.";
+    await screen.findByText(words);
+    expect(requests).toEqual([]);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Try again" })));
+    await waitFor(() => expect(requests).toHaveLength(1));
+    expect(requests[0]).toMatchObject({ action: "retry", session: SID });
+    expect(requests[0].text).toBeUndefined();
+  });
+
+  it("a first send that failed on our side's provider account names it and offers no Retry", async () => {
+    researchSendId(scope, "My first idea", () => "first-press");
+    attemptState = "unanswered";
+    attemptExtra = { reason: "vendor_quota", charged: false };
+    openDraft();
+    await screen.findByText(/problem on our side/);
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     expect(requests).toEqual([]);
   });
 

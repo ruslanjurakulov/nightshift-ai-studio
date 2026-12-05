@@ -6,6 +6,7 @@ import { logAudit } from "@/lib/server/audit";
 import { availabilityBlocker, coerceAdminModels, parseAvailabilityRequest } from "@/lib/models-admin";
 import { guardAdminPost } from "@/lib/server/admin-post-guard";
 import { parseJsonCapped } from "@/lib/server/json-body";
+import { databaseMfaRefuses } from "@/lib/server/database-mfa";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -64,14 +65,14 @@ export async function POST(request: Request) {
     .eq("id", input.id)
     .select("id,availability");
   if (writeError) {
-    if (writeError.code === "42501") return NextResponse.json({ error: "forbidden" }, { status: 403 });
+    if (writeError.code === "42501") return refusal(supabase);
     // A CHECK (verification, terms, unit) the row no longer meets — e.g. a sync
     // cleared its proof between the read and the write.
     if (writeError.code === "23514") return NextResponse.json({ error: "rejected" }, { status: 409 });
     return NextResponse.json({ error: "write_failed" }, { status: 502 });
   }
-  // RLS filters an UPDATE it refuses down to zero rows instead of erroring.
-  if (!Array.isArray(updated) || updated.length !== 1) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  // RLS filters an UPDATE it refuses down to zero rows instead of erroring: 0271's second-factor policy among them.
+  if (!Array.isArray(updated) || updated.length !== 1) return refusal(supabase);
 
   await logAudit({
     action: "model.availability",
@@ -79,4 +80,10 @@ export async function POST(request: Request) {
     detail: { from: current.availability, to: input.availability },
   });
   return NextResponse.json({ ok: true, id: input.id, availability: input.availability });
+}
+
+/** A refused write: 401 mfa_required when the database's second-factor gate is the reason (the screen then asks for the code). */
+async function refusal(supabase: NonNullable<Awaited<ReturnType<typeof createClient>>>) {
+  if (await databaseMfaRefuses(supabase)) return NextResponse.json({ error: "mfa_required" }, { status: 401 });
+  return NextResponse.json({ error: "forbidden" }, { status: 403 });
 }

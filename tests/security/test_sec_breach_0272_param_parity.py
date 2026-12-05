@@ -602,17 +602,18 @@ def test_a_film_of_spoken_and_unspoken_scenes_gets_each_scenes_own_refusal_and_e
 
 
 def test_a_spoken_scenes_own_resolution_decides_its_length_not_the_films(db, a):
-    """The film at 4k (no 12 s there), a spoken 12 s scene at 720p: one 12 s shot sent at 720p, which the worker takes; the film at
-    720p and the spoken scene at 4k: refused before the hold. The length is chosen and sent at the one resolution the take carries."""
+    """The film at 1080p (no 12 s there; 0269 assembles a film at 720p, 768p or 1080p only), a spoken 12 s scene at 720p: one 12 s
+    shot sent at 720p, which the worker takes; the film at 720p and the spoken scene at 1080p: refused before the hold. The length
+    is chosen and sent at the one resolution the take carries."""
     spec = {"audio_out": True, "durations_s": [6, 8, 10, 12], "resolutions": ["720p", "1080p", "4k"], "default_resolution": "720p",
-            "limits": {**_LIMITS, "durations_s_by_resolution": {"4k": [6, 8, 10]}}}
+            "limits": {**_LIMITS, "durations_s_by_resolution": {"1080p": [6, 8, 10]}}}
     with clip_sound_kept(db), spec_of(db, "vid-clip", spec):
-        fid = db.film(a, settings={**fm.SETTINGS, "resolution": "4k"},
+        fid = db.film(a, settings={**fm.SETTINGS, "resolution": "1080p"},
                       scenes=[_spoken(12, clip_params={"resolution": "720p"})])
         q, seen = _start_and_take_every_clip(db, a, fid)
         assert [(p["duration_s"], p.get("resolution")) for _k, _s, p, _ in seen] == [(12, "720p")], seen
         assert _no_worker_refusal(seen), seen
-        fid = db.film(a, settings={**fm.SETTINGS, "resolution": "720p"}, scenes=[_spoken(12, clip_params={"resolution": "4k"})])
+        fid = db.film(a, settings={**fm.SETTINGS, "resolution": "720p"}, scenes=[_spoken(12, clip_params={"resolution": "1080p"})])
         q = db.quote(a.editor, fid)
         assert fm.reasons(q) == {"dialogue_too_long_for_model"} and q["quote_id"] is None, q["refusals"]
         # No resolution anywhere: the model's default (720p) chooses, and the job carries none, so the worker reads the same default.
@@ -623,15 +624,15 @@ def test_a_spoken_scenes_own_resolution_decides_its_length_not_the_films(db, a):
 
 
 def test_a_resolution_change_after_the_quote_cannot_start_the_old_quote(db, a):
-    """Quoted 12 s at 720p, then the film moved to 4k (where 12 s is not made): the old quote is film_changed at start (the version),
+    """Quoted 12 s at 720p, then the film moved to 1080p (where 12 s is not made): the old quote is film_changed at start (the version),
     and the new quote is refused. Nothing is held either way."""
     spec = {"audio_out": True, "durations_s": [6, 8, 10, 12], "resolutions": ["720p", "1080p", "4k"], "default_resolution": "720p",
-            "limits": {**_LIMITS, "durations_s_by_resolution": {"4k": [6, 8, 10]}}}
+            "limits": {**_LIMITS, "durations_s_by_resolution": {"1080p": [6, 8, 10]}}}
     with clip_sound_kept(db), spec_of(db, "vid-clip", spec):
         fid = db.film(a, settings={**fm.SETTINGS, "resolution": "720p"}, scenes=[_spoken(12)])
         old = db.quote(a.editor, fid)
         assert old["quote_id"] is not None, old["refusals"]
-        db.save(a.editor, fid, db.version(fid), {"resolution": "4k"})
+        db.save(a.editor, fid, db.version(fid), {"resolution": "1080p"})
         with pytest.raises(psycopg.Error, match="film_changed|edited after this quote"):
             db.start(a.admin, fid, old["quote_id"])
         q = db.quote(a.editor, fid)

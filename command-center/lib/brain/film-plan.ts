@@ -51,7 +51,8 @@ export interface FilmPlanSource {
 
 /** The chapters a project's storyboard is planned in: ids and lengths that add up to `target` exactly, each at least one scene. */
 export function filmChapters(target: number): { id: string; seconds: number }[] | null {
-  if (!Number.isInteger(target) || target < FILM.sceneMin) return null;
+  // Never more than the assembly renders (0269): a stored conversation may still carry a 900 or 1200 s target from before.
+  if (!Number.isInteger(target) || target < FILM.sceneMin || target > FILM.targetMax) return null;
   const n = Math.min(CAP.chapters, Math.max(1, Math.round(target / FILM_CHAPTER_SECONDS)));
   if (Math.floor(target / n) < FILM.sceneMin) return null;
   // The remainder goes to the first chapters: the lengths add up to the target, never rounded away.

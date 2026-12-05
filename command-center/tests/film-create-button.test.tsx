@@ -246,6 +246,19 @@ describe("FilmCreateButton", () => {
     expect(startRemedy("style_needs_description")).toBe("fix_and_requote");
   });
 
+  it("0269: a project over 10 minutes says its own length against the limit, and a resolution refusal names the field", () => {
+    mount(q({ priced: false, total: null, quote_id: null, startable: false, planned_seconds: 615,
+              refusals: [{ line: "assembly", reason: "film_too_long" }] }));
+    const line = screen.getByTestId("film-create-reasons").textContent ?? "";
+    expect(line).toContain(k.unpriced.film_too_long);
+    expect(line).toContain("10:15 of max 10:00");
+    expect(startRemedy("film_too_long")).toBe("fix_and_requote");
+    expect(k.unpriced.film_output_format).toContain("Output resolution");
+    // A paused film over the limit can only be archived: its own sentence, never "fix it and check again".
+    expect(startRemedy("film_too_long_to_finish")).toBe("none");
+    expect(k.unpriced.film_too_long_to_finish).toMatch(/Archive/);
+  });
+
   describe("fixHref: a refusal fixed in the project links to the editor first (S1: Check again alone loops)", () => {
     const FIX = "/synthetic-channel/studio?film=synthetic";
     const withFix = (quote: FilmQuote, fixHref?: string) =>

@@ -110,6 +110,25 @@ describe("read-only recovery of a first send", () => {
     expect(missing.status).toBe(503);
     expect(await missing.json()).toEqual({ error: "not_enabled" });
   });
+
+  // 0275: why an unanswered first send has no answer, so the panel can name the remedy and offer a Retry that is free.
+  it.each([
+    [{ state: "unanswered", session: S1, reason: "timeout", charged: false }, { state: "unanswered", session: S1, reason: "timeout", charged: false }],
+    [{ state: "unanswered", session: S1, reason: "interrupted", charged: false }, { state: "unanswered", session: S1, reason: "interrupted", charged: false }],
+    [{ state: "unanswered", session: S1, reason: "vendor_auth", charged: false }, { state: "unanswered", session: S1, reason: "vendor_auth", charged: false }],
+    // A billed failure: the database charged it, and the panel will not say otherwise.
+    [{ state: "unanswered", session: S1, reason: "vendor_error", charged: true }, { state: "unanswered", session: S1, reason: "vendor_error", charged: true }],
+    // A word the panel has no copy for (or text that is not a code) is dropped, never shown.
+    [{ state: "unanswered", session: S1, reason: "Error: boom at 10.0.0.1", charged: false }, { state: "unanswered", session: S1, charged: false }],
+    // Answered or pending carry neither: there is nothing to explain.
+    [{ state: "answered", session: S1, reason: null, charged: null }, { state: "answered", session: S1 }],
+    [{ state: "pending", session: S1, reason: null, charged: true }, { state: "pending", session: S1 }],
+    // Before 0275: state and session only, as before.
+    [{ state: "unanswered", session: S1 }, { state: "unanswered", session: S1 }],
+  ])("research reasons: %j → %j", async (row, want) => {
+    s.attempt.mockResolvedValue({ data: row, error: null });
+    expect(await (await get("?channel=c1&attempt=press-first")).json()).toEqual(want);
+  });
 });
 
 describe("who may ask", () => {
@@ -229,6 +248,20 @@ describe("opening one", () => {
     const body = await res.json();
     expect(body.session.step).toBe("proposing");
     expect(body.messages.map((m: { content: string }) => m.content)).toEqual(["A heist", "Here are three ideas"]);
+  });
+
+  it("answers the same size with 40 stored character sheets and a film link as without (0276: the view never draws them)", async () => {
+    const brief = { version: 1, kind: "short", title: "T", scenes: [{ id: "s1", title: "a" }] };
+    s.one = stored({ brief });
+    const plain = await (await get(`?channel=c1&session=${S1}`)).text();
+    const views = ["front", "side", "back"].map((v) => ({ view: v, prompt: "p".repeat(1450), asset_id: null, status: "approved", job_id: null, attempt: 0 }));
+    const sheets = Array.from({ length: 40 }, (_, i) => ({ character_id: `c${i}`, stage: null, views }));
+    s.one = stored({ brief: { ...brief, ref_sheets: sheets, film_link: { film_id: S2, scenes: [{ brief: "s1", film: S3 }] } } });
+    const res = await get(`?channel=c1&session=${S1}`);
+    const heavy = await res.text();
+    expect(res.status).toBe(200);
+    expect(heavy.length).toBe(plain.length);
+    expect(JSON.parse(heavy).brief).toEqual(brief);
   });
 
   it("reopens the recorded assistant snapshot without accepting extra fields or research on a user's message", async () => {

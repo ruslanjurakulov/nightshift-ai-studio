@@ -9,7 +9,7 @@ import { pluralText } from "@/lib/plural";
 import { refreshCredits } from "@/lib/credits-live";
 import { filmErrorFromResponse, newIdempotencyKey, type FilmError } from "@/lib/films";
 import { assembleLabel, coerceQuote, coerceStart, startOnce, type FilmQuote, type StartOutcome } from "@/lib/studio/timeline";
-import { startRemedy } from "@/lib/studio/useFilmStart";
+import { quoteLineText, startRemedy } from "@/lib/studio/useFilmStart";
 import { supportHref } from "@/lib/legal";
 
 /** Line refusals of quote_film (0218, 0272) that name their own fix; each has a sentence in lib/i18n `creative.errors`. */
@@ -19,7 +19,7 @@ type Phase =
   | { at: "idle" }
   | { at: "quoting" }
   | { at: "quoted"; quote: FilmQuote }
-  | { at: "unpriced"; error?: FilmError; refusal?: string | null }
+  | { at: "unpriced"; error?: FilmError; refusal?: string | null; quote?: FilmQuote }
   | { at: "confirm"; quote: FilmQuote }
   | { at: "starting"; quote: FilmQuote }
   | { at: "started"; replayed: boolean }
@@ -147,7 +147,7 @@ export function AssemblePanel({
       if (starter.busy) return;
       quoteRef.current = q;
       starter.reset();
-      setPhase(q.priced ? { at: "quoted", quote: q } : { at: "unpriced", refusal: q.refusal });
+      setPhase(q.priced ? { at: "quoted", quote: q } : { at: "unpriced", refusal: q.refusal, quote: q });
     } catch {
       if (stale()) return;
       setProblem("quoteFailed");
@@ -225,6 +225,13 @@ export function AssemblePanel({
     (phase.at === "refused" && startRemedy(phase.reason) === "none");
 
   const statusWord = (filmStudioStrings(locale).status as Record<string, string>)[status] ?? status;
+  const unpricedText =
+    phase.at === "unpriced" && phase.refusal ? quoteLineText(phase.refusal, { create: c.create, startFailed: c.startFailed }, phase.quote ?? null) : null;
+  const fixLink = (
+    <Link href={path(`/create/projects/${encodeURIComponent(filmId)}`)} data-testid="assemble-open-project">
+      {c.create.openToFix}
+    </Link>
+  );
   let note: React.ReactNode = null;
   if (!editable && phase.at !== "started") note = fmt(c.notEditable, { status: statusWord });
   else if (problem === "notEditableNow") note = fmt(c.notEditable, { status: statusWord });
@@ -232,7 +239,11 @@ export function AssemblePanel({
   // 0218: a scene line the person can fix (a prompt too long for its model, a negative prompt or a seed the model does not take)
   // says what to change, never "can't be worked out right now".
   else if (phase.at === "unpriced" && phase.refusal && (FIXABLE_LINE_REFUSALS as readonly string[]).includes(phase.refusal))
-    note = t.creative.errors[phase.refusal as (typeof FIXABLE_LINE_REFUSALS)[number]];
+    note = <>{t.creative.errors[phase.refusal as (typeof FIXABLE_LINE_REFUSALS)[number]]} {fixLink}</>;
+  // Any other line with its own sentence (0269's length and output format among them) is said as FilmCreateButton says it, with the
+  // way to the project when the person fixes it there: "pricing is not live" was false for those, and pressing again only looped.
+  else if (phase.at === "unpriced" && unpricedText)
+    note = startRemedy(phase.refusal ?? "") === "fix_and_requote" ? <>{unpricedText} {fixLink}</> : unpricedText;
   else if (phase.at === "unpriced") note = <><b>{c.noPrice}</b> {c.noPriceBody}</>;
   else if (phase.at === "quoted" && blocked.length) note = blocked.map((b) => c.blocked[b]).join(" ");
   else if (phase.at === "quoted" && !q?.mayStart) note = c.notAdmin;

@@ -229,6 +229,7 @@ export const studioTimelineUz: StudioTimelineDictionary = {
     chooseAnother: "Boshqa model tanlash",
     clipModelNeeded: "Kliplarni yaratish uchun video model kerak. Loyihani ochib, model tanlang. Roʻyxat boʻsh boʻlsa, sahnalar rejangiz saqlangan. Keyinroq yana tekshirishingiz mumkin.",
     providerDown: "Bu loyiha qatoriga kerakli model hozir mavjud emas. Nightshift boshqa modelni qoʻymaydi: keyinroq urinib koʻring yoki loyihada boshqa model tanlang.",
+    filmLength: "{planned} / koʻpi bilan {max}",
     unpriced: {
       model_not_set: "Sahnada model tanlanmagan. Uni loyihada tanlang.",
       prompt_missing: "Sahnada rasm tavsifi yoʻq. Uni loyihada yozing.",
@@ -238,6 +239,9 @@ export const studioTimelineUz: StudioTimelineDictionary = {
       scene_too_long_for_model: "Sahna modeli yarata oladiganidan uzunroq. Uni qisqartiring yoki boshqa model tanlang.",
       // 0272: a spoken scene is one shot (0264), so "more shots" is no fix; these two are.
       dialogue_too_long_for_model: "Replikali sahna bitta kadr boʻladi va u klip modeli shu oʻlchamda yaratadiganidan uzunroq. Loyihada sahna davomiyligini qisqartiring yoki shu oʻlchamda uzunroq klip yaratadigan klip modelini tanlang va narxni qayta soʻrang.",
+      film_too_long: "Sahnalar jami 10 daqiqadan uzun, film esa koʻpi bilan 10 daqiqa boʻlishi mumkin. Loyihada sahnalarni qisqartiring.",
+      film_output_format: "Loyiha sozlamalaridagi «Film chiqish aniqligi» maydonida 720p, 768p yoki 1080p ni tanlang.",
+      film_too_long_to_finish: "Toʻxtatilgan bu loyiha sahnalari 10 daqiqalik chegaradan uzun, kliplar yaratilgandan keyin esa ularni oʻzgartirib boʻlmaydi, shuning uchun uni yakunlab boʻlmaydi. Uni arxivlang — yaratilgan kliplar kutubxonada qoladi.",
       prompt_too_long: "Sahna tavsifi, uning replikalari hamda uslub toʻplami va @personajlar tavsiflari bilan birga, modeli qabul qiladiganidan uzunroq. Ulardan birini narxda koʻrsatilgan belgilar soniga qisqartiring yoki boshqa model tanlang.",
       negative_prompt_not_supported: "Sahnada uning modeli qabul qilmaydigan «nimadan qochish» matni bor. Uni olib tashlang yoki boshqa model tanlang.",
       prompt_required: "Sahna modeliga harakat tavsifi kerak. Uni loyihada yozing yoki boshqa model tanlang.",

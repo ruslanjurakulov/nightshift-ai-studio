@@ -52,13 +52,13 @@
 -- its own result on a replay). Both functions must be owned by postgres (BR-0243-02: a body re-created by another role is drift).
 --   creative_price, base A (0228)          before 1a684c0853ea1851223265336c09cc85, after 14dc7b4af8b57e8f7966c41bab81bcab
 --   creative_price, base B (0228 + 0265)   before 41f905d22c0af2b950ad856f8d8d4a7e, after 8ee9d2a9e5bbaf3a38f80a887fbb5a87
---   film_price (0264, on 0239)             before 4495ade87717c22ddaa4254dd27947dd, after c6ba82dd84f438c10f1a79e1b004a1b3
+--   film_price (0269, on 0264)             before a790409533c05c7f2f33141d9e94982c, after 19ced4701e60e13d3bd0b259d1958e3a
 --   The live order is 0265 ("operator preview priced by picture size", on 0228's creative_price), then this file: base B. Base A (0228
 --   alone) is accepted too, for a database without 0265; 0265's own guard reads 0228's exact body, so it never goes on after 0272.
---   film_price's base is 0264's (a scene's own sound and its lines: 0239's body plus three marked hunks, live since 2026-12-05);
---   0239's body alone is no longer a live base and is refused. 0264's hunks and these compose: a dialogue scene's clip is priced
---   through the same length choice, and only its prompt differs. 0277 replaces film_check_model only.
--- NUMBER. 0272 (assigned by Atlas for stream S9). Needs 0228's creative_price (on 0224), 0265's on it where live, and 0264's film_price (on 0239's).
+--   film_price's base is 0269's (Film output preflight, live: 0264's body plus one marked hunk at the assembly line, which none of
+--   this file's anchors touches); 0264's body alone is no longer a live base and is refused. 0264's hunks and these compose: a
+--   dialogue scene's clip is priced through the same length choice, and only its prompt differs. 0277 replaces film_check_model only.
+-- NUMBER. 0272 (assigned by Atlas for stream S9). Needs 0228's creative_price (on 0224), 0265's on it where live, and 0269's film_price (on 0264's).
 -- Backslash-free: this file contains no backslash. Each hunk is text put into the body pg_get_functiondef returns (0259's and 0260's
 --   technique), so the regexes already in those bodies are never retyped; the blank class is built with chr().
 -- Rollback: docs/sql/rollback_0272_param_parity.sql (owner-applied; takes the hunks out and checks each base md5).
@@ -78,7 +78,7 @@ begin
   if to_regprocedure('public.creative_price(uuid, text, text, jsonb)') is null
      or to_regprocedure('public.credits_per_unit_now(text)') is null
      or to_regprocedure('public.film_price(public.films)') is null then
-    raise exception '0272 needs 0228''s creative_price (on 0224) and 0264''s film_price: apply them first';
+    raise exception '0272 needs 0228''s creative_price (on 0224) and 0269''s film_price: apply them first';
   end if;
   select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')),
          pg_get_userbyid(p.proowner)
@@ -95,8 +95,8 @@ begin
   if who is distinct from 'postgres' then
     raise exception '0272 found a film_price() owned by % (not postgres): it was re-created outside the migrations; read the live body first', who;
   end if;
-  if h <> all (array['4495ade87717c22ddaa4254dd27947dd', 'c6ba82dd84f438c10f1a79e1b004a1b3']) then
-    raise exception '0272 found a film_price() that is neither 0264''s body nor 0272''s (md5 %): read the live body first', h;
+  if h <> all (array['a790409533c05c7f2f33141d9e94982c', '19ced4701e60e13d3bd0b259d1958e3a']) then
+    raise exception '0272 found a film_price() that is neither 0269''s body nor 0272''s (md5 %): read the live body first', h;
   end if;
 end $$;
 
@@ -286,7 +286,7 @@ begin
   select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')),
          pg_get_userbyid(p.proowner)
     into h, who from pg_proc p where p.oid = 'public.film_price(public.films)'::regprocedure;
-  if h is distinct from 'c6ba82dd84f438c10f1a79e1b004a1b3' or who is distinct from 'postgres' then
+  if h is distinct from '19ced4701e60e13d3bd0b259d1958e3a' or who is distinct from 'postgres' then
     raise exception '0272 end state: film_price is not 0272''s body, owned by postgres (md5 %, owner %)', h, who;
   end if;
   for r in select * from unnest(array['anon', 'authenticated', 'service_role']) role_ loop
@@ -308,7 +308,7 @@ end $$;
 --     (select md5(regexp_replace(regexp_replace(prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g'))
 --        from pg_proc where oid = 'public.creative_price(uuid,text,text,jsonb)'::regprocedure) in ('14dc7b4af8b57e8f7966c41bab81bcab', '8ee9d2a9e5bbaf3a38f80a887fbb5a87') as price_is_0272s,
 --     (select md5(regexp_replace(regexp_replace(prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g'))
---        from pg_proc where oid = 'public.film_price(public.films)'::regprocedure) = 'c6ba82dd84f438c10f1a79e1b004a1b3' as film_price_is_0272s,
+--        from pg_proc where oid = 'public.film_price(public.films)'::regprocedure) = '19ced4701e60e13d3bd0b259d1958e3a' as film_price_is_0272s,
 --     (select position('-- 0272 (parameter parity' in prosrc) > 0 from pg_proc
 --       where oid = 'public.creative_price(uuid,text,text,jsonb)'::regprocedure) as hunk_is_in,
 --     (select pg_get_userbyid(proowner) = 'postgres' from pg_proc where oid = 'public.film_price(public.films)'::regprocedure) as owned,
