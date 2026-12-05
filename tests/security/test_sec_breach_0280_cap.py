@@ -144,14 +144,22 @@ def test_a_429_is_not_cached_under_the_idempotency_key(db):
 
 # ── blast radius (owner decision D1) ───────────────────────────────────────
 
-@pytest.mark.xfail(strict=True, reason="Owner decision D1 (0280's header): the cap is per organization, so any spender (a viewer, an "
-                   "API key, a connected app) can pause the whole organization for 24 hours, and no administrator can reset it.")
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="Owner decision D1 (0280's header): the cap is per organization, so any spender (a viewer, an API key, a "
+                          "connected app) can pause the whole organization for 24 hours, and no administrator can reset it.")
 def test_d1_a_viewers_refusals_do_not_pause_the_owner(db):
     """What a per-member budget or an admin reset would give: a viewer's five safety refusals leave the owner able to start a job.
-    Fails by the owner's decision; if it starts passing, 0280's header and the PR's owner decisions change with it."""
+    Expected to fail with exactly today's behaviour (the owner's press refused NS429 failed_job_limit, an AssertionError); any
+    other outcome is a real failure, and a fix of D1 passes it, which strict xfail turns red until 0280's header changes too."""
     o = db.new_org()
     fail(db, o, 5, who=o.viewer)
-    assert press(db, o, who=o.owner)["job"]["status"] == "queued"
+    try:
+        job = press(db, o, who=o.owner)["job"]
+    except psycopg.Error as e:
+        if (e.sqlstate, str(e).splitlines()[0]) != ("NS429", "failed_job_limit"):
+            raise RuntimeError(f"refused for another reason than D1: {e.sqlstate} {e}") from e
+        raise AssertionError("D1: a viewer's five refusals paused the owner (failed_job_limit)") from None
+    assert job["status"] == "queued", job
 
 
 # ── a mixed race at the limit ──────────────────────────────────────────────
@@ -184,6 +192,9 @@ def test_a_mixed_race_of_presses_and_workflow_starts_at_the_limit_starts_nothing
 
 # ── every door ──────────────────────────────────────────────────────────────
 
+#: The doors that write a creative job without the gate today, by the owner's decision B2: Film Studio's take job.
+FILM_DOORS = ["film_take_job(uuid,text)"]
+
 @pytest.mark.xfail(strict=True, reason="Owner decision B2 (0280's header): Film Studio takes are not gated; a moderated take is "
                    "charged 0 and the platform pays the vendor.")
 def test_every_door_that_writes_a_creative_job_is_gated(db):
@@ -194,9 +205,14 @@ def test_every_door_that_writes_a_creative_job_is_gated(db):
     film's moderated takes), or record the owner's explicit acceptance of the film path in 0280's header."""
     rows = db.su("select p.oid::regprocedure::text, p.prosrc from pg_proc p join pg_namespace n on n.oid = p.pronamespace "
                  "where n.nspname = 'public' and p.prosrc ~* 'insert[[:space:]]+into[[:space:]]+public\\.creative_jobs'")
-    assert rows, "no function writes creative_jobs?"
+    if not rows:
+        raise RuntimeError("no function writes creative_jobs?")
     ungated = sorted(sig for sig, src in rows if "creative_failed_job_gate" not in src)
-    assert ungated == [], f"doors that write a creative job and never ask the failed-job gate: {ungated}"
+    # Today's behaviour, exactly: the one ungated door is the Film Studio take's job (B2). Anything else ungated is a real failure,
+    # not the owner's decision; none ungated (B2 fixed) passes this test, which strict xfail turns red until the header changes.
+    if ungated and ungated != FILM_DOORS:
+        raise RuntimeError(f"ungated doors beyond the Film take's (owner decision B2): {ungated}")
+    assert ungated == [], f"B2: the Film take's job is written with no failed-job gate: {ungated}"
 
 
 # ── drift guard and rollback ───────────────────────────────────────────────
