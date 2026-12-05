@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { splitLocalePath } from "@/lib/i18n/locale-path";
 import robots from "@/app/robots";
 import sitemap from "@/app/sitemap";
 import { gateDecision, isPublicPath } from "@/lib/public-paths";
@@ -19,7 +20,7 @@ describe("robots.txt, sitemap.xml and llms.txt", () => {
     const urls = sitemap().map((e) => e.url);
     expect(urls[0]).toBe("https://nightshift.example/");
     for (const u of urls) {
-      const path = new URL(u).pathname;
+      const { path } = splitLocalePath(new URL(u).pathname);
       expect(u.startsWith("https://nightshift.example/")).toBe(true);
       expect(isPublicPath(path)).toBe(true);
       expect(path).not.toMatch(/^\/(login|signup|auth|welcome|api)/);

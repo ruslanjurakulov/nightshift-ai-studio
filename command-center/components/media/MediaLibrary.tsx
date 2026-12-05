@@ -134,6 +134,7 @@ export function MediaLibrary({
   aiTools = null,
   aiModels = null,
   imageEditor = false,
+  noSigningHint = null,
 }: {
   orgId: string;
   /** The AI tools sold here (lib/server/ai-tools); null = not known. Drives the tiles' "Improve with AI". */
@@ -142,6 +143,8 @@ export function MediaLibrary({
   aiModels?: readonly StudioModel[] | null;
   /** NIGHTSHIFT_IMAGE_EDITOR as the server read it; passed on to the viewer's "Edit" link. Default off. */
   imageEditor?: boolean;
+  /** The operator's sentence naming the signing variable (lib/server/config-hints.ts), or null for the dictionary's. */
+  noSigningHint?: string | null;
   initial?: MediaLibraryData | null;
   /** The view named by the address (?kind=&q=&sort=), read on the server so the first paint already has it. */
   initialView?: LibraryView;
@@ -1095,7 +1098,7 @@ export function MediaLibrary({
           )}
         </div>
         {!canUpload && <p className="m-0 text-xs leading-relaxed text-[var(--color-muted)]">{tm.noHost}</p>}
-        {canUpload && !data.host.signing && <p className="m-0 text-xs leading-relaxed text-[var(--color-muted)]">{tm.noSigning}</p>}
+        {canUpload && !data.host.signing && <p className="m-0 text-xs leading-relaxed text-[var(--color-muted)]">{noSigningHint ?? tm.noSigning}</p>}
         {error && (
           <p role="alert" className="m-0 text-sm text-[var(--color-fail)]">
             {error}

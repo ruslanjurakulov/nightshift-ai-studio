@@ -1,4 +1,5 @@
 import { getDictionary } from "@/lib/i18n/server";
+import { configHints } from "@/lib/server/config-hints";
 import { fmt } from "@/lib/i18n";
 import { requireOwnerConsole } from "@/lib/server/owner-console";
 import { loadModelsHub } from "@/lib/server/models-hub";
@@ -25,7 +26,7 @@ export const dynamic = "force-dynamic";
  */
 export default async function OwnerModelsHub() {
   await requireOwnerConsole();
-  const { t } = await getDictionary();
+  const { t, locale } = await getDictionary();
   const h = t.modelsHub;
   const head = { title: t.ownerConsole.sections.models.title, subtitle: t.ownerConsole.sections.models.subtitle };
   const load = await loadModelsHub();
@@ -84,7 +85,9 @@ export default async function OwnerModelsHub() {
           </StateBlock>
         </div>
       )}
-      <ModelsHub doc={doc} />
+      {/* The page is the owner's (requireOwnerConsole above), so the server switches' variable names may be handed down; the shared
+          dictionary says the same in plain words for anyone else's bundle. */}
+      <ModelsHub doc={doc} hints={configHints(locale)?.modelsHub ?? null} />
     </OwnerPage>
   );
 }
