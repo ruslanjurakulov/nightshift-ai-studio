@@ -5,7 +5,7 @@
                 share of the YouTube quota one workspace may spend. 0289 gates it (NS401 after the existing 42501).
 
 The round's other findings went elsewhere: the money and catalogue writes (BR-1289-01, -05) to 0271 (#1015), the operator
-channel's credential and the OAuth routes (BR-1289-02a, -02b, -03) to 0292
+channel's credential and the OAuth routes (BR-1289-08, -02, -07, -03, -06) to 0292
 (tests/security/test_sec_breach_channel_creds_aal_0292.py on its own branch).
 """
 

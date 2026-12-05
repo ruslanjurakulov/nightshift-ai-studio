@@ -15,7 +15,7 @@
 --   None of the six admitted the service key or a call with no JWT, and none is widened to one.
 -- NOT HERE. The money and catalogue writes of BR-1286-03 (grant_credits, api_adjust_balance, set_friend_invite_settings and
 --   the price, billing, model and plan tables) are 0271 (#1015). The operator channel's credential and the OAuth routes
---   (store_operator_channel_token, revoke_channel_token, set_channel_credential; BR-1289-02a/02b/03) are 0292.
+--   (store_operator_channel_token, revoke_channel_token, set_channel_credential; BR-1289-08/02/07, OAuth BR-1289-03/06) are 0292.
 -- THE GATE OFF. admin_aal_ok() answers true to everyone while admin_aal2_required is false (the default, and the break-glass),
 --   to a caller with no user id, and to an owner or admin with no verified factor: nothing changes for them.
 -- LIVE BODY. Each is defined once in the chain (0199, 0081, 0090; no later file replaces it). The md5s (prosrc, white space

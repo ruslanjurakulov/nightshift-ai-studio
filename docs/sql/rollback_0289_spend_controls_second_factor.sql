@@ -124,7 +124,9 @@ $h$, '');
                       and p.proconfig = array['search_path=public, pg_temp'])
        or not has_function_privilege('authenticated', to_regprocedure(pair[1]), 'EXECUTE')
        or has_function_privilege('anon', to_regprocedure(pair[1]), 'EXECUTE')
-       or has_function_privilege('service_role', to_regprocedure(pair[1]), 'EXECUTE') then
+       or has_function_privilege('service_role', to_regprocedure(pair[1]), 'EXECUTE')
+       or exists (select 1 from pg_proc p, aclexplode(p.proacl) a
+                   where p.oid = to_regprocedure(pair[1]) and a.grantee = 0) then
       raise exception 'rollback 0289 end state: % lost its owner, setting or grants', pair[1];
     end if;
   end loop;

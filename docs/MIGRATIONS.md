@@ -3968,8 +3968,8 @@ quota ceiling and one workspace's share of it (0081's `set_inbox_quota_ceiling`,
   `api_adjust_balance`, `set_friend_invite_settings`, and the write policies of `credit_prices`, `api_prices`,
   `model_registry`, `provider_billing_settings`, `provider_topups`, `plans`, `plan_entitlements`, `entitlement_keys`,
   `credit_lot_policies`) are 0271 (#1015, `0271_legacy_finance_mfa.sql`), which merges first. The operator channel's
-  credential and the OAuth routes (`store_operator_channel_token`, `revoke_channel_token`, `set_channel_credential`; BR-1289-02a,
-  -02b, -03, -06) are 0292, a later PR.
+  credential and the OAuth routes (`store_operator_channel_token`, `revoke_channel_token`, `set_channel_credential`; BR-1289-08, -02,
+  -07, -03, -06) are 0292, a later PR.
 - **The gate off** (the default, and 0107's break-glass) answers `admin_aal_ok()` true to everyone; so does an owner or admin
   with no verified factor (0107's lockout rule). Nothing changes for them.
 - **Live bodies.** Each is defined once in the chain (0199, 0081, 0090); the md5s (prosrc, white space folded) were read live
