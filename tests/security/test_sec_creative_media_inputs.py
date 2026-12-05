@@ -120,6 +120,13 @@ def asset(d, org, kind, mime, provenance=None):
     return aid
 
 
+def attach_image_output(db, job, worker, org):
+    """The generated image registered and attached by a worker before success."""
+    aid = asset(db, org, "image", "image/png", {"job_id": job})
+    assert svc(db, "select public.attach_creative_job_assets(%s,%s,%s::uuid[])", [job, worker, [aid]])[0][0]
+    return aid
+
+
 def err(fn):
     with pytest.raises(psycopg.Error) as e:
         fn()
