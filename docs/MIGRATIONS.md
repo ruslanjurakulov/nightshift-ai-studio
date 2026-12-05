@@ -50,7 +50,7 @@ The Supabase integration applies merged migrations itself, in its own transactio
 - **The guard first.** The prerequisite checks (`to_regprocedure(...) is null`, ...) are the first statements.
 - **Everything after the guard is idempotent.** Running the file again must be a no-op, never an error and never a second
   patch: `create table if not exists`, `add column if not exists`, `create or replace trigger`, a constraint added only when
-  missing (and validated only while it is not), seed rows `on conflict do nothing`, grants restated. A function patched by an
+  missing (left NOT VALID when a VALIDATE would only rescan, under the lock the file already holds, rows it cannot affect), seed rows `on conflict do nothing`, grants restated. A function patched by an
   anchored, marked hunk is patched only when its marker is absent; a body that carries the marker with the hunk intact at its
   anchor is skipped, and one that carries the marker but not the hunk as the file writes it is refused, naming the function.
 - **The rollback follows the same rule**, and a lab test applies the file twice and the rollback twice and asserts the bodies

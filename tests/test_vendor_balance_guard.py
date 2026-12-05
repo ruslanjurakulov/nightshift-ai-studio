@@ -288,3 +288,23 @@ class TheWorkerLog(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LastGateUnreadableReason(unittest.TestCase):
+    """Silent-failure review on #1271: a 'submitting' refusal whose end reason cannot be read must not pass for a plain provider
+    fault; the take fails with text that says the reason is unknown (rule 5)."""
+
+    def test_an_unreadable_end_reason_is_said_to_be_unknown(self):
+        from modules import film_orchestrator as fo
+
+        class Db:
+            def job_error_code(self, job):
+                raise ConnectionError("db down")
+
+        orch = fo.FilmOrchestrator.__new__(fo.FilmOrchestrator)
+        orch.db = Db()
+        with self.assertRaises(fo._TakeFailed) as cm:
+            orch._refused_at_the_last_gate("job-1")
+        self.assertEqual(cm.exception.code, "provider_error")
+        self.assertIn("why is unknown", cm.exception.message)
+        self.assertFalse(getattr(cm.exception, "job_ended", False))

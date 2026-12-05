@@ -801,10 +801,12 @@ def test_migration_0273_carries_no_transaction_and_validates_without_access_excl
     assert code[0].strip() == "set local lock_timeout = '5s';" and code[1].strip() == "do $$", "the guard comes first"
     assert "0273 needs" in "\n".join(code[:6])
     text = MIGRATION.read_text(encoding="utf-8")
-    assert ") not valid;" in text and "validate constraint creative_jobs_vendor_balance_state_check" in text
+    # DB review: in the runner's one transaction a VALIDATE would scan under the ACCESS EXCLUSIVE lock the ALTERs already hold, for
+    # rows that are all NULL; the check stays NOT VALID and binds every row written from now on.
+    assert ") not valid;" in text and "validate constraint" not in text
     assert "grant all" not in text.lower()
     assert not re.search(r"^\s*create trigger", text, re.M | re.I), "a trigger is created or replaced, never dropped and made again"
-    assert db.su("select convalidated from pg_constraint where conname = 'creative_jobs_vendor_balance_state_check'") == [(True,)]
+    assert db.su("select convalidated from pg_constraint where conname = 'creative_jobs_vendor_balance_state_check'") == [(False,)]
     privs = {p for p in ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER")
              if db.su("select has_table_privilege('service_role', 'public.provider_balance_floors', %s)", [p])[0][0]}
     assert privs == {"SELECT", "INSERT", "UPDATE", "DELETE"}
@@ -977,6 +979,24 @@ def test_the_advance_gate_never_ends_a_job_another_worker_began_sending(db):
     j = job(db, jid)
     assert (j["status"], j["error_code"]) == ("failed", "provider_unavailable")
     assert j["error"] == "this model is temporarily unavailable from its provider; nothing was submitted and nothing is charged"
+
+
+def test_the_last_gate_still_ends_the_job_when_its_alert_cannot_be_written(db):
+    """DB review on #1271: vendor_balance_stop_unsent's own alert is wrapped like the triggers' are: a failed alert write never undoes
+    the stop (the job ends provider_unavailable, unsent, its hold released). Before the fix the error aborted advance_creative_job."""
+    put_state(db, "runway", "ok")
+    jid = create(db, "img-rw")["job"]["id"]
+    db.su("update public.creative_jobs set status='running', worker_id='A', started_at=now() where id=%s", [jid])
+    row = db.su("select row_to_json(j)::text from public.creative_jobs j where id=%s", [jid])[0][0]
+    put_state(db, "runway", "empty")
+    db.su("alter table public.alert_events add constraint vb_lab_no_refused_alerts check (kind <> 'provider.balance_refused') not valid")
+    try:
+        assert db.su("select public.vendor_balance_stop_unsent(json_populate_record(null::public.creative_jobs, %s::json), 'A')",
+                     [row])[0][0] is True
+    finally:
+        db.su("alter table public.alert_events drop constraint vb_lab_no_refused_alerts")
+    j = job(db, jid)
+    assert (j["status"], j["error_code"], j["submit_started_at"]) == ("failed", "provider_unavailable", None)
 
 
 # ═══ A FLOOR CHANGED BY HAND TELLS THE OPERATOR (BR-L-228) ═════════════════════════════════════════════════════════════════

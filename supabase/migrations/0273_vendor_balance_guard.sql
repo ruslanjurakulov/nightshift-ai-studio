@@ -119,9 +119,11 @@
 -- marker but not the hunk as this file writes it is refused with the function named. Tables, columns, constraints and triggers are
 -- made only when missing, the seeds never overwrite (on conflict do nothing), and the grants are restated.
 --
--- LOCKS. The new CHECK on creative_jobs is added NOT VALID and then validated (only while it is not yet validated), so the table
--- scan runs under SHARE UPDATE EXCLUSIVE, not ACCESS EXCLUSIVE; lock_timeout 5s stops the file rather than queueing writers behind
--- it (SET LOCAL: it ends with the runner's transaction).
+-- LOCKS. Adding the column and the CHECK takes ACCESS EXCLUSIVE on creative_jobs until the runner's transaction commits (a catalog
+-- change only: the column is new, so no row is rewritten). The CHECK stays NOT VALID: in one transaction a VALIDATE would scan the
+-- table under the lock already held, and gain nothing, since every existing row is NULL; a NOT VALID check still binds every row
+-- written or updated from now on. lock_timeout 5s stops the file rather than queueing writers behind it (SET LOCAL: it ends with
+-- the runner's transaction).
 
 set local lock_timeout = '5s';
 
@@ -378,21 +380,14 @@ create or replace trigger provider_balance_floors_guard_alert after insert or up
 -- ───────────────────────────────────────────────────────────────────────────
 
 alter table public.creative_jobs add column if not exists vendor_balance_state text;
--- Added NOT VALID (a catalog change only), then validated under SHARE UPDATE EXCLUSIVE: the scan never blocks the queue's reads and
--- writes. A replay finds it validated and does nothing.
+-- Added NOT VALID and left so (see LOCKS above): every existing row is NULL, and every row written from now on is checked. A replay
+-- finds it and does nothing.
 do $$
 begin
   if not exists (select 1 from pg_constraint where conname = 'creative_jobs_vendor_balance_state_check'
                                                and conrelid = 'public.creative_jobs'::regclass) then
     alter table public.creative_jobs add constraint creative_jobs_vendor_balance_state_check
       check (vendor_balance_state is null or vendor_balance_state in ('ok', 'low', 'empty', 'unknown', 'unchecked')) not valid;
-  end if;
-end $$;
-do $$
-begin
-  if exists (select 1 from pg_constraint where conname = 'creative_jobs_vendor_balance_state_check'
-                                           and conrelid = 'public.creative_jobs'::regclass and not convalidated) then
-    alter table public.creative_jobs validate constraint creative_jobs_vendor_balance_state_check;
   end if;
 end $$;
 comment on column public.creative_jobs.vendor_balance_state is
@@ -454,7 +449,13 @@ begin
   end if;
   perform public.creative_end_locked(j.id, 'failed', 'provider_unavailable',
     'this model is temporarily unavailable from its provider; nothing was submitted and nothing is charged');
-  perform public.provider_balance_alert('provider.balance_refused', st);
+  -- The job is ended and its hold released whatever happens to the alert: a failed alert write never undoes the stop (as at the
+  -- three trigger call sites).
+  begin
+    perform public.provider_balance_alert('provider.balance_refused', st);
+  exception when others then
+    raise warning '0273: the operator alert for a stopped job was not written (%)', sqlstate;
+  end;
   return true;
 end
 $$;
@@ -651,9 +652,9 @@ begin
   if not (select relrowsecurity from pg_class where oid = 'public.provider_balance_floors'::regclass) then
     raise exception '0273 end state: provider_balance_floors has no row-level security';
   end if;
-  if not (select convalidated from pg_constraint where conname = 'creative_jobs_vendor_balance_state_check'
-                                                   and conrelid = 'public.creative_jobs'::regclass) then
-    raise exception '0273 end state: the vendor state check on creative_jobs is not validated';
+  if not exists (select 1 from pg_constraint where conname = 'creative_jobs_vendor_balance_state_check'
+                                               and conrelid = 'public.creative_jobs'::regclass and contype = 'c') then
+    raise exception '0273 end state: the vendor state check on creative_jobs is missing';
   end if;
 end $$;
 

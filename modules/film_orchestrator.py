@@ -940,13 +940,15 @@ class FilmOrchestrator:
     def _refused_at_the_last_gate(self, job: str) -> None:
         """advance 'submitting' answered False. When 0273's last gate is why (the model's vendor turned empty or low after the job
         was made: the database ended the job with provider_unavailable), the take ends with that word, not provider_error, and the
-        job, already ended, is not finished again. Any other reason, or a job that cannot be read, leaves the caller's provider_error
-        (model_temporarily_off is a follow-up)."""
+        job, already ended, is not finished again. Any other reason leaves the caller's provider_error (model_temporarily_off is a
+        follow-up). A job whose end reason cannot be read is not passed off as a plain provider fault (silent-failure review): the take
+        still fails, and its stored text says the reason is unknown (rule 5)."""
         try:
             code = self.db.job_error_code(job)
-        except Exception as e:  # noqa: BLE001 - the word is a refinement; the take fails either way
-            logger.warning("job %s: its end reason was not read (%s)", job, type(e).__name__)
-            return
+        except Exception as e:  # noqa: BLE001 - the take fails either way; what is lost is only the word, and the text says so
+            logger.warning("job %s: 'submitting' was refused and its end reason could not be read (%s)", job, type(e).__name__)
+            raise _TakeFailed("provider_error", "the take's job could not be sent, and why is unknown: its end reason could not be "
+                                                "read (if its provider was unavailable, nothing was sent and nothing is charged)") from None
         if code == "provider_unavailable":
             raise _TakeFailed("provider_unavailable",
                               "the model was temporarily unavailable from its provider; nothing was sent and nothing is charged",
