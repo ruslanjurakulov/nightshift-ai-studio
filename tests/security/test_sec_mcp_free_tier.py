@@ -54,7 +54,8 @@ ROLLBACK = sec_db.REPO / "docs" / "sql" / "rollback_0147_mcp_free_tier.sql"
 # 0264 (a scene's own sound and its lines) sits on 0239's film_price and film_save_scenes, and 0239's rollback refuses it: off next.
 # 0272 (parameter parity) inserts hunks into 0265's creative_price and 0269's film_price, whose rollbacks refuse those bodies: off
 # first of all, on again last.
-LATER = [(sec_db.MIGRATION_0272, sec_db.ROLLBACK_0272),
+LATER = [(sec_db.MIGRATION_0267, sec_db.ROLLBACK_0267),  # 0267 sits on 0192's sellable_models, which 0192's rollback refuses
+         (sec_db.MIGRATION_0272, sec_db.ROLLBACK_0272),
          (sec_db.MIGRATION_0269, sec_db.ROLLBACK_0269),
          (sec_db.MIGRATION_0277, sec_db.ROLLBACK_0277),
          (sec_db.MIGRATION_0266, sec_db.ROLLBACK_0266),

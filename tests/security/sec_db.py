@@ -500,6 +500,11 @@ MIGRATION_0258 = MIGRATIONS / "0258_film_new_org_rollout.sql"
 ROLLBACK_0258 = REPO / "docs" / "sql" / "rollback_0258_film_new_org_rollout.sql"
 ON_0139 = (*ON_0139, MIGRATION_0247.name, MIGRATION_0257.name, MIGRATION_0258.name)
 ON_0139 = (*(f for f in ON_0139 if f not in SEGMENT_MIGRATIONS), *SEGMENT_MIGRATIONS)
+#: 0267 (music in sellable_models' list) sits on 0192's sellable_models and refuses any other body, and needs nothing of 0230's,
+#: 0238's or any later file's: out and back with 0192, right before 0238 (test_sec_country_sale_0238 lets only the film and segment
+#: files follow 0238).
+_AT_0238 = ON_0139.index("0238_country_list_sale_needs_allow_list.sql")
+ON_0139 = (*ON_0139[:_AT_0238], "0267_music_in_job_path_lists.sql", *ON_0139[_AT_0238:])
 #: 0264 sits on 0239's film_price and film_save_scenes: after 0239 and after main's 0247/0257/0258/0259/0260, last.
 ON_0139 = (*(f for f in ON_0139 if f != "0264_film_scene_dialogue.sql"), "0264_film_scene_dialogue.sql")
 #: The latest files in their order: 0264, 0265, 0266, 0277. 0265 (on 0228's creative_price) and 0277 (on 0235's film_check_model)
@@ -559,6 +564,10 @@ ON_0124 = ("0151_model_probe_seconds.sql", "0162_api_creative_models.sql", "0164
            # 0277 replaces 0235's four-argument film_check_model and refuses to apply without it: out and back with it.
            "0277_film_no_bytedance.sql")
 ON_0124 = (*ON_0124, MIGRATION_0247.name, MIGRATION_0257.name, MIGRATION_0258.name, *SEGMENT_MIGRATIONS)
+#: 0267 sits on 0192's sellable_models (and refuses any other body), and on nothing after it: out and back after 0192, right
+#: before 0238, as in ON_0139.
+_AT_0238 = ON_0124.index("0238_country_list_sale_needs_allow_list.sql")
+ON_0124 = (*ON_0124[:_AT_0238], "0267_music_in_job_path_lists.sql", *ON_0124[_AT_0238:])
 #: 0264 replaces 0239's film_price and film_save_scenes and refuses to apply without them: after everything above, last.
 ON_0124 = (*ON_0124, "0264_film_scene_dialogue.sql")
 #: The latest files in their order: 0264, 0265, 0266, 0277. 0265 (on 0228's creative_price) and 0277 (on 0235's film_check_model)
@@ -1571,6 +1580,7 @@ def take_off_0192(conn_or_session) -> None:
     takes 0192 off first as well. Its rollback puts the fifteen earlier bodies back and drops its functions and triggers;
     adult_attestations (the record, with its append-only triggers) stays, and put_back_0192 picks it up again."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
+    take_off_0267(conn)  # 0267 sits on 0192's sellable_models, and 0192's rollback refuses any other body
     take_off_0219(conn)  # 0219 sits on 0192's oauth_creative_quote and oauth_creative_models, and 0192's rollback refuses them
     take_off_0198(conn)  # 0198 sits on 0192's quote_film and start_film, and 0192's rollback refuses any other body
     take_off_0196(conn)  # 0196 sits on 0192's route_model, api_create_video and oauth_create_video; 0192's rollback refuses them
@@ -1591,6 +1601,7 @@ def put_back_0192(conn_or_session) -> None:
     put_back_0196(conn)
     put_back_0198(conn)
     put_back_0219(conn)
+    put_back_0267(conn)
 
 
 MIGRATION_0196 = MIGRATIONS / "0196_adult_attestation_google_runs.sql"
@@ -2414,6 +2425,55 @@ def put_back_0269(conn_or_session) -> None:
         conn.execute(MIGRATION_0269.read_text(encoding="utf-8"))
     # 0272 sits on 0269's film_price: on again after it, where 0265's creative_price is on too.
     put_back_0272(conn)
+
+
+MIGRATION_0267 = MIGRATIONS / "0267_music_in_job_path_lists.sql"
+ROLLBACK_0267 = REPO / "docs" / "sql" / "rollback_0267_music_in_job_path_lists.sql"
+#: sellable_models(text, text) by 0230's fingerprint (`--` comments cut, then white space folded): 0192's body, and 0267's (music known).
+SELLABLE_MODELS_0192 = "85aaba9a2ec82dc7f276dd2135b4c7cf"
+SELLABLE_MODELS_0267 = "58c81cd592628820d3bd348353e6a5a8"
+
+
+def cut_md5(conn_or_session, sig: str) -> Optional[str]:
+    """0230's fingerprint of a function body: every `--` comment cut to the end of its line, then white space folded."""
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    return conn.execute("select md5(regexp_replace(regexp_replace(prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), "
+                        "'[[:space:]]+', ' ', 'g')) from pg_proc where oid = to_regprocedure(%s)", [sig]).fetchone()[0]
+
+
+def has_0267(conn_or_session) -> bool:
+    return cut_md5(conn_or_session, "public.sellable_models(text, text)") == SELLABLE_MODELS_0267
+
+
+def take_off_0267(conn_or_session) -> None:
+    """0267 out (0192's sellable_models back), before anything replays or rolls back 0192: 0192's guard and rollback refuse 0267's
+    body. Harmless where 0267 is not on."""
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    if has_0267(conn):
+        text = ROLLBACK_0267.read_text(encoding="utf-8")
+        conn.execute("\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;")))
+
+
+def rollback_0267_on_sale(conn_or_session) -> None:
+    """Lab only: 0267's rollback where music models are on sale. The rollback refuses that (it would bring the routing dead end and
+    the failover 22023 back), so the rows go hidden for it and back to what they were after it: what a database without 0267 and
+    with a music model on sale looks like, the red half of a test. Run inside a transaction the test rolls back."""
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    rows = conn.execute("select id, availability from public.model_registry "
+                        "where 'music' = any (capabilities) and availability in ('beta', 'ga')").fetchall()
+    for mid, _ in rows:
+        conn.execute("update public.model_registry set availability = 'hidden' where id = %s", [mid])
+    text = ROLLBACK_0267.read_text(encoding="utf-8")
+    conn.execute("\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;")))
+    for mid, level in rows:
+        conn.execute("update public.model_registry set availability = %s where id = %s", [level, mid])
+
+
+def put_back_0267(conn_or_session) -> None:
+    """0267 again, only where 0192's sellable_models is the live body (its guard refuses any other) and it is not on already."""
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    if cut_md5(conn, "public.sellable_models(text, text)") == SELLABLE_MODELS_0192:
+        conn.execute(MIGRATION_0267.read_text(encoding="utf-8"))
 
 
 def migration_files() -> list[Path]:

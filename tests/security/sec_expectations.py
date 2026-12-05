@@ -944,6 +944,12 @@ FUNCTIONS.update({
     "get_editor_film_source": USER,
 })
 
+# Migration 0267 (sellable_models knows music; S6): no new table or function; sellable_models keeps 0192's grants.
+# tests/security/sec_music_job_path_0267.py
+import sec_music_job_path_0267  # noqa: E402
+
+sec_music_job_path_0267.extend(TABLES, FUNCTIONS)
+
 # Migration 0264 (draft number 0241; a film scene's own sound role and its spoken lines): four internal helpers, called only inside
 # film_save_scenes and film_price; no API role may call them (tests/security/test_sec_film_dialogue_0264.py). The two columns are on 0166's film_scenes,
 # whose table contract (members read 0166's column list, nobody writes) is unchanged.
