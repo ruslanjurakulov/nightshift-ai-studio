@@ -310,12 +310,12 @@ describe("choose → the plan step", () => {
   });
 
   it("a long film is written in several bounded calls, at most three at a time, each its own reserved turn", async () => {
-    setup(1200, [300, 300, 300, 300]);
+    setup(600, [150, 150, 150, 150]);
     const res = await choose();
     expect(res.status).toBe(200);
     const r = called("ai_chat_reserve_turn");
     // Several windows, each within 15 scenes (the route's own count), one reserved turn each.
-    const n = windowsOf(1200, [300, 300, 300, 300]);
+    const n = windowsOf(600, [150, 150, 150, 150]);
     expect(n).toBeGreaterThan(1);
     expect(r).toHaveLength(n);
     expect(r[0]).toMatchObject({ p_retry: false, p_text: "The lost caravan" });
@@ -325,15 +325,16 @@ describe("choose → the plan step", () => {
     expect(maxInFlight).toBeGreaterThan(1);
     const d = await res.json();
     expect(d.brief.scenes.length).toBeLessThanOrEqual(60);
-    expect(d.brief.target_seconds).toBe(1200);
+    expect(d.brief.target_seconds).toBe(600);
   });
 
   it("a chapter that fails means nothing is priced, and the failure names the chapter", async () => {
-    setup(1200, [300, 300, 300, 300]);
-    state.answer = (parts, _d, n) => (parts[0].id === "ch2" ? { ok: false, error: "vendor_error", tokensIn: null, tokensOut: null } : exact(parts, _d, n));
+    setup(600, [150, 150, 150, 150]);
+    // 600 s plans in two windows (ch1-ch2, ch3-ch4): the second one fails, and the failure names the chapter it starts with.
+    state.answer = (parts, _d, n) => (parts[0].id === "ch3" ? { ok: false, error: "vendor_error", tokensIn: null, tokensOut: null } : exact(parts, _d, n));
     const res = await choose();
     expect(res.status).toBe(502);
-    expect(await res.json()).toMatchObject({ error: "plan_failed", reason: "vendor_error", step: { chapter: 2, chapters: 4 } });
+    expect(await res.json()).toMatchObject({ error: "plan_failed", reason: "vendor_error", step: { chapter: 3, chapters: 4 } });
     nothingPriced();
     expect(called("ai_chat_finish_turn").some((f) => f.p_outcome === "vendor_error")).toBe(true);
     expect(called("ai_chat_finish_turn").every((f) => f.p_outcome !== "pending")).toBe(true);
@@ -394,12 +395,12 @@ describe("choose → the plan step", () => {
   });
 
   it("a plan that cannot finish inside today's turns is not begun", async () => {
-    setup(1200, [300, 300, 300, 300]);
+    setup(600, [150, 150, 150, 150]);
     state.quota = { used: 28, limit: 30 };
     const res = await choose();
     expect(res.status).toBe(429);
     // The worst case (every window asked again once), so the cap can never stop it halfway.
-    const n = windowsOf(1200, [300, 300, 300, 300]);
+    const n = windowsOf(600, [150, 150, 150, 150]);
     expect(await res.json()).toEqual({ error: "plan_over_cap", needed: 2 * n, about: n, left: 2 });
     // Refused before the lease too: nothing for a second tab to wait on.
     expect(called("ai_chat_plan_begin")).toHaveLength(0);
@@ -766,8 +767,8 @@ describe("choose → 0232's film lease on the draft", () => {
   });
 
   it("the choose precheck says chat_reserved when held turns are the only reason, plan_over_cap when it would not fit anyway", async () => {
-    setup(1200, [300, 300, 300, 300]);
-    const n = windowsOf(1200, [300, 300, 300, 300]);
+    setup(600, [150, 150, 150, 150]);
+    const n = windowsOf(600, [150, 150, 150, 150]);
     const until = new Date(Date.now() + 100_000).toISOString();
     state.quota = { used: 0, limit: 30, reserved: 29, reserved_until: until };
     let res = await choose();

@@ -222,8 +222,12 @@ class Numbering(unittest.TestCase):
         # 0261 adds a read-only Brain lookup without changing these migrations.
         # 0266 (a film take and a workflow step carry their start's country: one closed table, three internal functions, and five
         # bodies of 0198, 0215, 0226 and 0230 replaced) was reviewed the same way: it names nothing these pin.
+        # 0276 (one writer of a Nightshift AI conversation's ref_sheets and film_link, a trigger on ai_chat_sessions that keeps them
+        # from every other BRIEF writer, 0199's CHECK on brief replaced to count the sheets apart, 0199's ai_chat_finish_turn with
+        # one marked hunk; no table) was reviewed the same way: it names nothing these pin.
         # 0262 installs the pg_cron extension (the live project's enable_pg_cron step) and touches no object pinned here.
         # 0277 replaces 0235's four-argument film_check_model (Film refuses ByteDance models) and touches no object pinned here.
+        # 0275 forgives a failed Nightshift AI turn and labels its cause; it changes nothing pinned here.
         # 0263 replaces only 0106's owner_provider_spend (a failed call adds no units), and names nothing of 0133's.
         # 0264 (a film scene's sound role and spoken lines: two film_scenes columns, a films column and trigger, internal film_
         # helpers, marked hunks in 0239's film_save_scenes and film_price and 0198's film_take_job) was reviewed the same way: it
@@ -233,7 +237,12 @@ class Numbering(unittest.TestCase):
         # set_inbox_quota_ceiling and 0090's set_inbox_org_share; no table, policy or grant change) names nothing of 0133's.
         # 0279 (a channel id may not be a reserved root URL segment: is_reserved_channel_id, a CHECK on public.channels and one
         # refusal in 0114's create_channel) names nothing these pin.
-        self.assertEqual([n for n in numbers if n > "0133" and n not in ("0134", "0136", "0137", "0138", "0139", "0142", "0143", "0145", "0146", "0147", "0149", "0151", "0152", "0153", "0155", "0156", "0157", "0158", "0159", "0161", "0162", "0164", "0165", "0166", "0167", "0168", "0170", "0171", "0172", "0173", "0174", "0182", "0183", "0184", "0185", "0186", "0187", "0188", "0189", "0190", "0191", "0192", "0193", "0194", "0195", "0196", "0197", "0198", "0199", "0200", "0201", "0202", "0203", "0204", "0205", "0208", "0209", "0222", "0212", "0215", "0218", "0219", "0225", "0214", "0211", "0227", "0230", "0226", "0224", "0232", "0231", "0233", "0228", "0234", "0238", "0235", "0236", "0239", "0246", "0247", "0248", "0257", "0258", "0259", "0260", "0261", "0262", "0263", "0264", "0265", "0266", "0277", "0286", "0289", "0279")], [], "a later number needs its own review of this file's pins")
+        # 0268 guards media delivery in finish_creative_job and changes none of the objects this test pins.
+        # 0271 gates the platform-admin money and price writes (three function bodies, restrictive *_mfa write policies); it names nothing these pin.
+        # 0269 adds one marked hunk each to 0239's film_price and 0166's save_film and names nothing these pin.
+        # 0270 guards two output columns on render_jobs and changes 0189's job/video reader. It does not change
+        # the job payment guard, the series plan caps, or any brand scan or ads function.
+        self.assertEqual([n for n in numbers if n > "0133" and n not in ("0134", "0136", "0137", "0138", "0139", "0142", "0143", "0145", "0146", "0147", "0149", "0151", "0152", "0153", "0155", "0156", "0157", "0158", "0159", "0161", "0162", "0164", "0165", "0166", "0167", "0168", "0170", "0171", "0172", "0173", "0174", "0182", "0183", "0184", "0185", "0186", "0187", "0188", "0189", "0190", "0191", "0192", "0193", "0194", "0195", "0196", "0197", "0198", "0199", "0200", "0201", "0202", "0203", "0204", "0205", "0208", "0209", "0222", "0212", "0215", "0218", "0219", "0225", "0214", "0211", "0227", "0230", "0226", "0224", "0232", "0231", "0233", "0228", "0234", "0238", "0235", "0236", "0239", "0246", "0247", "0248", "0257", "0258", "0259", "0260", "0261", "0262", "0263", "0264", "0265", "0266", "0277", "0286", "0279", "0268", "0271", "0269", "0270", "0275", "0276", "0289")], [], "a later number needs its own review of this file's pins")
         # 0199 (Nightshift AI: new ai_chat_* tables and their functions; replaces no body, names nothing these pin) was
         # reviewed the same way.
         # 0203 (the owner AI's turn log: one closed table and two owner-only functions; replaces nothing) was reviewed the same way.

@@ -236,6 +236,10 @@ export const filmStudioUz: FilmStudioDictionary = {
     loadFailed: "Loyihani oʻqib boʻlmadi. Hech narsa oʻzgarmadi.",
     overTarget: "Sahnalar jami maqsadli uzunlikdan uzun. Bunga ruxsat bor: maqsad — moʻljal.",
     settings: "Loyiha",
+    outputResolution: "Film chiqish aniqligi",
+    defaultResolution: "1080p (standart)",
+    unsupportedResolution: "{resolution} (qoʻllab-quvvatlanmaydi)",
+    resolutionNotOffered: "{resolution} endi taklif qilinmaydi. 720p, 768p yoki 1080p ni tanlang.",
     sourceTopic: "Mavzu",
     sourceScript: "Ssenariy",
     keyboardHint: "Tugmalar: strelkalar sahnalar orasida yuradi, Home va End boshiga va oxiriga oʻtadi, Enter ochadi, Esc yopadi.",
@@ -373,6 +377,7 @@ export const filmStudioUz: FilmStudioDictionary = {
     empty: "Sahnalarni qoʻshganingizda ular shu yerda paydo boʻladi.",
     total: "{planned} / koʻpi bilan {max} · maqsad {target}",
     label: "Taymlayn: {n} ta sahna, {planned} rejalangan",
+    overRenderLimit: "Sahnalar jami {planned}; film koʻpi bilan {max} uzunlikda tayyorlanadi. Narxni bilishdan oldin sahnalarni qisqartiring.",
   },
 
   problems: {

@@ -5,6 +5,7 @@ import { aiChatEnv, aiChatMode, aiChatOpenFor } from "@/lib/brain/flag";
 import { conversationView, type ConversationRow } from "@/lib/server/brain/conversation";
 import { brainJson, channelOrg, dbRefusal, notFound } from "@/lib/server/brain/session";
 import { BRAIN_REQUEST_ID } from "@/lib/brain/request-id";
+import { RESEARCH_REASONS } from "@/lib/brain/failure";
 import { FILM_PLAN_KEY } from "@/lib/brain/film-plan";
 
 export const runtime = "nodejs";
@@ -81,10 +82,14 @@ export async function GET(request: Request) {
     const { data, error } = await supabase.rpc("ai_chat_research_attempt", { p_org: s.orgId, p_channel: s.channelId, p_request_id: attempts[0] });
     if (error) return dbRefusal(error) ?? brainJson({ error: "unavailable" }, 503);
     if (data === null) return brainJson({ state: "not_found" });
-    const a = data as { state?: unknown; session?: unknown };
+    const a = data as { state?: unknown; session?: unknown; reason?: unknown; charged?: unknown };
     if ((a.state !== "pending" && a.state !== "answered" && a.state !== "unanswered")
       || typeof a.session !== "string" || !UUID.test(a.session)) return brainJson({ error: "unavailable" }, 503);
-    return brainJson({ state: a.state, session: a.session });
+    // 0275: why an unanswered call has no answer (a closed code, `interrupted`, or its outcome) and whether the database charged it.
+    // Only a known word passes; before 0275 neither is there, and the panel says what it said before.
+    const reason = a.state === "unanswered" && typeof a.reason === "string" && RESEARCH_REASONS.has(a.reason) ? a.reason : null;
+    return brainJson({ state: a.state, session: a.session,
+                       ...(reason ? { reason } : {}), ...(typeof a.charged === "boolean" && a.state === "unanswered" ? { charged: a.charged } : {}) });
   }
 
   const session = url.searchParams.get("session");

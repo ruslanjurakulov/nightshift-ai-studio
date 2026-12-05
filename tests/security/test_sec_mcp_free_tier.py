@@ -49,14 +49,18 @@ ROLLBACK = sec_db.REPO / "docs" / "sql" / "rollback_0147_mcp_free_tier.sql"
 # 0236 (clip sound refused until the cut keeps it) sits on 0235's film_price, and 0235's rollback refuses it: off first.
 # Taken off in the reverse of 0264, 0265, 0266, 0277 (0265 sits further down, with 0228).
 # 0277 (no ByteDance model in Film) sits on 0235's four-argument film_check_model, and 0235's rollback refuses it: off first.
+# 0269 (Film output preflight) sits on 0264's film_price and 0264's rollback refuses it: off first of all.
 # 0266 (a start's country carried) sits on 0226's start_workflow_run, 0215's film starts and 0264's film_take_job: off next.
 # 0264 (a scene's own sound and its lines) sits on 0239's film_price and film_save_scenes, and 0239's rollback refuses it: off next.
-LATER = [(sec_db.MIGRATION_0277, sec_db.ROLLBACK_0277),
+LATER = [(sec_db.MIGRATION_0269, sec_db.ROLLBACK_0269),
+         (sec_db.MIGRATION_0277, sec_db.ROLLBACK_0277),
          (sec_db.MIGRATION_0266, sec_db.ROLLBACK_0266),
          (sec_db.MIGRATION_0264, sec_db.ROLLBACK_0264),
          (sec_db.MIGRATION_0239, sec_db.ROLLBACK_0239),
          (sec_db.MIGRATION_0236, sec_db.ROLLBACK_0236),
          (sec_db.MIGRATION_0235, sec_db.ROLLBACK_0235),
+         # 0275 sits on 0232's and 0226's chat bodies, which their rollbacks refuse: off first.
+         (sec_db.MIGRATION_0275, sec_db.ROLLBACK_0275),
          (sec_db.MIGRATION_0232, sec_db.ROLLBACK_0232),  # 0232 sits on 0226's chat bodies, which 0226's rollback refuses
          (sec_db.MIGRATION_0231, sec_db.ROLLBACK_0231),
          (sec_db.MIGRATION_0226, sec_db.ROLLBACK_0226),
