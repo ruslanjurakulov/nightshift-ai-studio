@@ -33,7 +33,15 @@ function isMissingTable(error: { code?: string } | null): boolean {
 /** Re-read while the page is open, in case a live update is missed. */
 const POLL_MS = 60_000;
 
-type Load = "loading" | "ready" | "error" | "absent";
+type Load = "loading" | "ready" | "stale" | "error" | "absent";
+
+function temporaryReadFailure(status: number): boolean {
+  return status === 0 || status === 408 || status === 429 || status >= 500;
+}
+
+function keepLastRead(previous: Load): Load {
+  return previous === "ready" || previous === "stale" ? "stale" : "error";
+}
 
 /**
  * The customer's bell: the person's own notifications for the current
@@ -51,14 +59,27 @@ type Load = "loading" | "ready" | "error" | "absent";
  * rather than showing an empty inbox as if it were fine.
  */
 export function NotificationBell({ orgId, channels = [] }: { orgId: string | null; channels?: ChannelRow[] }) {
+  return orgId ? <WorkspaceNotificationBell key={orgId} orgId={orgId} channels={channels} /> : null;
+}
+
+function WorkspaceNotificationBell({ orgId, channels }: { orgId: string; channels: ChannelRow[] }) {
   const { t, locale } = useI18n();
   const path = useChannelPath();
   const [open, setOpen] = useState(false);
   const [rows, setRows] = useState<InboxRow[]>([]);
-  const [unread, setUnread] = useState(0);
+  // Null is "not known": before the first read, after a failed one, or when the count came back without a number.
+  const [unread, setUnread] = useState<number | null>(null);
   const [load, setLoad] = useState<Load>("loading");
   const [busy, setBusy] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const [pendingCount, setPendingCount] = useState(0);
   const [markError, setMarkError] = useState(false);
+  const mounted = useRef(false);
+  const activeRead = useRef<symbol | null>(null);
+  const markingAll = useRef(false);
+  const retryInFlight = useRef(false);
+  const marking = useRef(new Set<string>());
+  const refreshQueued = useRef(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -67,32 +88,51 @@ export function NotificationBell({ orgId, channels = [] }: { orgId: string | nul
   // One client for the life of the bell; null when Supabase is not configured.
   const supabase = useMemo(() => createClient(), []);
 
-  const refresh = useCallback(async () => {
-    if (!supabase || !orgId) return;
-    const [list, count] = await Promise.all([
-      supabase
-        .from("notifications")
-        .select("id, org_id, kind, ref, data, created_at, read_at")
-        .eq("org_id", orgId)
-        .order("created_at", { ascending: false })
-        .limit(INBOX_LIMIT),
-      supabase.from("notifications").select("id", { count: "exact", head: true }).eq("org_id", orgId).is("read_at", null),
-    ]);
-    if (list.error || count.error) {
-      // Migration 0064 not applied yet: there is no inbox to show, and an
-      // "error" every customer would see forever helps nobody. Anything else
-      // is a real failure, said plainly with a retry.
-      setLoad(isMissingTable(list.error) || isMissingTable(count.error) ? "absent" : "error");
+  const refresh = useCallback(async (afterBulk = false) => {
+    if (!supabase || !mounted.current) return;
+    if (marking.current.size || (markingAll.current && !afterBulk)) {
+      refreshQueued.current = true;
       return;
     }
-    setRows(parseInbox(list.data));
-    setUnread(count.count ?? 0);
-    setLoad("ready");
+    refreshQueued.current = false;
+    const read = Symbol();
+    activeRead.current = read;
+    try {
+      const [list, count] = await Promise.all([
+        supabase
+          .from("notifications")
+          .select("id, org_id, kind, ref, data, created_at, read_at")
+          .eq("org_id", orgId)
+          .order("created_at", { ascending: false })
+          .limit(INBOX_LIMIT),
+        supabase.from("notifications").select("id", { count: "exact", head: true }).eq("org_id", orgId).is("read_at", null),
+      ]);
+      if (activeRead.current !== read) return;
+      if (list.error || count.error) {
+        const absent = isMissingTable(list.error) || isMissingTable(count.error);
+        if (!absent && (!list.error || temporaryReadFailure(list.status)) && (!count.error || temporaryReadFailure(count.status))) {
+          setLoad(keepLastRead);
+        } else {
+          // An access or schema change should not leave the previous inbox visible.
+          setRows([]);
+          setUnread(null);
+          setLoad(absent ? "absent" : "error");
+        }
+        return;
+      }
+      setRows(parseInbox(list.data));
+      setUnread(typeof count.count === "number" ? count.count : null);
+      setLoad("ready");
+    } catch {
+      if (activeRead.current === read) setLoad(keepLastRead);
+    } finally {
+      if (activeRead.current === read) activeRead.current = null;
+    }
   }, [supabase, orgId]);
 
   useEffect(() => {
-    if (!supabase || !orgId) return;
-    setLoad("loading");
+    if (!supabase) return;
+    mounted.current = true;
     void refresh();
     // A new row for this person arrives live (Realtime delivers only what the
     // person's own select policy allows); the poll and the focus read cover a
@@ -107,6 +147,8 @@ export function NotificationBell({ orgId, channels = [] }: { orgId: string | nul
     const onFocus = () => void refresh();
     window.addEventListener("focus", onFocus);
     return () => {
+      mounted.current = false;
+      activeRead.current = null;
       supabase.removeChannel(channel);
       window.clearInterval(timer);
       window.removeEventListener("focus", onFocus);
@@ -148,49 +190,101 @@ export function NotificationBell({ orgId, channels = [] }: { orgId: string | nul
   // Escape closes, focus moves into the panel and comes back to the bell.
   useOverlay(open, { onClose: close, container: panelRef, opener: buttonRef });
 
+  // A read started before a write could return the original unread count.
+  // Queue one fresh read when the writes have settled.
+  function deferActiveRead() {
+    if (!activeRead.current) return;
+    activeRead.current = null;
+    refreshQueued.current = true;
+  }
+
   async function markRead(id: string) {
-    if (!supabase) return;
-    // Optimistic: the row reads as read at once and is put back if the call fails.
-    const before = { rows, unread };
-    const wasUnread = rows.some((r) => r.id === id && r.read_at === null);
-    setRows((prev) => prev.map((r) => (r.id === id && r.read_at === null ? { ...r, read_at: new Date().toISOString() } : r)));
-    if (wasUnread) setUnread((n) => Math.max(0, n - 1));
-    const { error } = await supabase.rpc("mark_notification_read", { p_id: id });
-    if (error) {
-      setRows(before.rows);
-      setUnread(before.unread);
-      setMarkError(true);
+    if (!supabase || markingAll.current || marking.current.has(id) || !rows.some((row) => row.id === id && row.read_at === null)) return;
+    deferActiveRead();
+    marking.current.add(id);
+    setPendingCount(marking.current.size);
+    setMarkError(false);
+    const reducedCount = unread !== null && unread > 0;
+    const readAt = new Date().toISOString();
+    setRows((prev) => prev.map((row) => row.id === id ? { ...row, read_at: readAt } : row));
+    if (reducedCount) setUnread((n) => (n === null ? null : Math.max(0, n - 1)));
+    try {
+      const { data, error } = await supabase.rpc("mark_notification_read", { p_id: id });
+      if (error) throw error;
+      if (data === false) refreshQueued.current = true;
+    } catch {
+      if (mounted.current) {
+        setRows((prev) => prev.map((row) => row.id === id ? { ...row, read_at: null } : row));
+        if (reducedCount) setUnread((n) => (n === null ? null : n + 1));
+        setMarkError(true);
+      }
+    } finally {
+      marking.current.delete(id);
+      if (mounted.current) {
+        setPendingCount(marking.current.size);
+        if (refreshQueued.current && !marking.current.size) void refresh();
+      }
     }
   }
 
+  const markAllBlocked = busy || pendingCount > 0 || unread === 0 || load !== "ready";
+
   async function markAll() {
-    if (!supabase || !orgId || busy) return;
+    if (!supabase || markAllBlocked || markingAll.current || marking.current.size) return;
+    deferActiveRead();
+    markingAll.current = true;
     setBusy(true);
     setMarkError(false);
-    const { error } = await supabase.rpc("mark_all_notifications_read", { p_org: orgId });
-    setBusy(false);
-    if (error) {
-      setMarkError(true);
-      return;
+    try {
+      const { error } = await supabase.rpc("mark_all_notifications_read", { p_org: orgId });
+      if (error) throw error;
+      refreshQueued.current = true;
+    } catch {
+      if (mounted.current) setMarkError(true);
+    } finally {
+      if (mounted.current && refreshQueued.current) await refresh(true);
+      markingAll.current = false;
+      if (mounted.current) {
+        setBusy(false);
+        if (refreshQueued.current) void refresh();
+      }
     }
-    await refresh();
+  }
+
+  async function retryLoad() {
+    if (retryInFlight.current) return;
+    retryInFlight.current = true;
+    setRetrying(true);
+    try {
+      await refresh();
+    } finally {
+      retryInFlight.current = false;
+      if (mounted.current) setRetrying(false);
+    }
   }
 
   function toggle() {
     const next = !open;
     setOpen(next);
     if (next) {
-      setMarkError(false);
       void refresh();
     }
   }
 
   // Nowhere to read from, or nobody to read for: no bell, not an empty one.
-  if (!orgId || !supabase || load === "absent") return null;
+  if (!supabase || load === "absent") return null;
 
-  const badge = badgeText(unread);
-  const label = unread > 0 ? fmt(t.notifications.bellUnread, { n: unread }) : t.notifications.bell;
+  // A failed or stale read, or a count without a number, is shown as unknown, never as an empty bell.
+  const countUnknown = load === "error" || load === "stale" || (load === "ready" && unread === null);
+  const badge = countUnknown ? "!" : unread === null ? null : badgeText(unread);
+  const label = countUnknown
+    ? t.notifications.bellUnreadUnknown
+    : unread !== null && unread > 0
+      ? fmt(t.notifications.bellUnread, { n: unread })
+      : t.notifications.bell;
   const views = rows.map(describeNotification);
+  const showRows = load !== "error" && views.length > 0;
+  const showRetry = load === "error" || load === "stale";
 
   return (
     <div ref={wrapRef} className="relative">
@@ -227,19 +321,21 @@ export function NotificationBell({ orgId, channels = [] }: { orgId: string | nul
           role="dialog"
           aria-modal="false"
           aria-labelledby={titleId}
+          data-topbar-popup="notifications"
           tabIndex={-1}
-          className="fixed inset-x-3 top-full z-50 mt-3 overflow-hidden rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] shadow-[var(--shadow-elevated)] outline-none sm:absolute sm:inset-x-auto sm:right-0 sm:w-96"
+          className="fixed inset-x-3 top-[var(--ns-shell-h,4rem)] z-50 mt-3 overflow-hidden rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] shadow-[var(--shadow-elevated)] outline-none sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:w-96"
         >
-          <div className="flex items-center justify-between gap-2 border-b border-[var(--color-border)] px-3 py-2">
+          <div className="notification-popup-header flex items-center justify-between gap-2 border-b border-[var(--color-border)] px-3 py-2">
             <span id={titleId} className="text-xs font-bold text-[var(--color-fg)]">
               {t.notifications.title}
             </span>
-            <span className="flex items-center gap-1">
+            <span className="notification-popup-actions flex items-center gap-1">
               <button
                 type="button"
                 onClick={markAll}
-                disabled={busy || unread === 0}
-                className="btn-sky is-quiet pill px-3 py-1 text-xs font-light disabled:opacity-50"
+                aria-disabled={markAllBlocked}
+                aria-busy={busy}
+                className="btn-sky is-quiet pill min-h-11 px-3 py-1 text-xs font-light aria-disabled:opacity-50"
               >
                 {t.notifications.markAll}
               </button>
@@ -255,24 +351,38 @@ export function NotificationBell({ orgId, channels = [] }: { orgId: string | nul
             </p>
           )}
 
-          {load === "loading" && rows.length === 0 ? (
+          {showRetry && (
+            <div className={showRows
+              ? "flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border)] px-3 py-2"
+              : "flex flex-col items-center gap-2 p-4 text-center"}>
+              <p role="alert" className="text-xs text-[var(--color-fail)]">
+                {showRows ? t.notifications.refreshError : t.notifications.loadError}
+              </p>
+              <button
+                ref={restorePanelFocus}
+                type="button"
+                onClick={() => void retryLoad()}
+                className="btn-sky is-quiet pill min-h-11 px-3 py-1 text-xs aria-disabled:opacity-50"
+                aria-busy={retrying}
+                aria-disabled={retrying}
+              >
+                {t.notifications.retry}
+              </button>
+              {retrying && <p role="status" className="text-xs text-[var(--color-muted)]">{t.notifications.loading}</p>}
+            </div>
+          )}
+
+          {load === "loading" && !showRows ? (
             <p role="status" className="p-4 text-center text-xs text-[var(--color-muted)]">
               {t.notifications.loading}
             </p>
-          ) : load === "error" ? (
-            <div role="alert" className="flex flex-col items-center gap-2 p-4 text-center">
-              <p className="text-xs text-[var(--color-fail)]">{t.notifications.loadError}</p>
-              <button type="button" onClick={() => void refresh()} className="btn-sky is-quiet pill px-3 py-1 text-xs">
-                {t.notifications.retry}
-              </button>
-            </div>
-          ) : views.length === 0 ? (
+          ) : load === "ready" && !showRows ? (
             <div className="p-5 text-center">
               <p className="text-sm text-[var(--color-fg)]">{t.notifications.empty}</p>
               <p className="mt-1 text-xs text-[var(--color-muted)]">{t.notifications.emptyHint}</p>
             </div>
-          ) : (
-            <ul tabIndex={0} aria-label={t.notifications.title} className="scroll-focus max-h-[60vh] overflow-y-auto overscroll-contain">
+          ) : showRows ? (
+            <ul ref={restorePanelFocus} tabIndex={0} aria-label={t.notifications.title} className="scroll-focus max-h-[60vh] overflow-y-auto overscroll-contain">
               {views.map((v) => (
                 <li key={v.id} className="border-b border-[var(--color-border)]/60 last:border-0">
                   <Item
@@ -285,12 +395,24 @@ export function NotificationBell({ orgId, channels = [] }: { orgId: string | nul
                 </li>
               ))}
             </ul>
-          )}
+          ) : null}
         </PresenceItem>
       )}
       </Presence>
     </div>
   );
+}
+
+/** A replaced retry button or list can take the current keyboard target with it. */
+function restorePanelFocus(region: HTMLElement | null) {
+  if (!region) return;
+  return () => {
+    if (!region.contains(document.activeElement)) return;
+    const panel = region.closest<HTMLElement>('[role="dialog"]');
+    window.requestAnimationFrame(() => {
+      if (document.activeElement === document.body) panel?.focus();
+    });
+  };
 }
 
 /**

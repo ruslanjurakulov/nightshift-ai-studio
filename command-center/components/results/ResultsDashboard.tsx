@@ -9,10 +9,9 @@ import { DEFAULT_RANGE, MAX_VIDEOS, RANGE_DAYS, type RangeDays } from "@/lib/res
 import type { ChannelSummary, ResultsPayload } from "@/lib/resultsDashboard/payload";
 import { Freshness, HistoryList, KpiRow, PlatformCards, TopVideos, VideoTable, type VideoSort } from "@/components/results/ResultsParts";
 
-type Load =
-  | { status: "loading"; payload: ResultsPayload | null }
-  | { status: "ready"; payload: ResultsPayload }
-  | { status: "error"; payload: null };
+type ReportQuery = { channel: string | null; days: RangeDays };
+type Reading = { query: ReportQuery; payload: ResultsPayload | null };
+type VideoPaths = Readonly<Partial<Record<string, string>>>;
 
 /** The answer is trusted only when it has the shape this page draws; anything else is an error, not an empty dashboard. */
 export function isPayload(v: unknown): v is ResultsPayload {
@@ -36,59 +35,52 @@ export function isPayload(v: unknown): v is ResultsPayload {
  * The per-user results dashboard (NIGHTSHIFT_RESULTS_DASHBOARD, default off).
  *
  * One read, /api/results, repeated when the channel or the period changes. The page only draws what the server already
- * stored: it never calls a platform and has no control that publishes, spends or writes. While a new answer loads the old
- * one stays on screen, marked busy, so a switch never flashes an empty page; a failed read replaces the content with a
- * retry (an error is never drawn next to numbers that look current).
+ * stored. While a different period loads, the last reading for that channel stays on screen, marked busy.
  */
-export function ResultsDashboard({ initialChannel, videosHref, channelsHref }: { initialChannel: string | null; videosHref: string; channelsHref: string }) {
+export function ResultsDashboard({ initialChannel, videoPaths, channelsHref }: { initialChannel: string | null; videoPaths: VideoPaths; channelsHref: string }) {
   const { t, fmt } = useI18n();
   const r = t.resultsDashboard;
   const ids = useId();
   // null is "all channels"; a channel is always its id, so a channel literally called "all" cannot be mistaken for it.
-  const [channel, setChannel] = useState<string | null>(initialChannel);
-  const [days, setDays] = useState<RangeDays>(DEFAULT_RANGE);
+  const [query, setQuery] = useState<ReportQuery>({ channel: initialChannel, days: DEFAULT_RANGE });
+  const { channel, days } = query;
   const [sort, setSort] = useState<VideoSort>("views");
-  const [load, setLoad] = useState<Load>({ status: "loading", payload: null });
-  const [attempt, setAttempt] = useState(0);
-  // The last good answer, for THIS channel only: another channel's numbers are never kept under a new selection, but the same
-  // channel's previous period may stay (dimmed) while a new one loads.
-  const lastGood = useRef<{ channel: string | null; payload: ResultsPayload } | null>(null);
+  const [reading, setReading] = useState<Reading | null>(null);
   const [channels, setChannels] = useState<ChannelSummary[]>([]);
   const statusRef = useRef<HTMLParagraphElement>(null);
 
   useEffect(() => {
     const ctrl = new AbortController();
-    const keep = lastGood.current && lastGood.current.channel === channel ? lastGood.current.payload : null;
-    setLoad({ status: "loading", payload: keep });
+    const { channel, days } = query;
     (async () => {
       try {
-        const query = channel === null ? `range=${days}` : `channel=${encodeURIComponent(channel)}&range=${days}`;
-        const res = await fetch(`/api/results?${query}`, { signal: ctrl.signal, headers: { accept: "application/json" } });
+        const search = channel === null ? `range=${days}` : `channel=${encodeURIComponent(channel)}&range=${days}`;
+        const res = await fetch(`/api/results?${search}`, { signal: ctrl.signal, headers: { accept: "application/json" } });
+        if (ctrl.signal.aborted) return;
         if (res.status === 404 && channel !== null) {
           // The channel is not (or no longer) this workspace's: fall back to the whole workspace instead of an error.
-          setChannel(null);
+          setQuery({ channel: null, days });
           return;
         }
         const body: unknown = await res.json().catch(() => null);
+        if (ctrl.signal.aborted) return;
         if (!res.ok || !isPayload(body)) throw new Error("bad_answer");
-        lastGood.current = { channel, payload: body };
         setChannels(body.channels);
-        setLoad({ status: "ready", payload: body });
-      } catch (e) {
-        if ((e as { name?: string }).name === "AbortError") return;
-        setLoad({ status: "error", payload: null });
+        setReading({ query, payload: body });
+      } catch {
+        if (!ctrl.signal.aborted) setReading({ query, payload: null });
       }
     })();
     return () => ctrl.abort();
-  }, [channel, days, attempt]);
+  }, [query]);
 
   // The Retry key disappears with the error block; focus moves to the status line so a keyboard or screen-reader user is not dropped on the page body.
   const retry = useCallback(() => {
-    setAttempt((n) => n + 1);
+    setQuery((current) => ({ ...current }));
     statusRef.current?.focus();
   }, []);
-  const payload = load.payload;
-  const busy = load.status === "loading";
+  const payload = reading?.query.channel === channel ? reading.payload : null;
+  const busy = reading?.query !== query;
   const selected = payload?.channels.find((c) => c.id === payload.selected) ?? null;
   const rangeOptions = RANGE_DAYS.map((d) => ({ value: String(d), label: r.range[`d${d}` as "d7" | "d28" | "d90"] }));
 
@@ -99,7 +91,7 @@ export function ResultsDashboard({ initialChannel, videosHref, channelsHref }: {
       <div className="rd-controls">
         <label className="rd-field" htmlFor={`${ids}-channel`}>
           <span className="rd-label">{r.channelLabel}</span>
-          <select id={`${ids}-channel`} className="ns-field" value={channel ?? ""} onChange={(e) => setChannel(e.target.value === "" ? null : e.target.value)}>
+          <select id={`${ids}-channel`} className="ns-field" value={channel ?? ""} onChange={(e) => setQuery({ channel: e.target.value || null, days })}>
             <option value="">{r.allChannels}</option>
             {channels.map((c) => (
               <option key={c.id} value={c.id}>
@@ -112,14 +104,14 @@ export function ResultsDashboard({ initialChannel, videosHref, channelsHref }: {
         </label>
         <div className="rd-field">
           <span className="rd-label">{r.rangeLabel}</span>
-          <SegmentedSwitch label={r.rangeLabel} options={rangeOptions} value={String(days)} onChange={(v) => setDays(Number(v) as RangeDays)} />
+          <SegmentedSwitch label={r.rangeLabel} options={rangeOptions} value={String(days)} onChange={(v) => setQuery({ channel, days: Number(v) as RangeDays })} />
         </div>
         <p className="rd-small rd-hint" role="status" tabIndex={-1} ref={statusRef}>
           {busy && payload ? r.updating : fmt(r.rangeHint, { days })}
         </p>
       </div>
 
-      {load.status === "error" && (
+      {!busy && !payload && (
         <StateBlock
           tone="fail"
           role="alert"
@@ -134,7 +126,7 @@ export function ResultsDashboard({ initialChannel, videosHref, channelsHref }: {
         </StateBlock>
       )}
 
-      {load.status === "loading" && !payload && (
+      {busy && !payload && (
         <div className="rd-skeleton" role="status" aria-label={r.loading}>
           <span className="rd-sr">{r.loading}</span>
           <div className="rd-skel" />
@@ -150,7 +142,7 @@ export function ResultsDashboard({ initialChannel, videosHref, channelsHref }: {
             disconnected={selected !== null && !selected.connected}
             sort={sort}
             onSort={setSort}
-            videosHref={videosHref}
+            videoPaths={videoPaths}
             channelsHref={channelsHref}
           />
         </div>
@@ -164,14 +156,14 @@ function Content({
   disconnected,
   sort,
   onSort,
-  videosHref,
+  videoPaths,
   channelsHref,
 }: {
   payload: ResultsPayload;
   disconnected: boolean;
   sort: VideoSort;
   onSort: (s: VideoSort) => void;
-  videosHref: string;
+  videoPaths: VideoPaths;
   channelsHref: string;
 }) {
   const { t, fmt } = useI18n();
@@ -216,7 +208,7 @@ function Content({
           )}
           <KpiRow kpis={payload.kpis} truncatedMax={payload.truncated.videos ? MAX_VIDEOS : null} />
           <TopVideos videos={payload.videos} />
-          <VideoTable videos={payload.videos} sort={sort} onSort={onSort} videosHref={videosHref} />
+          <VideoTable videos={payload.videos} sort={sort} onSort={onSort} videoPaths={videoPaths} />
           {payload.truncated.videos && <p className="rd-small">{fmt(r.videosTruncated, { max: MAX_VIDEOS })}</p>}
         </>
       )}

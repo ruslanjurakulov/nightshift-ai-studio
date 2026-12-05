@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { Brain, Radio, Telescope } from "lucide-react";
+import { Brain, ChartNoAxesCombined, Radio, Telescope } from "lucide-react";
 import { isSupabaseConfigured } from "@/lib/config";
 import { NotConfigured } from "@/components/NotConfigured";
 import { PageHeader } from "@/components/PageHeader";
@@ -9,13 +9,15 @@ import { getDictionary } from "@/lib/i18n/server";
 import { readBrainFacts } from "@/lib/server/brain-facts";
 import { BrainDashboard, BrainProjectCard } from "@/components/brain/BrainDashboard";
 import { readBrainChannel } from "@/lib/server/brain-channel";
-import { ALL_CHANNELS, channelPath, inSelection, selectionSlug, type ChannelScope } from "@/lib/channels";
+import { ALL_CHANNELS, channelPath, channelSlug, inSelection, selectionSlug, type ChannelScope } from "@/lib/channels";
 import { getChannelContext } from "@/lib/channels-server";
 import { resolveCurrentOrgRole } from "@/lib/auth/org-roles";
 import { atLeast } from "@/lib/auth/roles-shared";
 import { readBrainProject } from "@/lib/server/brain-project";
 import { aiChatEnv, aiChatOpenFor } from "@/lib/brain/flag";
 import { CHANNEL_RESEARCH_STUDIO } from "@/lib/brain/research-starter";
+import { RESULTS_DASHBOARD_PATH } from "@/lib/navigation";
+import { resultsDashboardEnabled } from "@/lib/resultsDashboard/flag";
 import "@/components/brain/brain-dashboard.css";
 
 export const dynamic = "force-dynamic";
@@ -63,6 +65,13 @@ export default async function BrainPage() {
     ? channelPath(monitoredChannel, CHANNEL_RESEARCH_STUDIO)
     : null;
   const researchChannel = selection === ALL_CHANNELS ? monitoredChannel : slug;
+  const videoHrefs = read.state === "ok" ? Object.fromEntries(read.facts.recentVideos.flatMap(({ videoId, channelId }) => {
+    const owner = channelId ? channels.find((c) => c.channel_id === channelId && c.org_id === org.current?.id) : undefined;
+    // Older facts may omit the channel. A supplied channel must still be present in the current workspace.
+    const videoSlug = owner ? channelSlug(owner, channels) : channelId === null ? slug : null;
+    if (!videoSlug || videoId === "." || videoId === "..") return [];
+    return [[videoId, channelPath(videoSlug, `/videos/${encodeURIComponent(videoId)}`)]];
+  })) : {};
   return (
     <div className="brain-hub">
       <header className="brain-header">
@@ -71,6 +80,11 @@ export default async function BrainPage() {
           <div><h1>{td.title}</h1><p>{td.subtitle}</p></div>
         </div>
         <div className="brain-actions">
+          {resultsDashboardEnabled() && (
+            <Link href={channelPath(slug, RESULTS_DASHBOARD_PATH)} className="btn-quiet min-h-11 text-sm no-underline">
+              <ChartNoAxesCombined size={16} aria-hidden />{t.resultsDashboard.title}
+            </Link>
+          )}
           <Link href={channelPath(slug, "/channels")} className="btn-quiet min-h-11 text-sm no-underline">
             <Radio size={16} aria-hidden />{t.nav.channels}
           </Link>
@@ -82,11 +96,13 @@ export default async function BrainPage() {
         </div>
       </header>
       <BrainDashboard
+        key={`${org.current.id}:${scope.selection}`}
         read={read}
         channel={channel}
         renderedAt={new Date().toISOString()}
         canRefresh={canEdit}
         researchHref={researchHref}
+        videoHrefs={videoHrefs}
         activeProject={(
           <Suspense key={`${org.current.id}:${scope.selection}`} fallback={null}>
             <WorkspaceProject orgId={org.current.id} scope={scope} />

@@ -243,9 +243,8 @@ Failure and refusal reasons reuse the Publish panel's sentences (`t.publish.reas
 | Strings (en / ru / uz) | `lib/i18n/results-dashboard/*`, key `resultsDashboard.*` |
 | Tests | `tests/results-dashboard-*.test.ts(x)`, `tests/test_switch_reachability.py` |
 
-The page sits under `analytics/` (like `studio/regions`) so it adds no top-level section: `tests/navigation.test.ts` requires a
-navigation label for every section. It is **not linked from the navigation** yet (it is dark); add the link in the release PR,
-not before.
+The page sits under `analytics/` and adds no top-level section. Nightshift Brain links to the current channel's results
+when the server switch is on. Workspace members can open this report while the main Analytics page remains operator-only.
 
 ## Releasing
 

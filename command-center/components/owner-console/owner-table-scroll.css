@@ -1,0 +1,7 @@
+.oc-table-scroll { min-inline-size: 0; max-inline-size: 100%; }
+.oc-table-scroll-hint {
+  margin: 0 0 .4rem;
+  color: var(--oa-dim, var(--color-muted));
+  font-size: .8125rem;
+  overflow-wrap: anywhere;
+}

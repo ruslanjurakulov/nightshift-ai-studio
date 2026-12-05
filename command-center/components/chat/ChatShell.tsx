@@ -22,6 +22,8 @@ export interface ChatLabels {
   newChat: string;
   /** Already filled in by the caller ("Salom, Aziz", or a plain hello when there is no name). */
   greeting: string;
+  /** The greeting's second line, in the secondary grey ("What shall we make today?"). None: the hello stands alone. */
+  greetingSub?: string;
   label: string;
   placeholder: string;
   send: string;
@@ -94,6 +96,7 @@ export function ChatShell({
   disabled = false,
   switchingSession = false,
   sendBlocked = false,
+  hasConversation = false,
   status,
   meter,
   prefill,
@@ -127,6 +130,8 @@ export function ChatShell({
   switchingSession?: boolean;
   /** History could not be restored. Allow drafting and New chat while sending waits for a successful retry. */
   sendBlocked?: boolean;
+  /** A conversation can be selected before its messages are available. */
+  hasConversation?: boolean;
   /** Above the composer: the state that decides whether a question can be asked, with its remedy. */
   status?: ReactNode;
   /** Under the composer, before the disclaimer: the caller's own meter (what is used today, a trial's messages left). */
@@ -245,18 +250,25 @@ export function ChatShell({
       <header className="chat-head">
         {lead}
         <Title className="chat-title">{l.title}</Title>
-        <IconButton label={l.newChat} onClick={onNewChat} disabled={pending || switchingSession || empty}>
+        <IconButton label={l.newChat} onClick={onNewChat} disabled={pending || switchingSession || (empty && !hasConversation)}>
           <SquarePen aria-hidden size={18} />
         </IconButton>
         {headerAction}
       </header>
 
-      <section className="chat-thread" aria-label={l.ai}>
+      <section
+        className={contained ? "chat-thread scroll-focus" : "chat-thread"}
+        aria-label={l.ai}
+        tabIndex={contained ? 0 : undefined}
+      >
         <div role="log" aria-live="polite" className="chat-log">
           {empty ? (
             <div className="chat-empty">
               <Wordmark mark className="chat-empty-mark" />
-              <p className="chat-greeting">{l.greeting}</p>
+              <div className="chat-hello">
+                <p className="chat-greeting">{l.greeting}</p>
+                {l.greetingSub && <p className="chat-greeting-sub">{l.greetingSub}</p>}
+              </div>
               {choices && choices.length > 0 && (
                 <div className="chat-starters" role="group" aria-label={starters?.label}>
                   {choices.map(({ title, starter }) => (
@@ -381,7 +393,13 @@ export function ChatShell({
           <span id={`${inputId}-count`} className="chat-counter" data-full={question.length >= maxLength || undefined}>
             {near ? fillCounter(l.counter, question.length, maxLength) : ""}
           </span>
-          <button type="submit" className="chat-send" aria-label={pending ? l.sending : l.send} disabled={!canSend}>
+          <button
+            type="submit"
+            className="chat-send"
+            aria-label={pending ? l.sending : l.send}
+            disabled={!canSend}
+            data-empty={(!pending && question.trim() === "") || undefined}
+          >
             <ArrowUp aria-hidden size={18} strokeWidth={2.5} />
           </button>
         </div>

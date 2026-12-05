@@ -4,6 +4,7 @@ import type { ownerAssistantEn } from "./assistant-en";
 export const ownerAssistantUz: typeof ownerAssistantEn = {
   greeting: "Salom, {name}",
   greetingNoName: "Salom",
+  greetingSub: "Nimani bilmoqchisiz?",
   modelPicker: {
     label: "Chat modeli",
     notConfigured: "serverda sozlanmagan",

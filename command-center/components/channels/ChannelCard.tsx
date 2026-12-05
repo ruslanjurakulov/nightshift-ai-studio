@@ -12,6 +12,7 @@ import { ChannelMark } from "@/components/channels/ChannelMark";
 import { relativeTime } from "@/lib/format";
 import type { ChannelHealth } from "@/lib/channels";
 import type { ChannelCredentialRow, ChannelRow } from "@/lib/types";
+import { ErrorState } from "@/components/ReadError";
 import { ChannelTokenPanel, type ChannelTokenPanelProps } from "@/components/channels/ChannelTokenPanel";
 import { useConfirm } from "@/components/feedback/ConfirmDialog";
 import { AiDisclosureSettings } from "@/components/channels/AiDisclosureSettings";
@@ -36,6 +37,7 @@ export function ChannelCard({
   channel,
   slug,
   credential,
+  credentialReadFailed,
   health,
   queued,
   videos,
@@ -50,9 +52,10 @@ export function ChannelCard({
   /** The channel's URL segment — its name, not its internal id. */
   slug: string;
   credential?: ChannelCredentialRow;
-  health: ChannelHealth;
-  queued: number;
-  videos: number;
+  credentialReadFailed?: boolean;
+  health: ChannelHealth | null;
+  queued: number | null;
+  videos: number | null;
   /** Set for a customer organization's channel: its Vault connection panel. */
   vault?: Omit<ChannelTokenPanelProps, "channelId">;
   /** The channel's DNA card (components/channels/ChannelDnaSection), when the page has it. */
@@ -227,7 +230,7 @@ export function ChannelCard({
   }
 
   async function saveNiche() {
-    if (nicheBusy || !canEdit) return;
+    if (nicheBusy || pending || !canEdit) return;
     const value = niche.trim();
     if (!value) {
       setNicheFeedback("empty");
@@ -260,7 +263,7 @@ export function ChannelCard({
     if (asking.current) return;
     asking.current = true;
     try {
-      if (ask && !(await confirm(ask))) return;
+      if (ask && !(await confirm({ ...ask, focusTitleWhenCancelClipped: true }))) return;
       await go();
     } finally {
       asking.current = false;
@@ -342,10 +345,13 @@ export function ChannelCard({
       toggleReview,
     );
 
+  // A customer workspace's Vault status is the connection state. Keep a bot
+  // credential status visible when it is the only source we could read.
+  const showCredentialLamp = !vault || Boolean(credential && (vault.operator || !vault.available));
   const credentialLamp = credential
     ? { tone: credentialTone(credential.status), label: credentialLabel(credential.status, t) }
-    : { tone: "idle" as const, label: t.channels.notConnected };
-  const healthLamp = {
+    : { tone: "idle" as const, label: credentialReadFailed ? t.channels.unknown : t.channels.notConnected };
+  const healthLamp = health ? {
     tone: health.tone,
     label: health.actionRequired
       ? t.channels.actionRequired
@@ -356,7 +362,7 @@ export function ChannelCard({
           : health.tone === "fail"
             ? t.status.failed
             : t.status.idle,
-  };
+  } : { tone: "idle" as const, label: t.channels.unknown };
   const titleId = `channel-title-${channel.channel_id}`;
 
   return (
@@ -400,17 +406,22 @@ export function ChannelCard({
           {canEdit && <span className="g2-note">{t.channels.nicheHint}</span>}
         </div>
         {canEdit ? (
-          <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); void saveNiche(); }}>
+          <form className="flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); void saveNiche(); }}>
             <input
               aria-label={t.channels.niche}
               value={niche}
               onChange={(event) => { setNiche(event.target.value); setNicheFeedback(null); }}
               maxLength={500}
-              disabled={nicheBusy}
-              className="ns-field min-w-0 flex-1"
+              readOnly={nicheBusy}
+              className="ns-field min-w-0 flex-[1_1_10rem]"
               placeholder={t.channels.nichePlaceholder}
             />
-            <button type="submit" className="btn-quiet" disabled={nicheBusy || pending}>
+            <button
+              type="submit"
+              className="btn-quiet aria-disabled:opacity-50"
+              aria-disabled={nicheBusy || pending || undefined}
+              aria-busy={nicheBusy || undefined}
+            >
               {nicheBusy ? t.channels.saving : t.channels.save}
             </button>
           </form>
@@ -493,7 +504,7 @@ export function ChannelCard({
               <h3 className="g2-label">{t.channels.health}</h3>
               <StatusLamp tone={healthLamp.tone} label={healthLamp.label} />
             </div>
-            <ul className="g2-subsystems">
+            {health && <ul className="g2-subsystems">
               {health.subsystems.map((s) => (
                 <li key={s.key}>
                   <span aria-hidden className="g2-dot" data-tone={s.tone} />
@@ -503,14 +514,14 @@ export function ChannelCard({
                   </span>
                 </li>
               ))}
-            </ul>
+            </ul>}
           </div>
 
           {/* -- youtube ----------------------------------------------------- */}
           <div className="g2-sub-block">
             <div className="g2-sub-head">
               <h3 className="g2-label">{t.channels.youtube}</h3>
-              <StatusLamp tone={credentialLamp.tone} label={credentialLamp.label} />
+              {showCredentialLamp && <StatusLamp tone={credentialLamp.tone} label={credentialLamp.label} />}
             </div>
             {credential ? (
               <dl className="g2-inline-dl">
@@ -533,13 +544,16 @@ export function ChannelCard({
                   </div>
                 )}
               </dl>
-            ) : (
+            ) : !vault && !credentialReadFailed ? (
               <p className="g2-note">{t.channels.noCredential}</p>
+            ) : null}
+            {credentialReadFailed && !vault?.readFailed && (
+              <ErrorState compact message={t.channels.credentialReadFailed} retryFocusId="main" />
             )}
             {credential?.detail && <p className="g2-note">{credential.detail}</p>}
             {/* The GitHub-secret hint is the operator's path; a customer channel
                 connects in the panel below instead. */}
-            {credential?.status !== "connected" && !vault && (
+            {!credentialReadFailed && credential?.status !== "connected" && !vault && (
               <p className="g2-note">
                 {fmt(t.channels.connectHint, {
                   id: channel.channel_id,
@@ -572,8 +586,8 @@ export function ChannelCard({
                 : undefined
           }
         />
-        <Field label={t.channels.videos} value={String(videos)} />
-        <Field label={t.channels.queued} value={String(queued)} />
+        <Field label={t.channels.videos} value={String(videos ?? t.channels.unknown)} />
+        <Field label={t.channels.queued} value={String(queued ?? t.channels.unknown)} />
         <Field
           label={t.channels.competitors}
           // undefined means the channel inherits the server-side default, which

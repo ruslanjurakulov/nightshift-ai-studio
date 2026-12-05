@@ -1,16 +1,27 @@
-/* Owner analytics hub. Navy/neon on the brand canvas in both themes: this is a presentation surface, and an investor
-   room is dark more often than not. Numbers are tabular so columns line up while they change. */
+/* Owner analytics hub. Dark in both themes — a presentation surface, and an investor room is dark more often than not — in the
+   signed-in app's mono (owner, 4 Dec 2026): black, greys, white; green and red only on a delta that also shows its sign.
+   Numbers are tabular so columns line up while they change. */
 .oa {
-  --oa-canvas: #070a14;
-  --oa-surface: #0d1220;
-  --oa-raised: #131a2c;
-  --oa-rule: rgba(148, 170, 220, 0.14);
-  --oa-ink: #eef2ff;
-  --oa-dim: #9aa6c4;
-  --oa-blue: #2f8bff;
-  --oa-lime: #c8ff2e;
-  --oa-bad: #ff6b6b;
-  --oa-good: #3dff8a;
+  --oa-canvas: #000000;
+  --oa-surface: #1c1c1e;
+  --oa-raised: #2c2c2e;
+  --oa-rule: rgba(255, 255, 255, 0.1);
+  --oa-ink: #ffffff;
+  --oa-dim: #98989d;
+  /* The names keep their jobs: --oa-blue a bar's fill and the focus ring, --oa-lime "chosen". Both white now. */
+  --oa-blue: #ffffff;
+  --oa-lime: #ffffff;
+  --oa-bad: #ff6961;
+  --oa-good: #30d158;
+  /* A chart's series: the card's ink mixed into the card's surface (components/owner-analytics/Charts.tsx SERIES_MIX), so a
+     card that re-themes --oa-ink / --oa-surface (.oc-detail .oa on paper, the owner console's trend cards) re-themes its
+     lines with it. Declared on the element that declares the ink and surface, so each var() resolves against that card. */
+  --oa-series-1: var(--oa-ink);
+  --oa-series-2: color-mix(in srgb, var(--oa-ink) 46%, var(--oa-surface));
+  --oa-series-3: color-mix(in srgb, var(--oa-ink) 72%, var(--oa-surface));
+  --oa-series-4: color-mix(in srgb, var(--oa-ink) 50%, var(--oa-surface));
+  --oa-series-5: color-mix(in srgb, var(--oa-ink) 86%, var(--oa-surface));
+  --oa-series-6: color-mix(in srgb, var(--oa-ink) 60%, var(--oa-surface));
   font-family: "Onest", ui-sans-serif, system-ui, sans-serif;
   color: var(--oa-ink);
   background: var(--oa-canvas);
@@ -33,13 +44,20 @@
 /* Tabs wrap rather than scroll: a hidden scrollbar hid the last tab entirely on a phone. */
 .oa-tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--oa-rule); }
 .oa-tabs a {
-  padding: 8px 12px; border-radius: 8px 8px 0 0; color: var(--oa-dim); white-space: nowrap; font-size: 0.875rem;
+  display: inline-flex; align-items: center; max-inline-size: 100%; overflow-wrap: anywhere;
+  padding: 8px 12px; border-radius: 8px 8px 0 0; color: var(--oa-dim); font-size: 0.875rem;
   transition: color 120ms ease, background 120ms ease;
 }
-.oa-tabs a[aria-current="page"] { color: var(--oa-ink); box-shadow: inset 0 -2px 0 var(--oa-lime); }
 .oa-tabs a:hover { color: var(--oa-ink); background: rgba(255, 255, 255, 0.04); }
+.oa-tabs a[aria-current="page"] {
+  color: var(--oa-ink); background: color-mix(in srgb, var(--oa-lime) 12%, transparent);
+  font-weight: 600; box-shadow: inset 0 -2px 0 var(--oa-lime);
+}
 
 .oa-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.oa-period-form { flex-basis: 100%; align-items: flex-end; gap: 8px; }
+.oa-period-form label { display: grid; gap: 4px; max-inline-size: 100%; min-inline-size: 0; font-size: 0.75rem; }
+.oa-period-form input { min-inline-size: 0; max-inline-size: 100%; }
 .oa-chip {
   border: 1px solid var(--oa-rule); background: var(--oa-surface); color: var(--oa-dim);
   padding: 6px 12px; border-radius: 999px; font-size: 0.8125rem; min-height: 36px;
@@ -47,7 +65,7 @@
   transition: transform 120ms ease, color 120ms ease, border-color 120ms ease;
 }
 .oa-chip:active { transform: scale(0.97); }
-.oa-chip[aria-pressed="true"], .oa-chip[aria-current="true"] { color: var(--oa-canvas); background: var(--oa-lime); border-color: var(--oa-lime); }
+.oa-chip[aria-pressed="true"], .oa-chip[aria-current="true"] { color: var(--oa-ink); background: rgba(255, 255, 255, 0.12); border-color: var(--oa-lime); }
 .oa-chip:focus-visible, .oa button:focus-visible, .oa a:focus-visible, .oa svg:focus-visible, .oa input:focus-visible {
   outline: 2px solid var(--oa-blue); outline-offset: 2px;
 }
@@ -55,10 +73,17 @@
   background: var(--oa-surface); color: var(--oa-ink); border: 1px solid var(--oa-rule); border-radius: 8px;
   padding: 4px 8px; min-height: 32px; color-scheme: dark;
 }
+@media (pointer: coarse) {
+  .oa-tabs a, .oa-period-controls .oa-chip, .oa-period-form input[type="date"] {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+  .oa-period-form input[type="date"] { font-size: max(16px, 1rem); }
+}
 
 .oa-grid-kpi { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 .oa-kpi { background: var(--oa-surface); border: 1px solid var(--oa-rule); border-radius: 12px; padding: 12px 14px; min-width: 0; }
-.oa-kpi-label { font-size: 0.8125rem; color: var(--oa-dim); display: flex; gap: 6px; align-items: center; }
+.oa-kpi-label { font-size: 0.8125rem; color: var(--oa-dim); display: flex; gap: 6px; align-items: center; overflow-wrap: anywhere; }
 .oa-kpi-value { font-size: 1.35rem; font-weight: 600; margin-top: 4px; overflow-wrap: anywhere; }
 .oa-kpi-value[data-unknown] { color: var(--oa-dim); font-size: 1rem; font-weight: 500; }
 .oa-kpi-delta { font-size: 0.8125rem; margin-top: 2px; }
@@ -68,16 +93,17 @@
   display: inline-flex; align-items: center; gap: 4px; font-size: 0.8125rem; padding: 1px 6px; border-radius: 999px;
   border: 1px solid var(--oa-rule); color: var(--oa-dim);
 }
-.oa-badge[data-tone="warn"] { color: #ffd23f; border-color: rgba(255, 210, 63, 0.35); }
+.oa-badge[data-tone="warn"] { color: #ffd60a; border-color: rgba(255, 214, 10, 0.35); }
 
 .oa-card { background: var(--oa-surface); border: 1px solid var(--oa-rule); border-radius: 14px; padding: 14px; min-width: 0; display: grid; gap: 10px; }
 /* A card is a grid: without this a child with an unwrappable table header widens the card past a phone screen. */
 .oa-card > * { min-width: 0; }
 .oa-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.oa-card-head > :first-child { min-width: 0; overflow-wrap: anywhere; }
 .oa-cols { display: grid; gap: 16px; }
 @media (min-width: 1024px) { .oa-cols { grid-template-columns: 1fr 1fr; } }
 .oa-note { font-size: 0.8125rem; color: var(--oa-dim); }
-.oa-note[data-tone="warn"] { color: #ffd23f; }
+.oa-note[data-tone="warn"] { color: #ffd60a; }
 .oa-empty { color: var(--oa-dim); font-size: 0.85rem; padding: 24px 0; text-align: center; }
 
 .oa-export { display: flex; gap: 6px; }
@@ -86,28 +112,54 @@
   display: inline-flex; gap: 4px; align-items: center; min-height: 36px;
 }
 .oa-export a:hover { color: var(--oa-ink); }
+.oa-present-control > button[aria-disabled="true"], .oa-export > button[aria-disabled="true"] { cursor: wait; }
+@media (pointer: coarse) {
+  .oa-present-control > button, .oa-export > :is(button, a) {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+}
 
 /* Charts */
-.oa-chart { margin: 0; display: grid; gap: 8px; }
+.oa-chart { margin: 0; display: grid; gap: 8px; min-width: 0; }
 .oa-legend { display: flex; flex-wrap: wrap; gap: 6px; }
 .oa-legend-item { display: inline-flex; align-items: center; gap: 6px; font-size: 0.8125rem; color: var(--oa-ink); padding: 4px 8px; border-radius: 6px; min-height: 36px; }
 .oa-legend-item[data-off] { color: var(--oa-dim); text-decoration: line-through; }
 .oa-swatch { width: 14px; height: 0; border-top: 2px solid; display: inline-block; }
 .oa-swatch[data-dashed] { border-top-style: dashed; }
-.oa-plot { position: relative; }
+.oa-plot { position: relative; container: oa-plot / inline-size; }
 .oa-plot svg { width: 100%; height: 220px; display: block; touch-action: pan-y; }
+.oa-plot svg:focus-visible { outline: 2px solid var(--ds-focus, var(--color-primary)); outline-offset: -2px; }
 .oa-grid { stroke: var(--oa-rule); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .oa-axis { fill: var(--oa-dim); font-size: 13px; font-variant-numeric: tabular-nums; }
 .oa-crosshair { stroke: rgba(238, 242, 255, 0.35); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .oa-tooltip {
-  position: absolute; top: 4px; transform: translateX(8px); pointer-events: none; z-index: 2; max-width: min(260px, 48vw);
+  position: absolute; top: 4px; transform: translateX(8px); pointer-events: none; z-index: 2;
+  max-width: min(260px, calc(50% - 8px)); min-width: min(140px, calc(50% - 8px));
   background: var(--oa-raised); border: 1px solid var(--oa-rule); border-radius: 10px; padding: 8px 10px;
-  font-size: 0.8125rem; min-width: 140px; box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.6);
+  font-size: 0.8125rem; overflow-wrap: anywhere; box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.6);
 }
 .oa-tooltip[data-flip] { transform: translateX(calc(-100% - 8px)); }
 .oa-tooltip-x { color: var(--oa-dim); margin-bottom: 4px; }
-.oa-tooltip-row { display: grid; grid-template-columns: 8px 1fr auto; gap: 6px; align-items: center; }
+.oa-tooltip-row { display: grid; grid-template-columns: 8px minmax(0, 1fr) minmax(0, max-content); gap: 6px; align-items: center; }
 .oa-dot { width: 8px; height: 8px; border-radius: 50%; }
+@container oa-plot (max-width: 28rem) {
+  .oa-tooltip, .oa-tooltip[data-flip] {
+    position: static;
+    min-width: 0;
+    max-width: none;
+    margin-top: 8px;
+    transform: none;
+  }
+}
+@container oa-plot (max-width: 13rem) {
+  .oa-tooltip-row {
+    grid-template-columns: 8px minmax(0, 1fr);
+    row-gap: 0;
+  }
+  .oa-tooltip-row + .oa-tooltip-row { margin-top: 6px; }
+  .oa-tooltip-row .oa-num { grid-column: 2; }
+}
 
 .oa-bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .oa-bar-row {
@@ -121,20 +173,23 @@
 .oa-bar-note { grid-column: 2 / -1; color: var(--oa-dim); font-size: 0.8125rem; }
 
 .oa-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.oa-table-wrap:focus-visible { outline: 2px solid var(--ds-focus, var(--color-primary)); outline-offset: 2px; }
+.oa-table-subhead { margin: 4px 0 0; font-size: .875rem; font-weight: 600; }
 .oa table { width: 100%; border-collapse: collapse; font-size: 0.8125rem; }
 .oa th, .oa td { padding: 6px 8px; border-bottom: 1px solid var(--oa-rule); text-align: left; white-space: nowrap; }
 .oa th { color: var(--oa-dim); font-weight: 500; }
 .oa td.oa-num, .oa th.oa-num { text-align: right; }
-.oa tr[data-focus] td { background: rgba(47, 139, 255, 0.12); }
+.oa tr[data-focus] td { background: rgba(255, 255, 255, 0.08); }
+.oa tr[data-focus]:focus-visible { outline: 2px solid var(--ds-focus, var(--color-primary)); outline-offset: -2px; }
 .oa-heat td.oa-heat-cell { text-align: center; color: var(--oa-ink); }
 .oa-heat td.oa-heat-na { background: transparent; }
 
 .oa-skeleton { background: linear-gradient(90deg, var(--oa-surface), var(--oa-raised), var(--oa-surface)); background-size: 200% 100%; border-radius: 12px; animation: oa-shimmer 1.4s linear infinite; }
 @keyframes oa-shimmer { to { background-position: -200% 0; } }
 
-.oa-present-banner { background: rgba(200, 255, 46, 0.1); color: var(--oa-lime); border: 1px solid rgba(200, 255, 46, 0.3); border-radius: 10px; padding: 6px 10px; font-size: 0.8125rem; }
+.oa-present-banner { background: rgba(255, 255, 255, 0.06); color: var(--oa-ink); border: 1px solid var(--oa-rule); border-radius: 10px; padding: 6px 10px; font-size: 0.8125rem; }
 
-.oa-slider { display: grid; gap: 4px; font-size: 0.8125rem; }
+.oa-slider { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; font-size: 0.8125rem; }
 .oa-slider input[type="range"] { width: 100%; accent-color: var(--oa-lime); }
 
 @media (prefers-reduced-motion: reduce) {
@@ -160,7 +215,13 @@
 .oa-slider select {
   background: var(--oa-surface); color: var(--oa-ink); border: 1px solid var(--oa-rule); border-radius: 8px; padding: 6px 8px; min-height: 36px;
 }
-.oa-sliders { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
-.oa-slider-head { display: flex; justify-content: space-between; gap: 8px; }
+@media (pointer: coarse) {
+  .oa-slider :is(input:not([type="range"]), select), .oa-reauth input[type="password"] {
+    font-size: max(16px, 1rem);
+    min-height: 44px;
+  }
+}
+.oa-sliders { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(220px, 10rem)), 1fr)); }
+.oa-slider-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; overflow-wrap: anywhere; }
 .oa-slider input[type="range"] { min-height: 32px; }
 .oa-list { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 0.875rem; }

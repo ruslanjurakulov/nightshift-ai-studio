@@ -57,7 +57,7 @@ import { NewFilmProject } from "@/components/films/FilmList";
 import { InlineComposer, QuickAddMenu, type QuickMenuState } from "./QuickAdd";
 import type { PanelQuote } from "@/components/studio/GeneratePanel";
 import { FinishRing, KIND_ICONS, Lamp, statusLine } from "./parts";
-import { AnimatedGradient, BorderBeam } from "@/components/ui/effects";
+import { BorderBeam } from "@/components/ui/effects";
 import { Board } from "./FlowBoard";
 import { CanvasLane } from "./CanvasLane";
 import { LAMP, inputOf, jobAsset, kindOpen, nodeAsset, nodeStatus, resultView, type JobReading, type NodeStatus } from "./nodeState";
@@ -1572,7 +1572,6 @@ function FirstRun({ storageKey, filmStudio, draftChannel, phone, onRecipe, onBla
 
   return (
     <section className="cv-empty cv-launcher" aria-labelledby="cv-empty-title" data-testid="canvas-first-run">
-      <AnimatedGradient className="cv-empty-glow" duration={14} />
       <div className="cv-ecard">
         <h2 id="cv-empty-title"><label htmlFor="cv-brief">{c.ask}</label></h2>
         <textarea ref={briefField} id="cv-brief" className="cv-inp cv-ask" rows={2} value={words}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
@@ -40,6 +40,13 @@ const MAKE = [
 
 const inputClass = "ns-field min-w-0";
 
+function revealAfterLayout(target: HTMLElement) {
+  const frame = requestAnimationFrame(() => {
+    if (document.activeElement === target) target.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  });
+  return () => cancelAnimationFrame(frame);
+}
+
 function rememberAllChannels() {
   // The org switch already happened server-side (/api/org/create sets the org
   // cookie); this is the channel memory a new workspace starts with.
@@ -77,7 +84,18 @@ export function WelcomeFlow({
   const steps = STEPS;
   const [index, setIndexState] = useState(() => startIndex(needsWorkspace, initialStep));
   const step = steps[index];
+  const stepHeading = useRef<HTMLHeadingElement>(null);
+  const shouldFocusStep = useRef(false);
+  useLayoutEffect(() => {
+    if (!shouldFocusStep.current) return;
+    shouldFocusStep.current = false;
+    const heading = stepHeading.current;
+    if (!heading) return;
+    heading.focus({ preventScroll: true });
+    return revealAfterLayout(heading);
+  }, [index]);
   const setIndex = (i: number) => {
+    shouldFocusStep.current = true;
     setIndexState(i);
     try {
       const url = new URL(window.location.href);
@@ -92,6 +110,11 @@ export function WelcomeFlow({
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const submitButton = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const button = submitButton.current;
+    if (error && button && document.activeElement === button) return revealAfterLayout(button);
+  }, [error]);
   // Home, named outright: the bare segment's redirect chooses the console for an operator (app/(app)/[channel]/page.tsx).
   const home = channelPath(ALL_CHANNELS_SLUG, "/home");
   const at = (section: string) => channelPath(ALL_CHANNELS_SLUG, section);
@@ -150,7 +173,7 @@ export function WelcomeFlow({
       {step === "workspace" && (
         <form onSubmit={createWorkspace} className="mt-3 flex flex-col gap-5">
           <div>
-            <h2 className="g5-h">{t.signup.wsTitle}</h2>
+            <h2 ref={stepHeading} tabIndex={-1} className="g5-h">{t.signup.wsTitle}</h2>
             <p className="g5-sub">{t.signup.wsHint}</p>
           </div>
           <label className="g5-field">
@@ -171,7 +194,7 @@ export function WelcomeFlow({
             </p>
           )}
           <div className="g5-actions" style={{ justifyContent: "flex-end" }}>
-            <Button type="submit" variant="primary" loading={busy} busyLabel={t.signup.wsCreating} disabled={validateOrgName(name) === null}>
+            <Button ref={submitButton} type="submit" variant="primary" loading={busy} busyLabel={t.signup.wsCreating} disabled={validateOrgName(name) === null}>
               {t.signup.wsCreate}
             </Button>
           </div>
@@ -182,7 +205,7 @@ export function WelcomeFlow({
         <div className="mt-3 flex flex-col gap-5">
           {welcomeCredits !== null && <CreditsNote amount={welcomeCredits} />}
           <div>
-            <h2 className="g5-h">{t.customerApp.welcome.title}</h2>
+            <h2 ref={stepHeading} tabIndex={-1} className="g5-h">{t.customerApp.welcome.title}</h2>
             <p className="g5-sub">{t.customerApp.welcome.hint}</p>
           </div>
           <ul className="g5-rows" data-testid="welcome-make">
@@ -214,7 +237,7 @@ export function WelcomeFlow({
         <div className="mt-3 flex flex-col gap-5">
           {welcomeCredits !== null && <CreditsNote amount={welcomeCredits} />}
           <div>
-            <h2 className="g5-h">{t.signup.nextTitle}</h2>
+            <h2 ref={stepHeading} tabIndex={-1} className="g5-h">{t.signup.nextTitle}</h2>
             <p className="g5-sub">{t.signup.nextHint}</p>
           </div>
           <ol className="g5-rows">
@@ -279,7 +302,7 @@ function Frame({ steps, index, children }: { steps: string[]; index: number; chi
           <Wordmark />
           <span className="sr-only">{t.brand.name}</span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="g5-welcome-actions">
           <LanguageSelector />
           <SignOutButton />
         </div>

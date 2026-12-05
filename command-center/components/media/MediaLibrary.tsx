@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useChannelPath } from "@/lib/channels-client";
-import { Check, FolderInput, Images, Search, Upload } from "lucide-react";
+import { Check, ChevronDown, FolderInput, Images, Search, Upload } from "lucide-react";
 import { StatusPill } from "@/components/ui";
+import { focusWasLost } from "@/components/ui/returnFocus";
 import { useI18n } from "@/lib/i18n/context";
 import { useDay } from "@/components/usage/useDay";
 import { fmt } from "@/lib/i18n";
@@ -27,6 +28,7 @@ import { SEARCH_MAX, cleanSearch, type FolderError } from "@/lib/media-folders";
 import { KIND_ICON } from "./kindIcon";
 import { LibrarySkeleton } from "./LibrarySkeleton";
 import { MediaViewer } from "./MediaViewer";
+import { LibraryDialog } from "./LibraryDialog";
 import { SavedAssetComparison } from "./SavedAssetComparison";
 import { savedAssetComparisonInput } from "./savedAssetComparisonInput";
 import { ImproveWithAi } from "@/components/ai/ImproveWithAi";
@@ -84,13 +86,15 @@ const STOP_QUEUE_ON = new Set([
 ]);
 /** Room for a tile's caption (name and date) under its picture, kept clear of the floating bar when a tile is focused. */
 const CAPTION_PX = 72;
+const MIN_TILE_PX = 150;
 /** How long the search box waits for typing to stop before asking the server. */
 const SEARCH_DEBOUNCE_MS = 350;
 
 type ErrorWord = keyof ReturnType<typeof useI18n>["t"]["media"]["errors"];
+type LibraryReadRetry = { button: HTMLButtonElement; folder: string | null; query: string };
 
-/** Which folder dialog is open, if any. */
-type Dialog = { kind: "create" } | { kind: "rename" } | { kind: "delete" } | { kind: "move" } | null;
+/** Which library dialog is open, if any. */
+type Dialog = { kind: "create" | "rename" | "delete" | "move" | "bulk-delete" } | null;
 
 /**
  * The library's interactive half: upload (ticket -> streamed PUT with
@@ -150,20 +154,27 @@ export function MediaLibrary({
   const tm = t.media;
   const tf = tm.folders;
   const tu = t.libraryUx;
-  const [data, setData] = useState<MediaLibraryData | null>(initial ?? null);
+  const [data, setData] = useState<MediaLibraryData | null>(initial?.error ? null : initial ?? null);
   const [progress, setProgress] = useState<{ name: string; pct: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState<string | null>(null);
   const [dismissing, setDismissing] = useState<string | null>(null);
-  const [readFailed, setReadFailed] = useState(Boolean(initial?.error));
+  const [dismissError, setDismissError] = useState<{ id: string; message: string } | null>(null);
+  const dismissInFlight = useRef(false);
+  const dismissedUploads = useRef(new Set<string>());
+  const [readFailure, setReadFailure] = useState<{ folder: string | null; query: string } | null>(() =>
+    initial?.error ? { folder: initial.folder ?? null, query: initial.query ?? "" } : null,
+  );
+  const [retrying, setRetrying] = useState<LibraryReadRetry | null>(null);
+  const retryIntent = useRef<LibraryReadRetry | null>(null);
   const [view, setView] = useState<LibraryView>(initialView ?? DEFAULT_VIEW);
-  const [fileErrors, setFileErrors] = useState<{ failed: number; n: number; list: string[] } | null>(null);
+  const [batchOutcome, setBatchOutcome] = useState<{ attempted: number; failures: string[]; notSent: number } | null>(null);
   const [uploading, setUploading] = useState(false);
   const [stopping, setStopping] = useState(false);
   const uploadingRef = useRef(false);
   const cancelQueue = useRef(false);
-  const [barH, setBarH] = useState(208);
+  const stopQueueButton = useRef<HTMLButtonElement>(null);
+  const [barSpace, setBarSpace] = useState<number | null>(300);
   const barRef = useRef<HTMLDivElement>(null);
   const dropGate = useRef<{ allowed: boolean; start: (files: File[]) => void }>({ allowed: false, start: () => {} });
   const searchParams = useSearchParams();
@@ -178,16 +189,31 @@ export function MediaLibrary({
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [comparison, setComparison] = useState<{ ids: readonly [string, string]; origin: string } | null>(null);
+  const comparisonHintId = useId();
   const compareButton = useRef<HTMLButtonElement>(null);
-  const comparisonRegion = useRef<HTMLDivElement>(null);
+  const comparisonAfterClose = useRef<(() => void) | null>(null);
   const closeComparison = useCallback(() => {
+    comparisonAfterClose.current = () => {
+      if (!focusWasLost()) return;
+      const compare = compareButton.current;
+      if (compare?.isConnected && !compare.disabled) {
+        compare.focus({ preventScroll: true });
+        return;
+      }
+      (selectButton.current ?? searchInput.current ?? uploadTrigger.current ?? libraryRegion.current)?.focus();
+    };
     setComparison(null);
-    focusNext.current = () => compareButton.current?.isConnected && !compareButton.current.disabled ? compareButton.current : selectButton.current;
   }, []);
-  const [bulkConfirm, setBulkConfirm] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkError, setBulkError] = useState<string | null>(null);
+  const bulkInFlight = useRef(false);
+  const bulkDeleteButton = useRef<HTMLButtonElement>(null);
+  const bulkCancelButton = useRef<HTMLButtonElement>(null);
+  const bulkAfterClose = useRef<(() => void) | null>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
   const input = useRef<HTMLInputElement>(null);
+  const uploadTrigger = useRef<HTMLButtonElement>(null);
+  const libraryRegion = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const tiles = useRef(new Map<string, HTMLButtonElement>());
   const allButton = useRef<HTMLButtonElement>(null);
@@ -269,11 +295,9 @@ export function MediaLibrary({
     };
   }, []);
 
-  // The floating bar covers the bottom of the page: measure it, keep a spacer
-  // that tall under the grid, and tell the browser (scroll-padding) so a tile
-  // that gets keyboard focus is scrolled clear of the bar and the phone's tab
-  // bar instead of ending up behind them.
-  useEffect(() => {
+  // Reserve room for the floating bar, or put it after the grid if the shell
+  // and the dock would leave too little viewport space to reach a tile.
+  useLayoutEffect(() => {
     const el = barRef.current;
     const root = document.documentElement;
     if (!selecting || !el) return;
@@ -281,9 +305,13 @@ export function MediaLibrary({
     const measure = () => {
       const h = Math.ceil(el.getBoundingClientRect().height);
       const wide = typeof window.matchMedia === "function" && window.matchMedia("(min-width: 1024px)").matches;
-      setBarH(h);
-      // lg: sticky 12px above the bottom; below: fixed above the 76px tab bar.
-      root.style.scrollPaddingBottom = wide ? `${h + 12 + 16 + CAPTION_PX}px` : `calc(${h + 76 + 16 + CAPTION_PX}px + env(safe-area-inset-bottom))`;
+      const bottom = Number.parseFloat(window.getComputedStyle(el).bottom) || (wide ? 12 : 76);
+      const header = Number.parseFloat(root.style.getPropertyValue("--ns-shell-h")) || 0;
+      const space = Math.ceil(h + bottom + 16);
+      const padding = space + CAPTION_PX;
+      const dock = window.innerHeight - header - padding >= MIN_TILE_PX;
+      setBarSpace(dock ? space : null);
+      root.style.scrollPaddingBottom = dock ? `${padding}px` : before;
     };
     measure();
     const ro = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
@@ -321,19 +349,44 @@ export function MediaLibrary({
     if (serverQuery) q.set("q", serverQuery);
     try {
       const res = await fetch(`/api/media?${q.toString()}`, { cache: "no-store" });
-      if (seq !== readSeq.current) return;
+      if (seq !== readSeq.current) return false;
       if (!res.ok) {
-        setReadFailed(true);
-        return;
+        setReadFailure({ folder, query: serverQuery });
+        return false;
       }
       const next = (await res.json()) as MediaLibraryData;
-      if (seq !== readSeq.current) return;
-      setData(next);
-      setReadFailed(Boolean(next.error));
+      if (seq !== readSeq.current) return false;
+      if (!next.available || next.error) {
+        setReadFailure({ folder, query: serverQuery });
+        return false;
+      }
+      // The upload poll may recover this read before the manual retry answers.
+      // Capture focus before the accepted response removes the retry control.
+      const retry = retryIntent.current;
+      if (retry && retry.folder === folder && retry.query === serverQuery) {
+        if (retry.button.isConnected && (document.activeElement === retry.button || focusWasLost())) {
+          focusNext.current = () => focusWasLost()
+            ? searchInput.current ?? uploadTrigger.current ?? libraryRegion.current
+            : null;
+        }
+        retryIntent.current = null;
+        setRetrying(null);
+      }
+      setData(dismissedUploads.current.size > 0
+        ? { ...next, uploads: next.uploads.filter((upload) => !isDismissable(upload) || !dismissedUploads.current.has(upload.id)) }
+        : next);
+      setReadFailure(null);
+      return true;
     } catch {
-      if (seq === readSeq.current) setReadFailed(true);
+      if (seq === readSeq.current) setReadFailure({ folder, query: serverQuery });
+      return false;
     }
   }, [orgId, folder, serverQuery]);
+
+  const refreshUploadView = useRef(refresh);
+  useLayoutEffect(() => {
+    refreshUploadView.current = refresh;
+  }, [refresh]);
 
   // No list from the server render: read it now (the skeleton shows meanwhile).
   useEffect(() => {
@@ -365,16 +418,19 @@ export function MediaLibrary({
     return () => clearInterval(timer);
   }, [refresh]);
 
-  // The server is asked to search only when one page does not hold the whole
-  // library (or a server search is already showing): otherwise everything is
-  // here and the box narrows it at once.
-  const searchOnServer = Boolean(data?.truncated) || serverQuery !== "";
+  // A complete, unfiltered response can be searched locally. A partial or
+  // filtered response still needs the server, including when clearing search.
+  const searchOnServer = Boolean(data?.truncated || data?.query || serverQuery);
+  const requestedQuery = searchOnServer ? cleanSearch(view.query).slice(0, SEARCH_MAX) : "";
+  const readFailed = serverQuery === requestedQuery
+    && readFailure !== null
+    && readFailure.folder === folder
+    && readFailure.query === serverQuery;
   useEffect(() => {
-    const q = cleanSearch(view.query).slice(0, SEARCH_MAX);
-    if (!searchOnServer || q === serverQuery) return;
-    const timer = setTimeout(() => setServerQuery(q), SEARCH_DEBOUNCE_MS);
+    if (requestedQuery === serverQuery) return;
+    const timer = setTimeout(() => setServerQuery(requestedQuery), SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [view.query, searchOnServer, serverQuery]);
+  }, [requestedQuery, serverQuery]);
 
   // After a dialog whose opener has gone (a moved selection, a deleted folder):
   // focus lands somewhere that still exists rather than on <body>.
@@ -395,30 +451,33 @@ export function MediaLibrary({
   // The answer on screen may still be the last folder's for a moment: narrow
   // it here too, so a folder never shows a file that is not in it.
   const assets = useMemo(() => inFolder(data?.assets ?? [], foldersOn ? folder : null), [data, foldersOn, folder]);
-  const switching = Boolean(data) && foldersOn && ((data?.folder ?? null) !== folder || (data?.query ?? "") !== serverQuery);
+  const waitingForSearch = Boolean(data) && (serverQuery !== requestedQuery || (data?.query ?? "") !== requestedQuery);
+  const waitingForView = Boolean(data) && (waitingForSearch || (foldersOn && (data?.folder ?? null) !== folder));
+  const switching = waitingForView && !readFailed;
   const counts = useMemo(() => countByFilter(assets), [assets]);
   const shown = useMemo(() => visibleAssets(assets, view, (k) => tm.kinds[k], locale), [assets, view, tm, locale]);
   // An upload waits where it will land: in All files every one, in a folder
   // the ones asked into it (0051; before it, none name a folder).
-  const pending = useMemo(
-    () => visibleUploads((data?.uploads ?? []).filter((u) => folder === null || u.folderId === folder), view),
-    [data, view, folder],
-  );
-  const comparisonAllowed = selecting && !viewerId && !dialog && !bulkConfirm && !bulkBusy;
+  const folderUploads = useMemo(() => (data?.uploads ?? []).filter((u) => folder === null || u.folderId === folder), [data, folder]);
+  const pending = useMemo(() => visibleUploads(folderUploads, view), [folderUploads, view]);
+  const comparisonAllowed = selecting && !viewerId && !dialog;
   const comparisonOrigin = typeof window === "undefined" ? "" : window.location.origin;
   const compareReady = comparisonAllowed ? savedAssetComparisonInput(shown, [...selected], comparisonOrigin) : null;
+  let comparisonHint: string | undefined;
+  if (compareReady && !compareReady.ok) {
+    if (selected.size !== 2) comparisonHint = tm.comparisonSelection.selectTwo;
+    else if (compareReady.error === "not_image") comparisonHint = tm.comparisonSelection.imagesOnly;
+    else comparisonHint = tm.comparisonSelection.differentPair;
+  }
   const comparisonInput = comparison && comparisonAllowed && comparison.ids.every((id) => selected.has(id))
     ? savedAssetComparisonInput(shown, comparison.ids, comparison.origin) : null;
   const comparisonOpen = Boolean(comparisonInput?.ok);
   useEffect(() => {
     if (!comparison || comparisonOpen) return;
     // A newly opened viewer/dialog or bulk action owns focus; do not pull it back to Compare.
-    if (viewerId || dialog || bulkConfirm || bulkBusy) setComparison(null);
+    if (viewerId || dialog) setComparison(null);
     else closeComparison();
-  }, [comparison, comparisonOpen, closeComparison, viewerId, dialog, bulkConfirm, bulkBusy]);
-  useEffect(() => {
-    if (comparisonOpen) comparisonRegion.current?.focus();
-  }, [comparisonOpen]);
+  }, [comparison, comparisonOpen, closeComparison, viewerId, dialog]);
   const viewerIndex = viewerId ? shown.findIndex((a) => a.id === viewerId) : -1;
 
   // The open file left the grid (deleted elsewhere, filtered away): the viewer closes.
@@ -440,22 +499,15 @@ export function MediaLibrary({
     if (!selecting) anchor.current = null;
   }, [selecting]);
 
-  // Escape in select mode: first the delete question, then the selection, then select mode itself.
+  // The open dialog handles its own Escape. Otherwise clear the selection first.
   const dialogOpen = dialog !== null;
   useEffect(() => {
-    if (!selecting || viewerId || dialogOpen) return;
+    if (!selecting || viewerId || dialogOpen || comparisonOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
-      if (comparisonOpen) {
-        e.preventDefault();
-        closeComparison();
-        return;
-      }
       const el = e.target instanceof HTMLElement ? e.target : null;
       if (el && ["INPUT", "SELECT", "TEXTAREA"].includes(el.tagName)) return;
-      if (bulkBusy) return;
-      if (bulkConfirm) setBulkConfirm(false);
-      else if (selected.size > 0) setSelected(new Set());
+      if (selected.size > 0) setSelected(new Set());
       else {
         setSelecting(false);
         focusNext.current = () => selectButton.current;
@@ -463,21 +515,47 @@ export function MediaLibrary({
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [selecting, viewerId, dialogOpen, bulkConfirm, bulkBusy, selected.size, comparisonOpen, closeComparison]);
+  }, [selecting, viewerId, dialogOpen, selected.size, comparisonOpen]);
 
-  // A folder that is gone (deleted in another tab): back to All files.
+  // Only a response for the current folder can say it went away. The last
+  // folder list may still be on screen just after creating a folder.
   useEffect(() => {
-    if (foldersOn && folder && !foldersState?.error && !folderList.some((f) => f.id === folder)) setFolder(null);
-  }, [foldersOn, folder, folderList, foldersState]);
+    if (foldersOn && folder && data?.folder === folder && !foldersState?.error && !folderList.some((f) => f.id === folder)) {
+      setFolder(null);
+    }
+  }, [data?.folder, foldersOn, folder, folderList, foldersState]);
+
+  async function retryRead(button: HTMLButtonElement) {
+    const active = retryIntent.current;
+    if (active && active.folder === folder && active.query === serverQuery) return;
+    const retry = { button, folder, query: serverQuery };
+    retryIntent.current = retry;
+    setRetrying(retry);
+    await refresh();
+    if (retryIntent.current === retry) {
+      retryIntent.current = null;
+      setRetrying(null);
+    }
+  }
+
+  const retryingCurrentView = retrying !== null && retrying.folder === folder && retrying.query === serverQuery;
+  const readError = readFailed && (
+    <div className="panel flex flex-wrap items-center justify-between gap-2 px-4 py-3" data-library-error>
+      <p role="alert" className="m-0 text-sm text-[var(--color-fail)]">{tm.listReadFailed}</p>
+      <button
+        type="button"
+        aria-disabled={retryingCurrentView || undefined}
+        aria-busy={retryingCurrentView || undefined}
+        onClick={(event) => void retryRead(event.currentTarget)}
+        className="btn-quiet min-h-11"
+      >
+        {retryingCurrentView ? t.common.retrying : t.common.retry}
+      </button>
+    </div>
+  );
 
   if (!data) {
-    return readFailed ? (
-      <div role="alert" className="panel p-5 sm:p-6 text-sm text-[var(--color-fail)]">
-        {tm.readFailed}
-      </div>
-    ) : (
-      <LibrarySkeleton label={tm.loading} />
-    );
+    return readFailed ? readError : <LibrarySkeleton label={tm.loading} />;
   }
 
   const canUpload = data.host.media && data.host.staging;
@@ -488,11 +566,11 @@ export function MediaLibrary({
   // (0045 missing, or the read failed) says nothing.
   const checkingDown = pipelineIsDown(data.pipeline) && data.uploads.some(isWaitingForCheck);
   const libraryEmpty =
-    folder === null && serverQuery === "" && !switching && assets.length === 0 && data.uploads.length === 0 && progress === null;
+    folder === null && serverQuery === "" && !waitingForView && assets.length === 0 && data.uploads.length === 0 && progress === null;
   // Nothing at all, and no folder to show either: the first-run empty state.
   const nothingAtAll = libraryEmpty && (!foldersOn || folderList.length === 0);
   const folderEmpty =
-    openFolder !== null && !switching && assets.length === 0 && serverQuery === "" && pending.length === 0 && progress === null;
+    openFolder !== null && !waitingForView && assets.length === 0 && serverQuery === "" && folderUploads.length === 0 && progress === null;
   // Only an editor files an upload; a viewer's upload goes to All files, and the folder says so.
   const uploadFolder = foldersOn && canEditFolders && openFolder ? openFolder : null;
   const nothingShown = shown.length === 0 && pending.length === 0 && progress === null;
@@ -553,7 +631,7 @@ export function MediaLibrary({
       }
       // The deployment cannot file uploads yet (0051 missing): it goes to All files, said plainly.
       if (target && ticket.folder_applied === false) setNotice(tf.uploadedToAll);
-      await refresh();
+      await refreshUploadView.current();
       const put = await send(ticket.upload_url, file);
       if (put.status < 200 || put.status >= 300) {
         out = {
@@ -565,9 +643,15 @@ export function MediaLibrary({
       out = { problem: tm.errors.network, stop: false };
     } finally {
       setProgress(null);
-      await refresh();
+      await refreshUploadView.current();
     }
     return out;
+  }
+
+  function restoreStopFocus() {
+    if (stopQueueButton.current === document.activeElement) {
+      (uploadTrigger.current ?? searchInput.current ?? libraryRegion.current)?.focus();
+    }
   }
 
   /**
@@ -586,14 +670,15 @@ export function MediaLibrary({
     setUploading(true);
     setError(null);
     setNotice(picked.length > files.length ? fmt(tu.dropTooMany, { max: MAX_FILES }) : null);
-    setFileErrors(null);
+    setBatchOutcome(null);
     // The folder open when the files were chosen, fixed now: switching folders
-    // during the upload does not move where they go.
+    // during the upload does not move where they go. Refreshes follow the open view.
     const target = uploadFolder;
     const failures: string[] = [];
     let notSent = 0;
     try {
       for (let i = 0; i < files.length; i += 1) {
+        if (i === files.length - 1) restoreStopFocus();
         setQueue(files.length > 1 ? { i: i + 1, n: files.length } : null);
         const r = await uploadOne(files[i], target);
         if (r) failures.push(files.length === 1 ? r.problem : fmt(tu.fileFailed, { name: files[i].name, reason: r.problem }));
@@ -603,6 +688,7 @@ export function MediaLibrary({
         }
       }
     } finally {
+      restoreStopFocus();
       setQueue(null);
       if (input.current) input.current.value = "";
       uploadingRef.current = false;
@@ -610,10 +696,10 @@ export function MediaLibrary({
     }
     if (files.length === 1) setError(failures[0] ?? null);
     else if (failures.length > 0 || notSent > 0) {
-      setFileErrors({
-        failed: failures.length + notSent,
-        n: files.length,
-        list: notSent > 0 ? [...failures, fmt(tu.notSent, { n: notSent })] : failures,
+      setBatchOutcome({
+        attempted: files.length - notSent,
+        failures,
+        notSent,
       });
     }
   }
@@ -633,18 +719,21 @@ export function MediaLibrary({
   /**
    * Dismiss a refused or expired card: one POST, then the card leaves the list
    * and focus moves to the next card that can also be dismissed (else the one
-   * before it, else the search box, else the file picker when the page has
+   * before it, else the search box, else the upload button when the page has
    * nothing left but its empty state), so the keyboard never falls back to the
    * top of the page. The line in the live region says what happened. Never throws.
    */
-  async function dismissUpload(u: MediaUpload) {
-    if (dismissing || !isDismissable(u)) return;
+  async function dismissUpload(u: MediaUpload, trigger: HTMLButtonElement) {
+    if (dismissInFlight.current || !isDismissable(u)) return;
+    dismissInFlight.current = true;
+    const readAtStart = readSeq.current;
     const at = pending.findIndex((x) => x.id === u.id);
     const others = [...pending.slice(at + 1), ...pending.slice(0, Math.max(at, 0)).reverse()].filter(
       (x) => x.id !== u.id && isDismissable(x),
     );
     const nextId = others[0]?.id ?? null;
     setDismissing(u.id);
+    setDismissError((current) => current?.id === u.id ? null : current);
     setError(null);
     setNotice(null);
     let failure: string | null = null;
@@ -662,56 +751,106 @@ export function MediaLibrary({
       failure = "network";
     }
     if (gone) {
-      focusNext.current = () =>
-        (nextId ? document.querySelector<HTMLElement>(`[data-dismiss-id="${nextId}"]`) : null) ?? searchInput.current ?? input.current;
-      // A read started before this dismissal may still be in flight with the card in it: make it stale so it cannot bring the card back.
-      readSeq.current += 1;
+      if (document.activeElement === trigger || focusWasLost()) {
+        focusNext.current = () => {
+          if (!focusWasLost()) return null;
+          return (nextId ? libraryRegion.current?.querySelector<HTMLElement>(`[data-dismiss-id="${nextId}"]`) : null) ??
+            searchInput.current ?? uploadTrigger.current ?? libraryRegion.current;
+        };
+      }
+      // An in-flight read may have started before the server hid this card.
+      dismissedUploads.current.add(u.id);
       setData((prev) => (prev ? { ...prev, uploads: prev.uploads.filter((x) => x.id !== u.id) } : prev));
       if (!failure) setNotice(fmt(tm.dismissed, { name: u.name }));
     }
     if (failure) {
-      setError(failure === "network" ? tm.errors.network : errorText(failure));
-      // The card may be out of date (it finished meanwhile): show what is true.
-      void refresh();
+      const message = failure === "network" ? tm.errors.network : errorText(failure);
+      if (gone) setError(message);
+      else setDismissError({ id: u.id, message });
+      // Let a newer read reconcile the status, especially after a folder switch.
+      if (readSeq.current === readAtStart) void refresh();
     }
+    dismissInFlight.current = false;
     setDismissing(null);
   }
 
-  async function removeFromViewer(asset: LibraryAsset) {
+  function removeDeletedFromList(deleted: ReadonlySet<string>) {
+    if (deleted.size === 0) return;
+    // A read begun before these replies may still include files the server deleted.
+    readSeq.current += 1;
+    setData((prev) => {
+      if (!prev) return prev;
+      const affected = new Set(prev.assets.filter((asset) => deleted.has(asset.id)).map((asset) => asset.folderId));
+      if (affected.size === 0) return prev;
+      const assets = prev.assets.filter((asset) => !deleted.has(asset.id));
+      const folders = prev.folders;
+      if (!folders) return { ...prev, assets };
+      const unknownFolder = affected.has(undefined);
+      // The list and folder counts are separate reads. Keep counts for other
+      // folders, and let the next response supply the changed counts.
+      return {
+        ...prev,
+        assets,
+        folders: {
+          ...folders,
+          total: null,
+          unfiled: unknownFolder || affected.has(null) ? null : folders.unfiled,
+          folders: folders.folders.map((folder) =>
+            unknownFolder || affected.has(folder.id) ? { ...folder, count: null } : folder,
+          ),
+        },
+      };
+    });
+  }
+
+  async function removeFromViewer(asset: LibraryAsset): Promise<string | null> {
     const at = shown.findIndex((a) => a.id === asset.id);
-    const neighbour = shown[at + 1] ?? shown[at - 1] ?? null;
-    setDeleting(asset.id);
-    setError(null);
-    const r = await deleteOne(asset.id);
-    setDeleting(null);
-    if (r.ok) {
-      if (neighbour) setViewerId(neighbour.id);
-      else closeViewer();
-    } else {
-      setError(r.error === "network" ? tm.errors.network : errorText(r.error));
+    const neighbour = shown[at + 1] ?? shown[at - 1];
+    const result = await deleteOne(asset.id);
+    if (!result.ok) return result.error === "network" ? tm.errors.network : errorText(result.error);
+
+    removeDeletedFromList(new Set([asset.id]));
+    setViewerId(neighbour?.id ?? null);
+    if (!neighbour) {
+      focusNext.current = () => searchInput.current ?? uploadTrigger.current ?? libraryRegion.current;
     }
-    await refresh();
+    setNotice(fmt(tm.bulkDeleted, { files: fileCount(tf, 1) }));
+    void refresh();
+    return null;
   }
 
   async function removeSelected() {
     const ids = [...selected];
-    if (ids.length === 0) return;
+    if (bulkInFlight.current || ids.length === 0) return;
+    bulkInFlight.current = true;
     setBulkBusy(true);
+    setBulkError(null);
     setError(null);
     setNotice(null);
-    let failed = 0;
+    const deleted = new Set<string>();
     // One at a time: each is the same checked DELETE a single delete makes.
     for (const id of ids) {
       const r = await deleteOne(id);
-      if (!r.ok) failed += 1;
+      if (r.ok) deleted.add(id);
     }
-    setBulkBusy(false);
-    setBulkConfirm(false);
-    if (failed > 0) setError(fmt(tm.bulkPartial, { failed, n: ids.length }));
-    else {
+    removeDeletedFromList(deleted);
+    const failed = ids.length - deleted.size;
+    if (failed > 0) {
+      setSelected((current) => new Set([...current].filter((id) => !deleted.has(id))));
+      setBulkError(fmt(tm.bulkPartial, { failed, n: ids.length }));
+    } else {
       setSelected(new Set());
       setSelecting(false);
+      setNotice(fmt(tm.bulkDeleted, { files: fileCount(tf, ids.length) }));
     }
+    bulkAfterClose.current = () => {
+      const retry = bulkDeleteButton.current;
+      const target = failed > 0 && retry && !retry.disabled ? retry : selectButton.current;
+      (target ?? searchInput.current ?? uploadTrigger.current ?? libraryRegion.current)?.focus();
+    };
+    bulkInFlight.current = false;
+    setBulkBusy(false);
+    setDialog(null);
     await refresh();
   }
 
@@ -722,8 +861,8 @@ export function MediaLibrary({
     setFolder(id);
     setNotice(null);
     setError(null);
+    setBulkError(null);
     setSelected(new Set());
-    setBulkConfirm(false);
   }
 
   async function submitNewFolder(name: string): Promise<FolderError | null> {
@@ -761,11 +900,13 @@ export function MediaLibrary({
   async function moveSelected(target: string | null, targetName: string | null): Promise<FolderError | null> {
     const ids = [...selected];
     const r = await moveAssets(orgId, target, ids);
-    if (!r.ok) return r.error;
+    if (!r.ok) {
+      if (r.error === "not_found") void refresh();
+      return r.error;
+    }
     setDialog(null);
     setSelected(new Set());
     setSelecting(false);
-    setBulkConfirm(false);
     setNotice(
       r.value.moved === 0
         ? tf.movedNone
@@ -778,11 +919,11 @@ export function MediaLibrary({
     return null;
   }
 
-  async function createAndMove(name: string): Promise<FolderError | null> {
+  async function createMoveDestination(name: string) {
     const made = await createFolder(orgId, name);
-    if (!made.ok) return made.error;
-    // The folder exists now whatever happens next; the list shows it.
-    return moveSelected(made.value.id, made.value.name);
+    // A successful create remains visible even if a subsequent move fails.
+    if (made.ok) void refresh();
+    return made;
   }
 
   // ── selection, viewer ────────────────────────────────────────────────────
@@ -808,7 +949,6 @@ export function MediaLibrary({
       else next.add(id);
       return next;
     });
-    setBulkConfirm(false);
   }
 
   /** A click in select mode: toggles one file, or with Shift takes everything from the last one clicked. */
@@ -820,7 +960,6 @@ export function MediaLibrary({
         id,
       );
       setSelected((prev) => new Set([...prev, ...range]));
-      setBulkConfirm(false);
     } else toggleSelected(id);
     anchor.current = id;
   }
@@ -828,7 +967,6 @@ export function MediaLibrary({
   function stopSelecting() {
     setSelecting(false);
     setSelected(new Set());
-    setBulkConfirm(false);
     focusNext.current = () => selectButton.current;
   }
 
@@ -845,30 +983,37 @@ export function MediaLibrary({
     data.truncated && serverQuery === ""
       ? viewCount !== null && viewCount > data.assets.length
         ? fmt(tf.truncatedOf, { shown: data.assets.length, total: viewCount })
-        : fmt(tf.truncated, { shown: data.assets.length })
+        : fmt(tf.truncated, { files: fileCount(tf, data.assets.length) })
       : null;
 
-  const uploadButton = (large = false, quiet = false) => (
-    <label
-      htmlFor={inputId}
-      aria-disabled={busy}
-      className={`${quiet ? "btn-quiet" : "btn-primary"} ${large ? "min-h-12 px-6" : "px-5"} ${
-        busy ? "pointer-events-none opacity-40" : "cursor-pointer"
-      }`}
+  const uploadButton = (
+    <button
+      ref={uploadTrigger}
+      type="button"
+      aria-disabled={busy || undefined}
+      onClick={() => {
+        if (!busy) input.current?.click();
+      }}
+      className="btn-primary min-h-11 max-w-full gap-2 px-4 aria-disabled:opacity-50"
     >
-      <Upload size={large ? 16 : 14} aria-hidden />
-      {progress ? fmt(tm.uploading, { name: progress.name, pct: progress.pct }) : tm.upload}
-    </label>
+      <Upload className="size-4 shrink-0" aria-hidden />
+      <span className="min-w-0 truncate">{progress ? fmt(tm.uploading, { name: progress.name, pct: progress.pct }) : tm.upload}</span>
+    </button>
   );
 
   const headingId = `${inputId}-assets`;
+  const noticeLine = (
+    <p role="status" aria-live="polite" className={notice ? "m-0 text-sm text-[var(--color-ok)]" : "sr-only"} data-library-notice>
+      {notice ?? ""}
+    </p>
+  );
 
   // Dropping files on the page: the same upload the button makes (handlers are
   // on the window, see the effect above the early return).
   dropGate.current = { allowed: canUpload && !busy && !viewerId && dialog === null, start: (files) => void uploadFiles(files) };
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
+    <div ref={libraryRegion} tabIndex={-1} className="flex min-w-0 flex-col gap-4" data-media-library>
       {dragging && (
         <div
           aria-hidden
@@ -878,22 +1023,13 @@ export function MediaLibrary({
           {uploadFolder ? fmt(tu.dropHereFolder, { folder: uploadFolder.name }) : tu.dropHere}
         </div>
       )}
-      {!canUpload && <div className="panel p-5 sm:p-6 text-sm text-[var(--color-muted)]">{tm.noHost}</div>}
-      {canUpload && !data.host.signing && (
-        <div className="panel p-5 sm:p-6 text-sm text-[var(--color-muted)]">{tm.noSigning}</div>
-      )}
-      {readFailed && (
-        <div role="alert" className="panel p-5 sm:p-6 text-sm text-[var(--color-fail)]">
-          {tm.readFailed}
-        </div>
-      )}
+      {readError}
 
       <input
         ref={input}
         type="file"
         accept={UPLOAD_ACCEPT}
-        className="sr-only"
-        id={inputId}
+        hidden
         disabled={busy}
         multiple
         onChange={(e) => {
@@ -902,63 +1038,85 @@ export function MediaLibrary({
         }}
       />
 
-      <section className="panel flex flex-col gap-3 p-5 sm:p-6" aria-label={tm.storage}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 flex-col gap-1">
-            <span className="t-label">{tm.storage}</span>
-            <span className="text-sm">{storageLine}</span>
-            {usedPct !== null && (
-              <div
-                className="h-1.5 w-56 max-w-full overflow-hidden rounded-[var(--ns-r-frame)] bg-[var(--color-panel-2)]"
-                role="progressbar"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={usedPct}
-                aria-label={tm.storage}
-              >
-                <div className="h-full bg-[var(--color-primary)]" style={{ width: `${usedPct}%` }} />
-              </div>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {queue && (
-              <button
-                type="button"
-                disabled={stopping}
-                onClick={() => {
-                  cancelQueue.current = true;
-                  setStopping(true);
-                }}
-                className="btn-quiet disabled:opacity-40"
-              >
-                {tu.cancelQueue}
-              </button>
-            )}
-            {uploadButton(false, nothingAtAll)}
-          </div>
+      <div className="flex min-w-0 flex-col gap-2">
+        <div className="flex flex-wrap items-start gap-2" data-library-actions>
+          {canUpload && uploadButton}
+          {queue && queue.i < queue.n && (
+            <button
+              ref={stopQueueButton}
+              type="button"
+              aria-disabled={stopping || undefined}
+              aria-busy={stopping || undefined}
+              onClick={() => {
+                if (cancelQueue.current) return;
+                cancelQueue.current = true;
+                setStopping(true);
+              }}
+              className="btn-quiet min-h-11 aria-disabled:opacity-50"
+            >
+              {stopping ? tu.stoppingQueue : tu.cancelQueue}
+            </button>
+          )}
+          {canUpload || usedPct !== null ? <details className="group min-w-0 max-w-xl">
+            <summary className="btn-quiet flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-0.5 px-3 py-2 [&::-webkit-details-marker]:hidden">
+              <span>{tm.storage}</span>
+              <span className="text-xs text-[var(--color-muted)]">{storageLine}</span>
+              <ChevronDown className="size-4 shrink-0 group-open:rotate-180" aria-hidden />
+            </summary>
+            <div className="panel mt-2 flex flex-col gap-2 px-4 py-3 text-xs leading-relaxed text-[var(--color-muted)]">
+              {usedPct !== null && (
+                <div
+                  className="h-1.5 w-56 max-w-full overflow-hidden rounded-[var(--ns-r-frame)] bg-[var(--color-panel-2)]"
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={usedPct}
+                  aria-label={tm.storage}
+                >
+                  <div className="h-full bg-[var(--color-primary)]" style={{ width: `${usedPct}%` }} />
+                </div>
+              )}
+              {canUpload && (
+                <>
+                  <p className="m-0">
+                    {tm.accepted}
+                    {maxLabel ? ` · ${fmt(tm.maxSize, { max: maxLabel })}` : ""}
+                  </p>
+                  <p className="m-0">{tm.checkNote}</p>
+                  <p className="m-0 pointer-coarse:hidden max-sm:hidden">{tu.dropHint}</p>
+                </>
+              )}
+            </div>
+          </details> : (
+            <p className="m-0 flex min-h-11 flex-wrap items-center gap-2 text-sm">
+              <span className="font-medium">{tm.storage}</span>
+              <span className="text-xs text-[var(--color-muted)]">{storageLine}</span>
+            </p>
+          )}
         </div>
-        <p className="m-0 text-xs leading-relaxed text-[var(--color-muted)]">
-          {tm.accepted}
-          {maxLabel ? ` · ${fmt(tm.maxSize, { max: maxLabel })}` : ""}
-        </p>
-        <p className="m-0 text-xs leading-relaxed text-[var(--color-muted)]">{tm.checkNote}</p>
-        {canUpload && <p className="m-0 text-xs leading-relaxed text-[var(--color-muted)] pointer-coarse:hidden max-sm:hidden">{tu.dropHint}</p>}
+        {!canUpload && <p className="m-0 text-xs leading-relaxed text-[var(--color-muted)]">{tm.noHost}</p>}
+        {canUpload && !data.host.signing && <p className="m-0 text-xs leading-relaxed text-[var(--color-muted)]">{tm.noSigning}</p>}
         {error && (
           <p role="alert" className="m-0 text-sm text-[var(--color-fail)]">
             {error}
           </p>
         )}
-        {fileErrors && (
+        {batchOutcome && batchOutcome.failures.length > 0 && (
           <div role="alert" className="flex flex-col gap-1 text-sm text-[var(--color-fail)]">
-            <p className="m-0">{fmt(tu.someFailed, { failed: fileErrors.failed, n: fileErrors.n })}</p>
+            <p className="m-0">{fmt(tu.someFailed, { failed: batchOutcome.failures.length, n: batchOutcome.attempted })}</p>
             <ul className="m-0 flex list-none flex-col gap-0.5 p-0 text-xs">
-              {fileErrors.list.map((f, i) => (
+              {batchOutcome.failures.map((f, i) => (
                 <li key={i} className="break-words">{f}</li>
               ))}
             </ul>
           </div>
         )}
-      </section>
+        {batchOutcome && batchOutcome.notSent > 0 && (
+          <p role="status" className="m-0 text-sm text-[var(--color-muted)]">
+            {fmt(tu.notSent, { files: fileCount(tf, batchOutcome.notSent) })}
+          </p>
+        )}
+      </div>
 
       {nothingAtAll ? (
         <section className="panel ns-desk flex flex-col items-center gap-5 px-6 py-14 text-center" data-library-empty>
@@ -968,11 +1126,12 @@ export function MediaLibrary({
           >
             <Images className="size-6" strokeWidth={1.5} />
           </span>
-          <p className="m-0 max-w-[46ch] text-sm font-light leading-relaxed text-[var(--color-muted)]">{tm.empty}</p>
+          <p className="m-0 max-w-[46ch] text-sm font-light leading-relaxed text-[var(--color-muted)]">{canUpload ? tm.empty : tm.emptyNoUpload}</p>
+          {/* Always mounted (sr-only while empty): a live region added with its text is often not announced. */}
+          {noticeLine}
           <div className="flex flex-wrap items-center justify-center gap-3">
-            {canUpload && uploadButton(true)}
             {/* The other way in: what is made in Create lands here. Never a dead end, even where nothing can be uploaded. */}
-            <Link href={channelPath("/create")} className="btn-quiet inline-flex min-h-11 items-center px-4 text-sm" data-testid="library-empty-create">
+            <Link href={channelPath("/create")} className={`${canUpload ? "btn-quiet" : "btn-primary"} inline-flex min-h-11 items-center px-4 text-sm`} data-testid="library-empty-create">
               {tm.emptyCreate}
             </Link>
           </div>
@@ -991,7 +1150,7 @@ export function MediaLibrary({
             />
           )}
 
-          <section className="flex min-w-0 flex-1 flex-col gap-3" aria-labelledby={headingId} aria-busy={switching || undefined}>
+          <section className="flex min-w-0 flex-1 flex-col gap-3" aria-labelledby={headingId}>
             {foldersOn ? (
               <div className="flex min-w-0 items-start justify-between gap-3" data-folder-header>
                 <div className="flex min-w-0 flex-col gap-0.5">
@@ -1024,11 +1183,9 @@ export function MediaLibrary({
               </h2>
             )}
 
-            <p role="status" aria-live="polite" className={notice ? "m-0 text-sm text-[var(--color-ok)]" : "sr-only"} data-library-notice>
-              {notice ?? ""}
-            </p>
+            {noticeLine}
 
-            <ChipRow label={tm.filterLabel}>
+            <ChipRow label={tm.filterLabel} className="flex-wrap">
               {LIBRARY_FILTERS.map((f) => (
                 <Chip key={f} pressed={view.filter === f} count={counts[f]} onClick={() => setFilter(f)}>
                   {tm.filters[f]}
@@ -1048,18 +1205,18 @@ export function MediaLibrary({
                   type="search"
                   value={view.query}
                   onChange={(e) => setView((v) => ({ ...v, query: e.target.value }))}
-                  placeholder={tm.search}
+                  placeholder={tu.searchPlaceholder}
                   enterKeyHint="search"
                   maxLength={SEARCH_MAX * 2}
-                  className="min-h-9 w-full rounded-[var(--ns-r-key)] border border-[var(--ns-rule-strong)] bg-[var(--ns-key)] py-2 pl-9 pr-3 text-base max-sm:min-h-11 pointer-coarse:min-h-11 text-[var(--color-fg)] outline-none placeholder:text-[var(--color-muted)] focus:border-[var(--color-primary)] sm:text-[13px]"
+                  className="min-h-9 w-full rounded-[var(--ns-r-key)] border border-[var(--ns-rule-strong)] bg-[var(--ns-key)] py-2 pl-9 pr-3 text-base max-sm:min-h-11 pointer-coarse:min-h-11 text-[var(--color-fg)] outline-none placeholder:text-[var(--color-muted)] focus:border-[var(--color-primary)] sm:pointer-fine:text-[13px]"
                 />
               </label>
-              <label className="shrink-0">
+              <label className="min-w-0 max-w-full">
                 <span className="sr-only">{tm.sort}</span>
                 <select
                   value={view.sort}
                   onChange={(e) => setView((v) => ({ ...v, sort: e.target.value as LibrarySort }))}
-                  className="min-h-9 rounded-[var(--ns-r-key)] border border-[var(--ns-rule-strong)] bg-[var(--ns-key)] px-3 py-2 text-base max-sm:min-h-11 pointer-coarse:min-h-11 text-[var(--color-fg)] outline-none focus:border-[var(--color-primary)] sm:text-[13px]"
+                  className="min-h-9 max-w-full rounded-[var(--ns-r-key)] border border-[var(--ns-rule-strong)] bg-[var(--ns-key)] px-3 py-2 text-base max-sm:min-h-11 pointer-coarse:min-h-11 text-[var(--color-fg)] outline-none focus:border-[var(--color-primary)] sm:pointer-fine:text-[13px]"
                 >
                   <option value="newest">{tm.sortNewest}</option>
                   <option value="oldest">{tm.sortOldest}</option>
@@ -1072,6 +1229,7 @@ export function MediaLibrary({
                   type="button"
                   onClick={() => {
                     setNotice(null);
+                    setBulkError(null);
                     setSelecting(true);
                   }}
                   className="btn-quiet shrink-0"
@@ -1087,36 +1245,49 @@ export function MediaLibrary({
               </p>
             )}
             {truncatedLine && <p className="m-0 text-xs text-[var(--color-muted)]" data-library-truncated>{truncatedLine}</p>}
-            {switching && serverQuery !== "" && (
-              <p className="m-0 text-xs text-[var(--color-muted)]">{tf.searching}</p>
-            )}
+            <p role="status" className={switching && waitingForSearch ? "m-0 text-xs text-[var(--color-muted)]" : "sr-only"}>
+              {switching && waitingForSearch ? tf.searching : ""}
+            </p>
 
-            {folderEmpty ? (
+            {waitingForSearch || (waitingForView && readFailed) ? null : folderEmpty ? (
               <div className="panel flex flex-col items-center gap-3 px-6 py-10 text-center" data-folder-empty>
                 <p className="m-0 max-w-[46ch] text-sm leading-relaxed text-[var(--color-muted)]">
                   {canEditFolders ? tf.emptyFolder : tf.emptyFolderReadOnly}
                 </p>
-                <button type="button" onClick={() => chooseFolder(null)} className="btn-quiet">
+                <button
+                  type="button"
+                  onClick={() => {
+                    focusNext.current = () => allButton.current ?? searchInput.current ?? libraryRegion.current;
+                    chooseFolder(null);
+                  }}
+                  className="btn-quiet"
+                >
                   {tf.allFiles}
                 </button>
               </div>
             ) : libraryEmpty ? (
               <div className="panel flex flex-col items-center gap-4 px-6 py-10 text-center" data-library-empty-all>
                 <p className="m-0 max-w-[46ch] text-sm leading-relaxed text-[var(--color-muted)]">{tf.emptyAll}</p>
-                {canUpload && uploadButton()}
               </div>
             ) : nothingShown ? (
               <div className="panel flex flex-col items-center gap-3 px-6 py-10 text-center" data-library-no-match>
                 <p className="m-0 text-sm text-[var(--color-muted)]">{switching ? tm.loading : tm.noMatches}</p>
                 {isNarrowed(view) && !switching && (
-                  <button type="button" onClick={() => setView(DEFAULT_VIEW)} className="btn-quiet">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setView((current) => ({ ...current, filter: DEFAULT_VIEW.filter, query: "" }));
+                      searchInput.current?.focus();
+                    }}
+                    className="btn-quiet"
+                  >
                     {tm.showAll}
                   </button>
                 )}
               </div>
             ) : (
-              <div className={`transition-opacity ${switching ? "opacity-60" : ""}`}>
-                <ContactSheet label={tm.title} min={150}>
+              <div aria-busy={switching || undefined} className={`transition-opacity ${switching ? "opacity-60" : ""}`}>
+                <ContactSheet label={tm.title} min={MIN_TILE_PX}>
                   {progress && (
                     <Frame aspect="1 / 1" data-upload-local body={<span className="block truncate text-sm" title={progress.name}>{progress.name}</span>}>
                       <div className="flex h-full w-full flex-col items-center justify-center gap-3 border border-dashed border-[var(--ns-amber)] p-4 text-center text-[var(--ns-on-film)]">
@@ -1143,13 +1314,15 @@ export function MediaLibrary({
                       checkingDown={checkingDown}
                       dismissing={dismissing === u.id}
                       locked={dismissing !== null}
-                      onDismiss={() => void dismissUpload(u)}
+                      dismissError={dismissError?.id === u.id ? dismissError.message : null}
+                      onDismiss={(trigger) => void dismissUpload(u, trigger)}
                     />
                   ))}
                   {shown.map((a) => {
                     const Icon = KIND_ICON[a.kind];
                     const name = a.name ?? tm.kinds[a.kind];
                     const isSelected = selected.has(a.id);
+                    const previewNoteId = a.thumbUrl ? undefined : `library-preview-note-${encodeURIComponent(a.id)}`;
                     const duration = a.kind === "video" || a.kind === "audio" ? formatDuration(a.durationS) : "";
                     // In All files a tile says which folder it is in.
                     const where = folder === null ? folderName(a.folderId) : null;
@@ -1162,14 +1335,29 @@ export function MediaLibrary({
                         selected={isSelected}
                         edge={[tm.kinds[a.kind], duration, formatMediaBytes(a.bytes)]}
                         body={
-                          <>
-                            <span className="block truncate text-sm text-[var(--color-fg)]" title={name}>
-                              {name}
-                            </span>
-                            <span className="block truncate text-xs text-[var(--color-muted)]">
-                              {[where, date].filter(Boolean).join(" · ")}
-                            </span>
-                          </>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="min-w-0 flex-[1_1_6rem]">
+                              <span className="block truncate text-sm text-[var(--color-fg)]" title={name}>
+                                {name}
+                              </span>
+                              <span className="block truncate text-xs text-[var(--color-muted)]">
+                                {[where, date].filter(Boolean).join(" · ")}
+                              </span>
+                            </div>
+                            {!selecting && isImproveKind(a.kind) && (
+                              <ImproveWithAi
+                                assetId={a.id}
+                                kind={a.kind}
+                                durationS={a.durationS}
+                                name={a.name}
+                                available={aiTools}
+                                models={aiModels}
+                                orgId={orgId}
+                                variant="icon"
+                                className="tap-icon press grid size-9 shrink-0 place-items-center rounded-[var(--ns-r-key)] border border-[var(--ns-rule-strong)] bg-[var(--ns-key)] text-[var(--color-fg)] max-sm:size-11 pointer-coarse:size-11"
+                              />
+                            )}
+                          </div>
                         }
                       >
                         <button
@@ -1181,15 +1369,16 @@ export function MediaLibrary({
                           onClick={(e) => (selecting ? clickSelect(a.id, e.shiftKey) : openViewer(a, e.currentTarget))}
                           aria-pressed={selecting ? isSelected : undefined}
                           aria-label={fmt(selecting ? tm.selectItem : tm.openItem, { name })}
+                          aria-describedby={previewNoteId}
                           className="press absolute inset-0 block h-full w-full text-left outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--ns-cue)]"
                         >
                           {a.thumbUrl ? (
                             // eslint-disable-next-line @next/next/no-img-element -- a signed, short-lived same-origin link; next/image would re-host it
                             <img src={a.thumbUrl} alt="" className="h-full w-full object-cover" loading="lazy" decoding="async" />
                           ) : (
-                            <span className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-[var(--ns-on-film)] opacity-70">
+                            <span className="flex h-full w-full flex-col items-center justify-center gap-1.5 px-2 text-center text-[var(--ns-on-film)] opacity-70">
                               <Icon className="size-7" strokeWidth={1.25} aria-hidden />
-                              <span className="text-xs">{tm.noPreview}</span>
+                              <span id={previewNoteId} className="max-w-full text-xs [overflow-wrap:anywhere]">{tm.noPreview}</span>
                             </span>
                           )}
                           {selecting && (
@@ -1205,22 +1394,7 @@ export function MediaLibrary({
                             </span>
                           )}
                         </button>
-                        {/* "Improve with AI": a sibling of the open button (never nested in it); hidden while selecting. */}
-                        {!selecting && isImproveKind(a.kind) && (
-                          <div className="absolute bottom-1.5 right-1.5 z-10">
-                            <ImproveWithAi
-                              assetId={a.id}
-                              kind={a.kind}
-                              durationS={a.durationS}
-                              name={a.name}
-                              available={aiTools}
-                              models={aiModels}
-                              orgId={orgId}
-                              variant="icon"
-                              className="studio-on-media tap-icon press grid size-9 place-items-center rounded-[var(--ns-r-key)] max-sm:size-11 pointer-coarse:size-11"
-                            />
-                          </div>
-                        )}
+
                       </Frame>
                     );
                   })}
@@ -1232,17 +1406,21 @@ export function MediaLibrary({
               <div
                 ref={barRef}
                 data-bottom-bar
-                className="panel fixed inset-x-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-30 flex flex-wrap items-center justify-between gap-3 px-4 py-3 lg:sticky lg:inset-x-auto lg:bottom-3"
+                className={`panel ${barSpace === null ? "static max-lg:max-w-[calc(100vw-2rem)]" : "fixed lg:sticky"} inset-x-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-30 flex flex-wrap items-center justify-between gap-3 px-4 py-3 lg:inset-x-auto lg:bottom-3`}
                 // Inline: .panel's own (unlayered) rules would beat a utility, and a bar that floats over tiles must be solid.
-                // Fixed on phones (a sticky bottom bar rides under the tab bar near the top of the page there), sticky from lg up.
                 style={{ background: "var(--color-panel)", borderColor: "var(--ns-rule-strong)", boxShadow: "0 -8px 20px color-mix(in srgb, var(--color-fg) 14%, transparent)" }}
                 data-library-selection
               >
-                <div className="flex items-center gap-3">
-                  <span className="text-sm font-semibold" role="status" aria-live="polite" aria-atomic="true">
-                    {fmt(tm.selectedCount, { n: selected.size })}
-                  </span>
-                  {!bulkConfirm && shown.length > 0 && (
+                <div className="flex min-w-0 flex-wrap items-center gap-x-3">
+                  <div className="min-w-0" role="status" aria-live="polite" aria-atomic="true">
+                    <div className="text-sm font-semibold">{fmt(tm.selectedCount, { n: selected.size })}</div>
+                    {comparisonHint && (
+                      <div id={comparisonHintId} className="mt-0.5 text-xs leading-snug text-[var(--color-muted)]">
+                        {comparisonHint}
+                      </div>
+                    )}
+                  </div>
+                  {shown.length > 0 && (
                     <button
                       type="button"
                       onClick={() => setSelected(allShownSelected ? new Set() : new Set(shown.map((a) => a.id)))}
@@ -1253,77 +1431,61 @@ export function MediaLibrary({
                   )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  {bulkConfirm ? (
-                    <>
-                      <span className="w-full text-xs text-[var(--color-muted)] sm:w-auto sm:max-w-[42ch]">
-                        {fmt(tm.deleteSelectedConfirm, { n: selected.size })}
-                      </span>
-                      <button
-                        type="button"
-                        disabled={bulkBusy}
-                        onClick={() => void removeSelected()}
-                        className="btn-primary disabled:opacity-40"
-                      >
-                        {bulkBusy ? tm.deleting : fmt(tm.deleteSelected, { n: selected.size })}
-                      </button>
-                      <button type="button" disabled={bulkBusy} onClick={() => setBulkConfirm(false)} className="btn-quiet">
-                        {tm.cancel}
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <button ref={compareButton} type="button" className="btn-quiet" disabled={!compareReady?.ok}
-                        onClick={() => {
-                          if (!compareReady?.ok) return;
-                          setComparison({ ids: [compareReady.left.id, compareReady.right.id], origin: comparisonOrigin });
-                        }}>
-                        {tm.comparison.action}
-                      </button>
-                      {foldersOn && canEditFolders && (
-                        <button
-                          ref={moveButton}
-                          type="button"
-                          disabled={selected.size === 0}
-                          onClick={() => {
-                            setNotice(null);
-                            setDialog({ kind: "move" });
-                          }}
-                          className="btn-primary disabled:opacity-40"
-                        >
-                          <FolderInput className="size-4" aria-hidden />
-                          {tf.moveTo}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        disabled={selected.size === 0}
-                        onClick={() => setBulkConfirm(true)}
-                        className="btn-quiet hover:text-[var(--color-fail)]! disabled:opacity-40"
-                      >
-                        {fmt(tm.deleteSelected, { n: selected.size })}
-                      </button>
-                    </>
-                  )}
-                  {!bulkConfirm && (
-                    <button type="button" onClick={stopSelecting} className="btn-quiet">
-                      {tm.selectDone}
+                  <button ref={compareButton} type="button" className="btn-quiet" disabled={!compareReady?.ok}
+                    aria-describedby={comparisonHint ? comparisonHintId : undefined}
+                    onClick={() => {
+                      if (!compareReady?.ok) return;
+                      setComparison({ ids: [compareReady.left.id, compareReady.right.id], origin: comparisonOrigin });
+                    }}>
+                    {tm.comparison.action}
+                  </button>
+                  {foldersOn && canEditFolders && (
+                    <button
+                      ref={moveButton}
+                      type="button"
+                      disabled={selected.size === 0}
+                      onClick={() => {
+                        setNotice(null);
+                        setDialog({ kind: "move" });
+                      }}
+                      className="btn-primary disabled:opacity-40"
+                    >
+                      <FolderInput className="size-4" aria-hidden />
+                      {tf.moveTo}
                     </button>
                   )}
+                  <button
+                    ref={bulkDeleteButton}
+                    type="button"
+                    disabled={selected.size === 0}
+                    onClick={() => setDialog({ kind: "bulk-delete" })}
+                    className="btn-quiet btn-danger-quiet disabled:opacity-40"
+                  >
+                    {fmt(tm.deleteSelected, { n: selected.size })}
+                  </button>
+                  <button type="button" onClick={stopSelecting} className="btn-quiet">
+                    {tm.selectDone}
+                  </button>
                 </div>
+                {bulkError && <p role="alert" className="m-0 w-full text-sm text-[var(--color-fail)]">{bulkError}</p>}
                 <p className="m-0 w-full text-xs text-[var(--color-muted)] max-sm:hidden pointer-coarse:hidden">{tu.selectionHint}</p>
               </div>
             ) : null}
             {/* A phone's bar is fixed above the tab bar: keep the last row of tiles clear of it. */}
-            {selecting && <div aria-hidden className="lg:hidden" style={{ height: `calc(${barH + 92}px + env(safe-area-inset-bottom))` }} />}
+            {selecting && barSpace !== null && <div aria-hidden className="lg:hidden" style={{ height: barSpace }} />}
           </section>
         </div>
       )}
 
       {comparisonInput?.ok && (
-        <div ref={comparisonRegion} tabIndex={-1} data-library-comparison className="min-w-0 outline-none">
-          <SavedAssetComparison left={comparisonInput.left} right={comparisonInput.right}
-            labels={{ ...tm.comparison, version: (n) => fmt(tm.comparison.version, { n }) }} onDismiss={closeComparison} />
-        </div>
+        <SavedAssetComparison
+          left={comparisonInput.left}
+          right={comparisonInput.right}
+          labels={{ ...tm.comparison, version: (n) => fmt(tm.comparison.version, { n }) }}
+          onDismiss={closeComparison}
+          opener={compareButton}
+          afterClose={comparisonAfterClose}
+        />
       )}
 
       {viewerId && viewerIndex >= 0 && (
@@ -1332,14 +1494,43 @@ export function MediaLibrary({
           index={viewerIndex}
           onNavigate={(i) => setViewerId(shown[i]?.id ?? null)}
           onClose={closeViewer}
-          onDelete={(a) => void removeFromViewer(a)}
-          deleting={deleting !== null}
+          onDelete={removeFromViewer}
           opener={opener}
           folderName={foldersOn ? folderName : undefined}
           orgId={orgId}
           aiTools={aiTools}
           aiModels={aiModels}
           imageEditor={imageEditor}
+        />
+      )}
+
+      {dialog?.kind === "bulk-delete" && (
+        <LibraryDialog
+          title={fmt(tm.deleteSelectedTitle, { files: fileCount(tf, selected.size) })}
+          description={tm.deleteSelectedConfirm}
+          onClose={() => setDialog(null)}
+          opener={bulkDeleteButton}
+          initialFocus={bulkCancelButton}
+          afterClose={bulkAfterClose}
+          closeLabel={tm.viewer.close}
+          busy={bulkBusy}
+          footer={
+            <>
+              <button ref={bulkCancelButton} type="button" disabled={bulkBusy} onClick={() => setDialog(null)} className="btn-quiet">
+                {tm.cancel}
+              </button>
+              <button
+                type="button"
+                disabled={selected.size === 0 && !bulkBusy}
+                aria-disabled={bulkBusy || undefined}
+                aria-busy={bulkBusy || undefined}
+                onClick={() => void removeSelected()}
+                className="btn-danger min-h-11 aria-disabled:opacity-40"
+              >
+                {bulkBusy ? tm.deleting : fmt(tm.deleteSelected, { n: selected.size })}
+              </button>
+            </>
+          }
         />
       )}
 
@@ -1370,7 +1561,7 @@ export function MediaLibrary({
           folders={folderList}
           here={commonFolder(assets, selected)}
           onMove={moveSelected}
-          onCreateAndMove={createAndMove}
+          onCreateFolder={createMoveDestination}
           onClose={() => setDialog(null)}
           opener={moveButton}
         />
@@ -1389,6 +1580,7 @@ function UploadCard({
   checkingDown,
   dismissing,
   locked,
+  dismissError,
   onDismiss,
 }: {
   upload: MediaUpload;
@@ -1396,10 +1588,12 @@ function UploadCard({
   dismissing: boolean;
   /** Another card is being dismissed: one at a time keeps focus and the notice unambiguous. */
   locked: boolean;
-  onDismiss: () => void;
+  dismissError: string | null;
+  onDismiss: (trigger: HTMLButtonElement) => void;
 }) {
   const { t } = useI18n();
   const tm = t.media;
+  const dismissErrorId = useId();
   const kind = guessUploadKind(u.name);
   const Icon = kind ? KIND_ICON[kind] : Upload;
   const reason = knownUploadReason(u.reason);
@@ -1420,14 +1614,21 @@ function UploadCard({
             <button
               type="button"
               data-dismiss-id={u.id}
-              onClick={onDismiss}
+              onClick={(event) => onDismiss(event.currentTarget)}
               // aria-disabled, not disabled: a disabled button drops keyboard focus, and a failed try must leave it where it was.
               aria-disabled={locked}
+              aria-busy={dismissing || undefined}
+              aria-describedby={dismissError ? dismissErrorId : undefined}
               aria-label={fmt(tm.dismissItem, { name: u.name })}
               className={`btn-quiet mt-1.5 w-full ${locked ? "opacity-50" : ""}`}
             >
               {dismissing ? tm.dismissing : tm.dismiss}
             </button>
+          )}
+          {dismissError && isDismissable(u) && (
+            <p id={dismissErrorId} role="alert" className="m-0 mt-1.5 break-words text-xs leading-relaxed text-[var(--color-fail)]">
+              {dismissError}
+            </p>
           )}
         </>
       }
