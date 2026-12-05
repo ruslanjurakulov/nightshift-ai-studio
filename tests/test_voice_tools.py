@@ -329,7 +329,7 @@ class Worker(Tmp):
         entry = reg.get(j["requested_model"])
         session = RecordingSession(routes, downloads)
         ra = ca.RegistryAdapter(entry, build_adapter(entry.adapter, env=ENV, session=session), sync_store={})
-        library = cw.Library(store=store, media_root=self.media) if store is not None else None
+        library = cw.Library(store=store or FakeStore(), media_root=self.media)
         w = cw.CreativeWorker(q, lambda m: ra if m == entry.id else None, worker_id="w1", out_dir=self.out,
                               credits=FakeCredits(), enforce=True, sleep=lambda s: None, heartbeat_seconds=0,
                               media_root=self.media, library=library)
