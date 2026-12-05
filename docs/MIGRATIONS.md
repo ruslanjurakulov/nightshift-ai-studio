@@ -4245,3 +4245,42 @@ either ([billing FAQ](https://aistudio.google.com/docs/billing)).
 - **Undo.** [`docs/sql/rollback_0275_ai_chat_failure_forgiveness.sql`](sql/rollback_0275_ai_chat_failure_forgiveness.sql)
   (owner-applied): the six earlier bodies back verbatim with their grants; the four functions, the constraint and the
   `error_code` column dropped (the recorded codes go with it; outcomes, tokens and times stay).
+
+## 0289 — the spend controls ask the second factor (BR-1286-03's spend-control part, BR-1289-04)
+
+[0289](../supabase/migrations/0289_spend_controls_second_factor.sql). With `owner_security_settings.admin_aal2_required` on, a
+platform owner or admin session that proved only a password (aal1), or whose code is older than `recent_mfa_minutes`, still
+changed what the platform may spend: Nightshift AI's model and limits, a plan's daily cap and the pilot list (0199's
+`ai_chat_set_model`, `ai_chat_set_limits`, `ai_chat_set_plan_cap`, `ai_chat_set_pilot`), and the comment inbox's daily YouTube
+quota ceiling and one workspace's share of it (0081's `set_inbox_quota_ceiling`, 0090's `set_inbox_org_share`).
+
+- **What changes.** Each of the six keeps its first refusal word for word (a non-admin still gets 42501 and learns nothing
+  about the gate) and right after it gets 0182's three lines:
+  `if not public.admin_aal_ok() then raise exception 'mfa_required' using errcode = 'NS401'`. None of them admitted the service
+  key or a call with no JWT, and none is widened to one. Owner `postgres`, SECURITY DEFINER, `search_path = public, pg_temp`
+  and execute for `authenticated` only are unchanged.
+- **What it does not cover.** The money and catalogue writes of BR-1286-03 and BR-1289-01/-05 (`grant_credits`,
+  `api_adjust_balance`, `set_friend_invite_settings`, and the write policies of `credit_prices`, `api_prices`,
+  `model_registry`, `provider_billing_settings`, `provider_topups`, `plans`, `plan_entitlements`, `entitlement_keys`,
+  `credit_lot_policies`) are 0271 (#1015, `0271_legacy_finance_mfa.sql`), which merges first. The operator channel's
+  credential and the OAuth routes (`store_operator_channel_token`, `revoke_channel_token`, `set_channel_credential`; BR-1289-08, -02,
+  -07, -03, -06) are 0292, a later PR.
+- **The gate off** (the default, and 0107's break-glass) answers `admin_aal_ok()` true to everyone; so does an owner or admin
+  with no verified factor (0107's lockout rule). Nothing changes for them.
+- **Live bodies.** Each is defined once in the chain (0199, 0081, 0090); the md5s (prosrc, white space folded) were read live
+  on 2026-12-05 and equal the files. The guard accepts those or 0289's own and refuses anything else by name.
+- **Apply note (statement by statement).** The Supabase integration applies a merged file statement by statement with no
+  wrapping transaction. Every check (the helpers exist; each body's md5; each function owned by `postgres`, SECURITY DEFINER,
+  with its exact `search_path` setting, since `create or replace` keeps what it finds) is in the first DO block and raises
+  before anything changes; the lab runs the file that way with a drifted body, an invoker function, a changed search_path and
+  a changed owner, and finds nothing changed. What follows is `create or replace`, `revoke` / `grant` as the source files set
+  them, and the end-state check, none of which can fail once the guard passed. No BEGIN/COMMIT, no backslash. Idempotent.
+- **Names and helpers (BR-1289-09).** Block 0, the end state and the rollback's guard also refuse any other overload of
+  the six names (PostgREST picks an overload by parameter names), and pin `admin_aal_ok()`, `is_platform_admin()` and
+  `owner_analytics_is_owner()`: owner `postgres`, SECURITY DEFINER, proconfig and body md5 as read live on 2026-12-05.
+- **The app.** Nothing in the Command Center, the worker or the MCP server calls these six today, so no screen changes.
+- **Undo.** [`docs/sql/rollback_0289_spend_controls_second_factor.sql`](sql/rollback_0289_spend_controls_second_factor.sql)
+  (owner-applied, one DO block): checks every body first, takes 0289's marked lines back out of each body read with
+  `pg_get_functiondef`, and asserts the original md5s, owner, setting and grants before it ends.
+- Lab: `tests/security/test_sec_owner_writes_aal_0289.py`, `tests/security/test_sec_breach_owner_writes_aal_0289.py`. Unit:
+  `tests/test_spend_controls_second_factor_migration.py`.
