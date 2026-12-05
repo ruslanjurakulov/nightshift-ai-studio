@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useId, useLayoutEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Dna } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
@@ -131,6 +131,29 @@ export function ChannelDnaSection({
   const languageText = dna.language ? languageLabel(dna.language) : dna.languageRaw || t.dna.notSet;
   const shownAspect = dnaAspect(dna);
   const styleReady = styleState === "ready";
+
+  // Create's "change the narrator voice" link lands here (/channels#dna-…). A client-side navigation does not scroll to an anchor
+  // thousands of pixels down the page, so the card does it itself: for a person who can fix the voice it opens the editor on the voice
+  // field (as its own button does), for anyone else it scrolls itself into view. Also on a hash change within the page.
+  const fixable = available && !failed && canEdit && !operator && notices.length > 0;
+  const land = useRef<() => void>(() => {});
+  useLayoutEffect(() => {
+    land.current = () => {
+      if (window.location.hash !== `#${dnaAnchor(channelId)}`) return;
+      if (fixable && !editing) {
+        reset();
+        setState({ kind: "idle" });
+        focusAfterRender.current = "voice";
+        setEditing(true);
+      } else document.getElementById(dnaAnchor(channelId))?.scrollIntoView?.({ block: "start" });
+    };
+  });
+  useEffect(() => {
+    const go = () => land.current();
+    go();
+    window.addEventListener("hashchange", go);
+    return () => window.removeEventListener("hashchange", go);
+  }, []);
 
   function reset() {
     setKit(dna.styleKitId);

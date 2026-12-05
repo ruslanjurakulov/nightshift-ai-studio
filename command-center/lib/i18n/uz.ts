@@ -1126,6 +1126,8 @@ export const uz: Dictionary = {
       voiceChange: "Boshqa ovozni «Agentlar → Ovoz» boʻlimida tanlang",
       contactSupport: "Qoʻllab-quvvatlashga yozish",
       voiceQuoteSupport: "Iqtiboslar ovozini ish maydoningiz sahifalarida almashtirib boʻlmaydi: qoʻllab-quvvatlash xizmatiga yozing, biz uni almashtiramiz. Oʻrniga boshqa ovoz avtomatik qoʻyilmaydi.",
+      voiceQuoteTeamShort: "Uni faqat Nightshift jamoasi almashtira oladi.",
+      voiceQuoteTeam: "Kanalning iqtiboslar ovozini faqat Nightshift jamoasi almashtira oladi; uni ish maydoningiz sahifalarida almashtirib boʻlmaydi. Oʻrniga boshqa ovoz avtomatik qoʻyilmaydi.",
       voiceChangeDna: "Diktor ovozini «Kanallar → Kanal DNK» boʻlimida almashtiring",
       voiceChangeQuote: "Iqtiboslar ovozini «Agentlar → Ovoz» boʻlimida almashtiring",
       voiceRetired: "{name} ElevenLabsʼning standart (Default) ovozi edi va 2026-yil 31-dekabrdan keyin olib tashlandi. Boshqa ovozni tanlang; ovoz avtomatik tanlanmaydi.",

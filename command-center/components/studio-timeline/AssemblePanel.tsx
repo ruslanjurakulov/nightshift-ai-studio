@@ -262,13 +262,14 @@ export function AssemblePanel({
   }, [phase.at]);
 
   return (
-    <div className={compact ? "tl-assemble is-compact" : "tl-assemble"} data-testid="assemble" ref={panelRef} tabIndex={-1}>
+    // On a phone the speaker's note sits in the bar itself, as a row above the key: in the floating card it covered the lanes.
+    <div className={`tl-assemble${compact ? " is-compact" : ""}${compact && speakerFix ? " has-inline-note" : ""}`} data-testid="assemble" ref={panelRef} tabIndex={-1}>
       <button type="button" className="tl-price" ref={assembleKey} onClick={press} onKeyDown={noRepeat} disabled={disabled} aria-busy={phase.at === "quoting" || phase.at === "starting"} data-testid="assemble-key">
         <span>{compact ? c.assembleShort : c.assemble}</span>
         <span data-testid="assemble-amount">{right}</span>
       </button>
       {note && (
-        <p className="tl-note" role="status" data-testid="assemble-note">
+        <p className={compact && speakerFix ? "tl-note is-inline" : "tl-note"} role="status" data-testid="assemble-note">
           {note}
           {insufficient && (
             <>
@@ -281,7 +282,7 @@ export function AssemblePanel({
           {speakerFix && (
             <>
               {" "}
-              <Link href={settingsHref} data-testid="assemble-speaker-fix">
+              <Link href={settingsHref} className="tap-link" data-testid="assemble-speaker-fix">
                 {c.chooseSpeaker}
               </Link>
             </>

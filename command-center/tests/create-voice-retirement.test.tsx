@@ -22,6 +22,7 @@ import { I18nProvider } from "@/lib/i18n/context";
 import { dictionaries } from "@/lib/i18n";
 import { CreateStudio } from "@/components/create/CreateStudio";
 import { fmt } from "@/lib/i18n/core";
+import { LEGAL } from "@/lib/legal";
 
 const t = dictionaries.en;
 const f = t.create.flow;
@@ -132,15 +133,37 @@ describe("the channel's own saved voice on the Create page", () => {
   });
 
   it("a customer's retired quote voice has an honest remedy (support), not a screen they cannot open", () => {
-    show("2027-01-02T00:00:00Z", { tts_provider: "elevenlabs", elevenlabs_voice_id: ADAM, elevenlabs_secondary_voice_id: GEORGE });
-    expect(document.querySelector('a[href$="/agents"]')).toBeNull();
-    expect(screen.getByText(f.voiceQuoteSupport, { exact: false })).toBeTruthy();
-    expect(screen.getByTestId("voice-fix-support").getAttribute("href")).toMatch(/^(mailto:|\/terms#)/);
-    expect(screen.queryByRole("link", { name: f.voiceChangeDna })).toBeNull();
-    const stop = document.getElementById("fl-voice-stop");
-    expect(stop?.textContent).toContain(f.contactSupport);
-    expect(stop?.textContent).not.toContain("Agents");
+    const was = LEGAL.contactEmail;
+    LEGAL.contactEmail = "help@example.com";
+    try {
+      show("2027-01-02T00:00:00Z", { tts_provider: "elevenlabs", elevenlabs_voice_id: ADAM, elevenlabs_secondary_voice_id: GEORGE });
+      expect(document.querySelector('a[href$="/agents"]')).toBeNull();
+      expect(screen.getByText(f.voiceQuoteSupport, { exact: false })).toBeTruthy();
+      expect(screen.getByTestId("voice-fix-support").getAttribute("href")).toBe("mailto:help@example.com");
+      expect(screen.queryByRole("link", { name: f.voiceChangeDna })).toBeNull();
+      const stop = document.getElementById("fl-voice-stop");
+      expect(within(stop!).getByRole("link", { name: f.contactSupport }).getAttribute("href")).toBe("mailto:help@example.com");
+      expect(stop?.textContent).not.toContain("Agents");
+    } finally {
+      LEGAL.contactEmail = was;
+    }
   });
+
+  it("with no published support address, the quote voice's remedy is said plainly and no dead link is drawn", () => {
+    const was = LEGAL.contactEmail;
+    LEGAL.contactEmail = null;
+    try {
+      show("2027-01-02T00:00:00Z", { tts_provider: "elevenlabs", elevenlabs_voice_id: ADAM, elevenlabs_secondary_voice_id: GEORGE });
+      expect(screen.getByTestId("voice-fix-team").textContent).toBe(f.voiceQuoteTeam);
+      expect(screen.queryByTestId("voice-fix-support")).toBeNull();
+      expect(screen.queryByRole("link", { name: f.contactSupport })).toBeNull();
+      expect(document.querySelector('a[href^="/terms"]')).toBeNull();
+      expect(document.getElementById("fl-voice-stop")?.textContent).toContain(f.voiceQuoteTeamShort);
+    } finally {
+      LEGAL.contactEmail = was;
+    }
+  });
+
 
   it("when narrator and quote voice are both retired and no voice is picked, the stop line names both", () => {
     show("2027-01-02T00:00:00Z", { tts_provider: "elevenlabs", elevenlabs_voice_id: GEORGE, elevenlabs_secondary_voice_id: GEORGE });

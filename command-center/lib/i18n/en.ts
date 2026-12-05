@@ -1145,6 +1145,8 @@ export const en = {
       voiceChange: "Pick another voice in Agents → Voice",
       contactSupport: "Contact support",
       voiceQuoteSupport: "The quote voice can't be changed from your workspace's screens: contact support and we'll change it. No voice is swapped in for you.",
+      voiceQuoteTeamShort: "Only the Nightshift team can change it.",
+      voiceQuoteTeam: "Only the Nightshift team can change a channel's quote voice; it can't be changed from your workspace's screens. No voice is swapped in for you.",
       voiceChangeDna: "Change the narrator voice in Channels → Channel DNA",
       voiceChangeQuote: "Change the quote voice in Agents → Voice",
       voiceRetired: "{name} was an ElevenLabs Default voice and was retired after 31 Dec 2026. Pick another voice; we won't choose one for you.",

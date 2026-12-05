@@ -94,3 +94,20 @@ it("a start refused with voice_retired says the speaker's own words, not the gen
   expect(screen.getByTestId("assemble-note").textContent).not.toContain(c.startFailed.other);
   expect(screen.getByTestId("assemble-speaker-fix").getAttribute("href")).toBe(SETTINGS);
 });
+
+it("on a phone the speaker's note is a row of the bar (inline), not the floating card over the lanes, and its link is a tap target", () => {
+  vi.setSystemTime(new Date("2027-01-02T00:00:00Z"));
+  render(<AssemblePanel filmId="film-1" orgId="org" version={3} editable status="draft" compact voice={ROGER} onStarted={() => {}} />);
+  expect(screen.getByTestId("assemble").className).toContain("has-inline-note");
+  expect(screen.getByTestId("assemble-note").className).toContain("is-inline");
+  expect(screen.getByTestId("assemble-speaker-fix").className).toContain("tap-link");
+});
+
+it("other notes on a phone keep the floating card", async () => {
+  vi.setSystemTime(new Date("2027-01-02T00:00:00Z"));
+  quoteAnswer = () => new Response(JSON.stringify({ error: "failed" }), { status: 502 });
+  render(<AssemblePanel filmId="film-1" orgId="org" version={3} editable status="draft" compact voice={OWN} onStarted={() => {}} />);
+  fireEvent.click(screen.getByTestId("assemble-key"));
+  await waitFor(() => expect(screen.getByTestId("assemble-note").textContent).toBe(c.quoteFailed));
+  expect(screen.getByTestId("assemble").className).not.toContain("has-inline-note");
+});

@@ -231,6 +231,32 @@ describe("the channel's DNA card", () => {
     }
   });
 
+  it("Create's link (/channels#dna-…) lands on the voice field after a client-side navigation, for a customer who can edit", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-01-02T00:00:00Z"));
+    window.history.replaceState(null, "", "#dna-chan-a");
+    try {
+      section({ dna: { ...DNA, voiceId: GEORGE } });
+      expect(document.activeElement).toBe(screen.getByLabelText(t.dna.voice));
+    } finally {
+      window.history.replaceState(null, "", "#");
+      vi.useRealTimers();
+    }
+  });
+
+  it("another channel's anchor, or none, opens nothing", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-01-02T00:00:00Z"));
+    window.history.replaceState(null, "", "#dna-chan-b");
+    try {
+      section({ dna: { ...DNA, voiceId: GEORGE } });
+      expect(screen.queryByLabelText(t.dna.voice)).toBeNull();
+    } finally {
+      window.history.replaceState(null, "", "#");
+      vi.useRealTimers();
+    }
+  });
+
   it("a customer who cannot edit is told who can, not given a link they cannot use", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2027-01-02T00:00:00Z"));

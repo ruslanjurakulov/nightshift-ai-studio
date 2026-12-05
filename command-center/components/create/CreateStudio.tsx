@@ -19,7 +19,7 @@ import { TTS_LANGUAGE_NAMES } from "@/lib/tts-language-code";
 import { ttsOptionBlock, type PipelineOptions, type PipelineTtsOption } from "@/lib/pipeline-options";
 import { channelVoiceNotices, defaultVoice, offeredVoices, voiceRetirement } from "@/lib/voiceRetirement";
 import { dnaAnchor } from "@/lib/channel-dna";
-import { CONTACT_HREF, LEGAL } from "@/lib/legal";
+import { LEGAL } from "@/lib/legal";
 import { VoicePreviewButton } from "@/components/create/VoicePreviewButton";
 import type { RunPrefill } from "@/lib/home";
 import { MadeForKidsSwitch } from "@/components/review/MadeForKidsSwitch";
@@ -504,7 +504,8 @@ export function CreateStudio({
   // a customer changes the narrator in the channel's DNA (set_channel_dna, 0056) and has no screen for the quote voice, so
   // the honest remedy for that one is support. Nothing here picks a voice for anyone (rule 4).
   const dnaHref = channelId ? `${path("/channels")}#${dnaAnchor(channelId)}` : path("/channels");
-  const supportHref = LEGAL.contactEmail ? `mailto:${LEGAL.contactEmail}` : CONTACT_HREF;
+  // Only a published address is a link: without one the contact block on /terms says "not published yet", a dead end.
+  const supportHref = LEGAL.contactEmail ? `mailto:${LEGAL.contactEmail}` : null;
   const noticeNarrator = channelNotices.some((n) => n.slot !== "quote");
   const noticeQuote = channelNotices.some((n) => n.slot !== "narrator");
   const anyLeaving = offered.some((v) => voiceRetirement(v.id, now) === "leaving");
@@ -627,24 +628,27 @@ export function CreateStudio({
               </p>
             ))}
             {operator ? (
-              <Link href={path("/agents")} className="tap-link text-[var(--color-primary)] hover:underline" data-testid="voice-fix-agents">
+              <Link href={path("/agents")} className="tap-link text-[var(--color-primary)] underline" data-testid="voice-fix-agents">
                 {f.voiceChange}
               </Link>
             ) : (
               <>
                 {noticeNarrator && (
-                  <Link href={dnaHref} className="tap-link text-[var(--color-primary)] hover:underline" data-testid="voice-fix-dna">
+                  <Link href={dnaHref} className="tap-link text-[var(--color-primary)] underline" data-testid="voice-fix-dna">
                     {f.voiceChangeDna}
                   </Link>
                 )}
-                {noticeQuote && (
-                  <p>
-                    {f.voiceQuoteSupport}{" "}
-                    <a href={supportHref} className="tap-link text-[var(--color-primary)] hover:underline" data-testid="voice-fix-support">
-                      {f.contactSupport}
-                    </a>
-                  </p>
-                )}
+                {noticeQuote &&
+                  (supportHref ? (
+                    <p>
+                      {f.voiceQuoteSupport}{" "}
+                      <a href={supportHref} className="tap-link text-[var(--color-primary)] underline" data-testid="voice-fix-support">
+                        {f.contactSupport}
+                      </a>
+                    </p>
+                  ) : (
+                    <p data-testid="voice-fix-team">{f.voiceQuoteTeam}</p>
+                  ))}
               </>
             )}
           </div>
@@ -937,13 +941,15 @@ export function CreateStudio({
               <>
                 {" "}
                 {operator ? (
-                  <Link href={path("/agents")} className="tap-link text-[var(--color-primary)] hover:underline">
+                  <Link href={path("/agents")} className="tap-link text-[var(--color-primary)] underline">
                     {f.voiceChangeQuote}
                   </Link>
-                ) : (
-                  <a href={supportHref} className="tap-link text-[var(--color-primary)] hover:underline">
+                ) : supportHref ? (
+                  <a href={supportHref} className="tap-link text-[var(--color-primary)] underline">
                     {f.contactSupport}
                   </a>
+                ) : (
+                  f.voiceQuoteTeamShort
                 )}
               </>
             )}
