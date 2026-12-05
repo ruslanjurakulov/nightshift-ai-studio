@@ -30,6 +30,7 @@ function data(over: Partial<RunwayData> = {}): RunwayData {
     probeRows: [], probesUnread: false, probesFromMs: NOW - 90 * DAY,
     registry,
     activityUnread: false,
+    activitySecondFactor: false,
     activity: { all: [act()], d7: [act()], d1: [act({ jobs: 1 })], missing: false },
     ...over,
   };
