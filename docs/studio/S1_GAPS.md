@@ -3,6 +3,22 @@
 Stream S1 of `docs/studio/PROGRAM.md`. Rule 8: this is the measurement; the fixes are separate PRs (`claude/nsai-s1-<topic>`).
 Audited against `main` at `7ef5b38` and BRIEF v1 (`docs/studio/NIGHTSHIFT_AI.md`).
 
+## Status on `main` (5 Dec 2026)
+
+This file is the 22 Nov measurement and is kept as written. Where each gap stands now:
+
+| Gap | State | Where |
+| :-- | :-- | :-- |
+| G1 length replaced by the scenes' sum | Fixed | #933 (`plan_length_mismatch`, refused by name) |
+| G2 one call writes 2–3 storyboards | Fixed | #933 (outlines, then chapter by chapter), #953 (the film editor's button), 0232 (#959, one plan per film, turns reserved at begin) |
+| G3 clip never asked for sound | Fixed | #933; S2's own sound mix in #973; in-clip dialogue priced in 0264 (#997) |
+| G4 scenes longer than the longest shot | Fixed | #933 (`shot_count` from the model's `durations_s`); 0239 (#981) refuses an unmakeable key frame at the quote |
+| G5 `brief.price.nodes` never filled | **Open** | `nodes` is declared (`lib/brain/logic.ts:172`) and never set; no branch yet |
+| G6 a reference photo never becomes a character | **Open** | `readScenario` still writes `asset_id: null, source: "prompt"` (`lib/brain/logic.ts:624`). Character sheets (#980) are generated pictures, not uploads |
+| G7 panel below the design bar | **Partly** | The plan column shows per-step progress (cc000edba). There has been no design-bar pass on `NightshiftAiPanel.tsx`: no numbered chips, no tabular numbers, no reduced-motion handling |
+
+Also in flight from S1: Brain M1 (0275, #1279), where a failed vendor turn costs nothing and the error is named; and the sheets writer (0276, #1288).
+
 ## How this was measured
 
 - Read: `command-center/lib/brain/*`, `app/api/brain/**`, `components/brain/NightshiftAiPanel.tsx`, `lib/studio/liveGraph.ts`
