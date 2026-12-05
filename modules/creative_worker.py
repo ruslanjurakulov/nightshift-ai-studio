@@ -425,7 +425,10 @@ def vendor_percent(value: Any) -> Optional[float]:
     we do not understand, and showing 100 for it would be a guess."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    v = float(value)
+    try:
+        v = float(value)
+    except OverflowError:   # an integer too big for a float (valid JSON) is not a percent either (BR-S6V-09)
+        return None
     if v != v or v < 0 or v > 100:
         return None
     return round(v, 2)
@@ -769,6 +772,11 @@ class CreativeRest:
 
 # ── helpers ─────────────────────────────────────────────────────────────────
 
+#: safe_fetch.AFTER_COMPLETION, the note in front of every refusal of an answer the vendor already completed. Copied, not
+#: imported, because this module does not import the capability layer; tests/test_vocal_check.py pins that the two agree.
+_AFTER_COMPLETION = "SPEND MAY HAVE OCCURRED"
+
+
 def error_code_of(exc: BaseException, default: str = "provider_error") -> str:
     code = getattr(exc, "code", None)
     return code if isinstance(code, str) and _CODE_RE.match(code) else default
@@ -968,13 +976,16 @@ def _duration_s(info: Mapping[str, Any]) -> Optional[float]:
 
 class _Refused(Exception):
     """The job must end now, without a provider call; ``code`` is stored.
-    ``not_accepted``: the failure proves no vendor task exists (BR-L-019)."""
+    ``not_accepted``: the failure proves no vendor task exists (BR-L-019).
+    ``failover_out``: False when the model refused may not hand the job to another (BR-S6V-08: it carries an output check
+    no other model has). A separate flag on purpose: ``not_accepted`` is a fact about the vendor, this is the model's rule."""
 
-    def __init__(self, code: str, message: str, *, not_accepted: bool = False):
+    def __init__(self, code: str, message: str, *, not_accepted: bool = False, failover_out: bool = True):
         super().__init__(message)
         self.code = code
         self.message = message
         self.not_accepted = not_accepted
+        self.failover_out = failover_out
 
 
 def _cut_video_source(source: Path, request: GenerationRequest, info: Mapping[str, Any]) -> Tuple[Path, float]:
@@ -1212,6 +1223,17 @@ class CreativeWorker:
                 gone = not_on_sale(self.queue, model, request.capability, request.org_id, previews=True)
                 if gone is not None:
                     raise _Refused(*gone)
+                # Rule 6: what the adapter needs beside the vendor (Lyria: its music-check service) is asked for BEFORE
+                # 'submitting', so a job that could not be finished is ended with nothing sent and its whole hold released.
+                # The claim itself cannot skip such a job: claim_creative_job takes no capability.
+                ready = getattr(adapter, "ready", None)
+                if callable(ready):
+                    try:
+                        ready(request)
+                    except Exception as e:
+                        raise _Refused(error_code_of(e), error_text_of(e),
+                                       not_accepted=getattr(e, "not_accepted", False) is True,
+                                       failover_out=getattr(adapter, "failover_out", True) is not False) from None
                 if not self.queue.advance(job_id, self.worker_id, "submitting"):
                     logger.warning("job %s: not ours to submit any more; leaving it", job_id)
                     return "left"
@@ -1227,8 +1249,14 @@ class CreativeWorker:
                         except Exception as rec:
                             logger.warning("job %s: the provider's estimate could not be recorded (%s)", job_id,
                                            type(rec).__name__)
+                    elif error_text_of(e).startswith(_AFTER_COMPLETION):
+                        # The vendor made it and refused it afterwards (Lyria: a sung song, or its check did not run): the
+                        # platform may have paid for that call, so it gets its one cost row (a failed_call, no USD) although
+                        # the job ends failed and its hold is released.
+                        record_unfinished_call(self.queue, adapter, request, VendorCall())
                     raise _Refused(error_code_of(e), error_text_of(e),
-                                   not_accepted=getattr(e, "not_accepted", False) is True) from None
+                                   not_accepted=getattr(e, "not_accepted", False) is True,
+                                   failover_out=getattr(adapter, "failover_out", True) is not False) from None
                 break
             except _Refused as r:
                 moved = self._failover(job_id, mode, r, failovers)
@@ -1445,8 +1473,11 @@ class CreativeWorker:
         """A routed job whose submit failed with PROOF that no vendor task
         exists (``not_accepted`` and a FAILOVER_CODES code): the database's
         next compatible model and the params it priced, or None. Exact never
-        asks; a timeout or a 5xx never asks; nothing here picks a model."""
-        if mode not in ROUTED_MODES or failovers >= MAX_FAILOVERS or not refused.not_accepted:
+        asks; a timeout or a 5xx never asks; nothing here picks a model.
+        A model whose adapter says ``failover_out = False`` (Lyria, BR-S6V-08) is never moved from. Residual: an
+        ``adapter_missing`` refusal has no adapter to ask, so a worker deployed without the Lyria adapter still lets the
+        database move such a job; the database only offers a sellable music model, and none but Lyria is sold today."""
+        if mode not in ROUTED_MODES or failovers >= MAX_FAILOVERS or not refused.not_accepted or not refused.failover_out:
             return None
         code = "unreachable" if refused.code == "unavailable" else refused.code
         if code not in FAILOVER_CODES:

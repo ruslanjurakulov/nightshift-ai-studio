@@ -51,6 +51,7 @@ from modules import model_registry as mr  # noqa: E402
 from modules.capabilities import ADAPTERS, build_adapter  # noqa: E402
 from modules.capabilities.base import AdapterError  # noqa: E402
 from modules.creative_worker import GenerationRequest  # noqa: E402
+from tests.music_check_fakes import with_check  # noqa: E402
 
 #: The adult-attestation terms version the app asks today (test_sec_adult_attestation.TERMS).
 ADULT_TERMS = "2026-11-20"
@@ -350,6 +351,10 @@ LAB_ENV = {k: "lab-key-0272-not-a-secret" for cls in ADAPTERS.values() for k in 
 
 def worker_verdict(e, cap, stored, quantity, files):
     adapter = build_adapter(e.adapter, env=LAB_ENV, session=_Transport())
+    # The parity harness models a configured worker: a production worker that sells Lyria always has its music check (#1000),
+    # so the Lyria adapter gets a passing stand-in here, as tests/music_check_fakes.with_check gives the worker suites.
+    if hasattr(adapter, "music_check"):
+        with_check(adapter)
     src = ()
     if cap in IMAGE_IN:
         src = (files["image"],)

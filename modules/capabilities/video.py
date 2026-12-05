@@ -563,7 +563,10 @@ def _runway_percent(value) -> Optional[float]:
     clamped: a 45 would otherwise read as done."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    v = float(value)
+    try:
+        v = float(value)
+    except OverflowError:   # an integer too big for a float (valid JSON) is not a fraction either (BR-S6V-09)
+        return None
     if v != v or v < 0 or v > 1:
         return None
     return v * 100.0
