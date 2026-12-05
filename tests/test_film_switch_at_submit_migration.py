@@ -23,6 +23,8 @@ LEDGER = (ROOT / "docs" / "security" / "LEDGER.md").read_text(encoding="utf-8")
 
 ANCHOR = re.search(r"anchor := \$a\$(.*?)\$a\$;", TEXT, re.S).group(1)
 HUNK = re.search(r"hunk := \$h\$(.*?)\$h\$;", TEXT, re.S).group(1)
+ANCHOR2 = re.search(r"anchor2 := \$a2\$(.*?)\$a2\$;", TEXT, re.S).group(1)
+HUNK2 = re.search(r"hunk2 := \$h2\$(.*?)\$h2\$;", TEXT, re.S).group(1)
 
 
 def body_0124() -> str:
@@ -47,9 +49,24 @@ class TheHunk(unittest.TestCase):
         # Nothing is written before the refusal: the hunk only raises.
         self.assertNotRegex(code, r"(?i)\b(update|insert|delete)\b|creative_end_locked")
 
+    def test_the_switch_is_asked_again_under_the_job_lock_right_before_the_sent_mark(self):
+        # Breach on #1286: the first read is before 0124's `for update`; a session holding the row could stretch the gap.
+        body = body_0124()
+        lock = body.index("select * into j from public.creative_jobs where id = p_job for update;")
+        self.assertEqual(body.count(ANCHOR2), 1)
+        self.assertGreater(body.index(ANCHOR2), lock)
+        self.assertIn("set submit_started_at = now()", ANCHOR2)
+        code = "\n".join(ln.split("--", 1)[0] for ln in HUNK2.splitlines())
+        self.assertIn("j.film_take_id is not null and not public.film_studio_on_for(j.org_id)", code)
+        self.assertNotRegex(code, r"(?i)\b(update|insert|delete)\b|creative_end_locked")
+        self.assertTrue(HUNK2.startswith("    -- 0287 lock recheck {\n") and HUNK2.endswith("    -- } 0287 lock recheck\n"))
+        self.assertIn("'-- 0287 lock recheck {'", ROLLBACK)
+        self.assertIn("'-- } 0287 lock recheck'", ROLLBACK)
+
     def test_the_refusal_is_film_take_jobs_own_word_text_and_state(self):
         refusal = "perform public.creative_refuse('film_studio_disabled', 'Film Studio is switched off: no new take is sent', 'NS409');"
         self.assertIn(refusal, HUNK)
+        self.assertIn(refusal, HUNK2)
         self.assertIn(refusal, M0198)
 
     def test_the_markers_open_and_close_the_hunk_and_the_rollback_uses_the_same(self):

@@ -50,6 +50,22 @@ def _anchor_and_hunk() -> tuple[str, str]:
     return anchor, hunk
 
 
+def _anchor2_and_hunk2() -> tuple[str, str]:
+    """0287's second hunk (Breach on #1286): the switch asked again under the job lock, right before the 'sent' mark."""
+    text = sec_db.MIGRATION_0287.read_text(encoding="utf-8")
+    anchor2 = re.search(r"anchor2 := \$a2\$(.*?)\$a2\$;", text, re.S).group(1)
+    hunk2 = re.search(r"hunk2 := \$h2\$(.*?)\$h2\$;", text, re.S).group(1)
+    return anchor2, hunk2
+
+
+def _patched(body: str) -> str:
+    """`body` with 0287's two hunks where 0287 puts them."""
+    anchor, hunk = _anchor_and_hunk()
+    anchor2, hunk2 = _anchor2_and_hunk2()
+    assert body.count(anchor) == 1 and body.count(anchor2) == 1
+    return body.replace(anchor, anchor + hunk).replace(anchor2, hunk2 + anchor2)
+
+
 def _apply(db, path):
     db.su(path.read_text(encoding="utf-8"))
 
@@ -71,13 +87,13 @@ def _take_out_0273_standin(db):
 
 @pytest.fixture
 def restored(db):
-    """Every test here leaves advance_creative_job as the full chain built it: 0124's body plus 0287's hunk."""
+    """Every test here leaves advance_creative_job as the full chain built it: 0124's body plus 0287's two hunks."""
     yield
     _take_out_0273_standin(db)
     with psycopg.connect(db.dsn, autocommit=True) as c:
         sec_db.put_back_0287(c)
     anchor, hunk = _anchor_and_hunk()
-    assert _src(db) == _body_0124().replace(anchor, anchor + hunk)
+    assert _src(db) == _patched(_body_0124())
 
 
 # ── the hunk, its replay and its rollback ─────────────────────────────────────
@@ -86,9 +102,9 @@ def test_the_live_body_is_0124s_plus_one_marked_hunk_after_its_gate_and_the_roll
     anchor, hunk = _anchor_and_hunk()
     body = _body_0124()
     assert body.count(anchor) == 1 and body.count(LOCK_LINE) == 1
-    assert _src(db) == body.replace(anchor, anchor + hunk)
+    assert _src(db) == _patched(body)
     _apply(db, sec_db.MIGRATION_0287)  # a replay changes nothing
-    assert _src(db) == body.replace(anchor, anchor + hunk)
+    assert _src(db) == _patched(body)
     _apply(db, sec_db.ROLLBACK_0287)
     assert _src(db) == body
     _apply(db, sec_db.ROLLBACK_0287)  # and a second rollback is harmless
@@ -97,7 +113,7 @@ def test_the_live_body_is_0124s_plus_one_marked_hunk_after_its_gate_and_the_roll
                  "has_function_privilege('authenticated', %s::regprocedure, 'EXECUTE'), "
                  "has_function_privilege('anon', %s::regprocedure, 'EXECUTE')", [SIG, SIG, SIG]) == [(True, False, False)]
     _apply(db, sec_db.MIGRATION_0287)
-    assert _src(db) == body.replace(anchor, anchor + hunk)
+    assert _src(db) == _patched(body)
 
 
 @pytest.mark.parametrize("first", ["0273", "0287"])
@@ -112,7 +128,7 @@ def test_on_a_base_with_0273s_hunk_either_order_applies_and_the_rollback_leaves_
         _apply(db, sec_db.MIGRATION_0287)
     else:
         _put_in_0273_standin(db)
-    both = with_0273.replace(anchor, anchor + hunk)
+    both = _patched(with_0273)
     assert _src(db) == both
     # 0287's hunk sits before 0273's: a switched-off film is refused before the vendor balance gate is asked.
     assert _src(db).index("0287 film studio switch at submit {") < _src(db).index("0273 vendor balance gate {")
@@ -145,7 +161,7 @@ def test_the_rollback_refuses_a_hunk_without_its_closing_marker_and_changes_noth
     assert _src(db) == broken
     _patch(db, "  end if;\n" + LOCK_LINE, "  end if;\n  -- } 0287\n" + LOCK_LINE)
     anchor, hunk = _anchor_and_hunk()
-    assert _src(db) == _body_0124().replace(anchor, anchor + hunk)
+    assert _src(db) == _patched(_body_0124())
 
 
 # ── the gate itself ──────────────────────────────────────────────────────────
@@ -235,3 +251,29 @@ def test_the_workers_film_client_reads_the_refusals_word_and_creative_rest_does_
     with pytest.raises(cw.CreativeUnavailable):
         lab.rest.creative.advance(job, "w-1", "submitting")
     assert _job(lab.d, job)[2] is False
+
+
+def test_the_migration_refuses_a_body_whose_sent_mark_is_not_0124s_and_changes_nothing(db, restored):
+    _apply(db, sec_db.ROLLBACK_0287)
+    _patch(db, "set submit_started_at = now(), heartbeat_at = now(), updated_at = now()",
+           "set submit_started_at = now(), updated_at = now(), heartbeat_at = now()")
+    drifted = _src(db)
+    with pytest.raises(psycopg.Error) as e:
+        _apply(db, sec_db.MIGRATION_0287)
+    assert "0287: advance_creative_job does not mark a job sent exactly once as 0124 wrote it" in str(e.value)
+    assert _src(db) == drifted, "the first hunk must not stay behind when the second cannot be placed"
+    _patch(db, "set submit_started_at = now(), updated_at = now(), heartbeat_at = now()",
+           "set submit_started_at = now(), heartbeat_at = now(), updated_at = now()")
+    assert _src(db) == _body_0124()
+
+
+def test_a_body_with_only_the_first_draft_hunk_gets_the_lock_recheck_on_replay_and_the_rollback_takes_both(db, restored):
+    """A database that ran 0287's first draft (no lock recheck) is completed by a replay, not left half-patched."""
+    anchor2, hunk2 = _anchor2_and_hunk2()
+    _patch(db, hunk2 + anchor2, anchor2)
+    anchor, hunk = _anchor_and_hunk()
+    assert _src(db) == _body_0124().replace(anchor, anchor + hunk)
+    _apply(db, sec_db.MIGRATION_0287)
+    assert _src(db) == _patched(_body_0124())
+    _apply(db, sec_db.ROLLBACK_0287)
+    assert _src(db) == _body_0124()
