@@ -47,8 +47,10 @@ ROLLBACK = sec_db.REPO / "docs" / "sql" / "rollback_0147_mcp_free_tier.sql"
 # 0231 (cancel audit) asks for 0226: off before it.
 # 0239 (a film's key frame quoted the way it is made) sits on 0236's film_price and 0235's callers, and both rollbacks refuse it: off first.
 # 0236 (clip sound refused until the cut keeps it) sits on 0235's film_price, and 0235's rollback refuses it: off first.
+# 0264 (a scene's own sound and its lines) sits on 0239's film_price and film_save_scenes, and 0239's rollback refuses it: off first.
 # 0277 (no ByteDance model in Film) sits on 0235's four-argument film_check_model, and 0235's rollback refuses it: off first.
 LATER = [(sec_db.MIGRATION_0269, sec_db.ROLLBACK_0269),
+         (sec_db.MIGRATION_0264, sec_db.ROLLBACK_0264),
          (sec_db.MIGRATION_0277, sec_db.ROLLBACK_0277),
          (sec_db.MIGRATION_0239, sec_db.ROLLBACK_0239),
          (sec_db.MIGRATION_0236, sec_db.ROLLBACK_0236),

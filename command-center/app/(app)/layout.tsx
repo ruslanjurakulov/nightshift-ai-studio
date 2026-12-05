@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { SideNav } from "@/components/SideNav";
 import { aiChatEnv, aiChatOpenFor } from "@/lib/brain/flag";
 import { NeuralBackdrop } from "@/components/NeuralBackdrop";
+import { skinOnFor } from "@/lib/skin";
 import { Header } from "@/components/Header";
 import { CommandPalette } from "@/components/CommandPalette";
 import { getChannelContext } from "@/lib/channels-server";
@@ -83,9 +84,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   // Channels for the switcher. Empty before the Phase 5 migration is applied,
   // in which case the switcher renders nothing and the app looks as it did.
-  const { channels, selection, slug: honest, scope } = isSupabaseConfigured
+  const { channels, selection, slug: honest, scope, channelListFailed } = isSupabaseConfigured
     ? await getChannelContext()
-    : { channels: [], selection: ALL_CHANNELS, slug: ALL_CHANNELS_SLUG, scope: unscopedScope() };
+    : { channels: [], selection: ALL_CHANNELS, slug: ALL_CHANNELS_SLUG, scope: unscopedScope(), channelListFailed: false };
 
   // Keep the address bar honest, in both directions. A URL naming a channel
   // that does not exist (deleted, mistyped, or not visible to this user) — or
@@ -146,6 +147,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       selection,
       channels,
       operator,
+      channelListFailed,
     });
     if (to) redirect(to);
   }
@@ -205,9 +207,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   // The breadcrumb names a channel the way the switcher does, by its name — the
   // URL carries a slug, which is not always the name the operator gave it.
-  const channelNames = Object.fromEntries(
-    channels.map((c) => [channelSlug(c, channels), c.name || c.channel_id]),
-  );
+  const channelSlugs = Object.fromEntries(channels.map((c) => [c.channel_id, channelSlug(c, channels)]));
+  const channelNames = Object.fromEntries(channels.map((c) => [channelSlugs[c.channel_id], c.name || c.channel_id]));
 
   const header = (
     <Header
@@ -225,6 +226,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       operator={frame}
       plan={plan}
     />
+  );
+  const workspaceContent = (
+    <>
+      {children}
+      {geo}
+      <InstallHint />
+    </>
   );
 
   return (
@@ -248,7 +256,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <ShellOffsets />
             {/* One delegated listener for every glass key's pointer highlight (app-glass.css). */}
             <GlassPointer />
-            <NeuralBackdrop dim />
+            {/* Mono behind the login (app/tokens.css): the ground is flat black, so the night footage is not rendered at all. Hiding it
+                with CSS (--backdrop-video-display) still let a phone download the video it never showed. */}
+            {!skinOnFor(headerStore) && <NeuralBackdrop dim />}
             {frame ? (
               <div className="relative z-10 flex min-h-svh flex-col">
                 <AdminMfaBanner action={operator ? mfa : "allow"} t={tt.mfa} path={path} />
@@ -256,7 +266,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                 <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
                   <SideNav operator ownerMenu={ownerCommand} />
                   {/* The operator's phone has its bottom tab bar too (SideNav): the page keeps its end above it. */}
-                  <main id="main" tabIndex={-1} className="pad-page pad-page-tabbar min-w-0 flex-1 focus:outline-none">{children}{geo}</main>
+                  <main id="main" tabIndex={-1} className="pad-page pad-page-tabbar min-w-0 flex-1 focus:outline-none">{workspaceContent}</main>
                 </div>
               </div>
             ) : (
@@ -270,13 +280,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                   {/* The operator in the customer's frame (Owner mode off) still gets the second-factor banner. */}
                   {operator && <AdminMfaBanner action={mfa} t={tt.mfa} path={path} />}
                   {header}
-                  <main id="main" tabIndex={-1} className="pad-page pad-page-tabbar min-w-0 flex-1 focus:outline-none">{children}{geo}</main>
+                  <main id="main" tabIndex={-1} className="pad-page pad-page-tabbar min-w-0 flex-1 focus:outline-none">{workspaceContent}</main>
                 </div>
               </div>
             )}
-            <CommandPalette scope={scope} operator={frame} ownerCommand={ownerCommand} />
+            <CommandPalette scope={scope} channelSlugs={channelSlugs} operator={frame} ownerCommand={ownerCommand} />
             <ScrollToTop dock />
-            <InstallHint />
             <PendingSweep />
           </div>
         </SidebarProvider>

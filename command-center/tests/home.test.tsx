@@ -131,7 +131,7 @@ describe("the composer hands off and spends nothing", () => {
         "uz",
       ),
     );
-    expect(screen.getByRole("radio", { name: "O'zbek" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("radio", { name: "Oʻzbek" }).getAttribute("aria-checked")).toBe("true");
     const link = screen.getByRole("link", { name: new RegExp(dictionaries.uz.home.continue) });
     expect(link.getAttribute("href")).toMatch(/^\/chronos\/create\?length=600&lang=Uzbek#run$/);
     // Auto publish on that channel is said plainly, not hidden behind "approval".

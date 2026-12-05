@@ -10,7 +10,7 @@
 /** localStorage key: this device has been shown the tip. A per-viewer convenience only; losing it just shows the tip again. */
 export const INSTALL_HINT_KEY = "ns-install-hint";
 
-/** Wait this long after load, so the tip never competes with the page's first paint or the first thing a person reads. */
+/** Wait this long on the start screen before offering installation. */
 export const INSTALL_HINT_DELAY_MS = 4000;
 
 /**

@@ -80,9 +80,12 @@ describe("the shell's tokens, pinned dark for everything nested in it, in light 
     const edge = hex(resolve(tokens["--color-border"]));
     for (const k of ["--glass-edge-hi", "--glass-edge-lo", "--ns-rule-strong"]) expect(resolve(tokens[k])).toBe(resolve(tokens["--color-border"]));
     for (const ground of ["#000000", resolve(tokens["--studio-field"]), resolve(tokens["--color-panel-2"])]) expect(ratio(edge, hex(ground))).toBeGreaterThanOrEqual(3);
-    // The composer's pill (rgb 28 28 32 at 0.92 over black) and its border.
+    // The composer's pill (opaque #1c1c1e since the mono decision, 4 Dec 2026) and its border: the iOS hairline (white at 0.10)
+    // would be 1.7:1 there, so the field keeps a 3:1 edge as its only boundary.
     expect(shellCss).toMatch(/\.chat-pill \{[^}]*border: 1px solid var\(--color-border\)/);
-    expect(ratio(edge, over([28, 28, 32], 0.92, BLACK))).toBeGreaterThanOrEqual(3);
+    expect(shellCss).toMatch(/\.chat-pill \{[^}]*background: #1c1c1e;/);
+    expect(ratio(edge, hex("#1c1c1e"))).toBeGreaterThanOrEqual(3);
+    expect(ratio(over([255, 255, 255], 0.1, hex("#1c1c1e")), BLACK)).toBeLessThan(3);
     // The person's bubble and a nested Studio card are edged too.
     expect(shellCss).toMatch(/\.chat-bubble-you \{[^}]*border: 1px solid var\(--chat-edge\)/);
     expect(shellCss).toMatch(/\.chat-shell \.studio-field \{ border-color: var\(--chat-edge\); \}/);
@@ -125,6 +128,25 @@ const labels: ChatLabels = {
   you: "You", ai: "AI", copy: "Copy", copied: "Copied", copyFailed: "Copy failed", good: "Good", bad: "Bad", keys: "Enter", counter: "{n}/{max}",
   disclaimer: "Nothing starts",
 };
+
+describe("the conversation region", () => {
+  afterEach(cleanup);
+  it("allows Tab to reach the contained conversation before it has message controls", () => {
+    const props = {
+      labels, turns: [], pending: false, pendingQuestion: null, maxLength: 2000, counterFrom: 1800,
+      inputId: "x-input", onSend: async () => true, onNewChat: () => {},
+    };
+    const view = render(<ChatShell {...props} contained />);
+    const thread = view.getByRole("region", { name: labels.ai });
+    expect(thread.getAttribute("tabindex")).toBe("0");
+    expect(thread.classList.contains("scroll-focus")).toBe(true);
+    thread.focus();
+    expect(document.activeElement).toBe(thread);
+
+    view.rerender(<ChatShell {...props} />);
+    expect(thread.hasAttribute("tabindex")).toBe(false);
+  });
+});
 
 describe("the box's height", () => {
   afterEach(cleanup);

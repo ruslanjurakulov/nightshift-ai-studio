@@ -137,7 +137,7 @@ def _md5(c, sig):
 def _film_price_md5(c):
     # Both bodies move together: film_price's md5 stands for the pair, save_film's is asserted beside it.
     pair = (_md5(c, "public.film_price(public.films)"), _md5(c, "public.save_film(uuid, integer, jsonb)"))
-    assert pair in ((sec_db.FILM_PRICE_0269, sec_db.SAVE_FILM_0269), (sec_db.FILM_PRICE_0239, sec_db.SAVE_FILM_0166)), pair
+    assert pair in ((sec_db.FILM_PRICE_0269, sec_db.SAVE_FILM_0269), (sec_db.FILM_PRICE_0264, sec_db.SAVE_FILM_0166)), pair
     return pair[0]
 
 
@@ -151,9 +151,9 @@ def test_the_file_and_its_rollback_are_idempotent_and_refuse_a_hand_changed_body
             c.execute(migration)
             assert _film_price_md5(c) == sec_db.FILM_PRICE_0269
             c.execute(rollback)
-            assert _film_price_md5(c) == sec_db.FILM_PRICE_0239
+            assert _film_price_md5(c) == sec_db.FILM_PRICE_0264
             c.execute(rollback)
-            assert _film_price_md5(c) == sec_db.FILM_PRICE_0239
+            assert _film_price_md5(c) == sec_db.FILM_PRICE_0264
             c.execute(migration)
             assert _film_price_md5(c) == sec_db.FILM_PRICE_0269
             body = c.execute("select pg_get_functiondef('public.film_price(public.films)'::regprocedure)").fetchone()[0]

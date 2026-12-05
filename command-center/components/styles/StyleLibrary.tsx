@@ -12,7 +12,7 @@ import { StyleTile } from "@/components/styles/StyleTile";
 import { StyleDetailSheet, type SheetBusy } from "@/components/styles/StyleDetailSheet";
 
 /** Whether this page can add styles to the open workspace, and if not, why. */
-export type AddState = "ready" | "no-org" | "not-enabled" | "read-failed";
+export type AddState = "ready" | "read-only" | "no-org" | "not-enabled" | "read-failed";
 
 /**
  * The Style Library page: a searchable, tag-filterable grid of hand-written art
@@ -43,6 +43,7 @@ export function StyleLibrary({
   const router = useRouter();
   const path = useChannelPath();
   const searchId = useId();
+  const searchRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [tags, setTags] = useState<StyleTag[]>([]);
   const [openId, setOpenId] = useState<string | null>(initialOpenId);
@@ -63,6 +64,13 @@ export function StyleLibrary({
 
   function toggleTag(tag: StyleTag) {
     setTags((cur) => (cur.includes(tag) ? cur.filter((x) => x !== tag) : [...cur, tag]));
+  }
+
+  function clear() {
+    setQuery("");
+    setTags([]);
+    searchRef.current?.focus({ preventScroll: true });
+    searchRef.current?.scrollIntoView?.({ block: "center", inline: "nearest" });
   }
 
   function show(style: LibraryStyle) {
@@ -139,11 +147,16 @@ export function StyleLibrary({
     }
   }
 
-  const stateNote =
-    addState === "no-org" ? ts.noOrg : addState === "not-enabled" ? ts.notEnabled : addState === "read-failed" ? ts.readFailed : null;
+  const stateNote = {
+    ready: null,
+    "read-only": ts.errors.forbidden,
+    "no-org": ts.noOrg,
+    "not-enabled": ts.notEnabled,
+    "read-failed": ts.readFailed,
+  }[addState];
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="g2-style-library flex flex-col gap-8">
       {stateNote && (
         <p role="status" className="g2-note !max-w-none border-t border-[var(--ns-rule)] pt-4">
           {stateNote}
@@ -157,6 +170,7 @@ export function StyleLibrary({
           </label>
           <Search aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-[var(--color-muted)]" />
           <input
+            ref={searchRef}
             id={searchId}
             type="search"
             value={query}
@@ -182,10 +196,7 @@ export function StyleLibrary({
           {filtered && (
             <button
               type="button"
-              onClick={() => {
-                setQuery("");
-                setTags([]);
-              }}
+              onClick={clear}
               className="tap-link g2-link"
             >
               {ts.clear}
@@ -199,10 +210,7 @@ export function StyleLibrary({
           <p className="g2-none">{ts.noMatch}</p>
           <button
             type="button"
-            onClick={() => {
-              setQuery("");
-              setTags([]);
-            }}
+            onClick={clear}
             className="btn-quiet"
           >
             {ts.clear}
@@ -228,7 +236,7 @@ export function StyleLibrary({
                   <StyleTile style={style} className="aspect-[4/3] w-full" />
                 </span>
                 <span className="g2-style-body">
-                  <span className="flex items-start justify-between gap-2">
+                  <span className="flex flex-wrap items-start justify-between gap-2">
                     <span className="g2-strong">{style.name[locale]}</span>
                     {added[style.id] && (
                       <span className="g2-added">
@@ -251,6 +259,7 @@ export function StyleLibrary({
           style={open}
           added={Boolean(added[open.id])}
           canAdd={canAdd}
+          unavailableReason={stateNote}
           busy={busy}
           notice={notice}
           error={error}

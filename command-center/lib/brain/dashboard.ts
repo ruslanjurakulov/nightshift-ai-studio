@@ -309,7 +309,8 @@ export type ChannelRead =
   /** All channels is open and the workspace has several: the card asks for one instead of adding them up. */
   | { state: "pick_channel" }
   | { state: "no_channel" }
-  | { state: "failed" }
+  // A channel id is present only when this scoped read failed temporarily.
+  | { state: "failed"; channelId?: string }
   | { state: Exclude<ChannelStatus, "ok" | "not_enabled">; channelId: string; fetchedAt: string | null; remedy: RemedyCode | null; requestFinishedAt?: string | null }
   | {
       state: "ok";

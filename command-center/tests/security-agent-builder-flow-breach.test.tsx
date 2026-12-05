@@ -186,7 +186,7 @@ describe("Breach: crafted draft content on the React Flow canvas", () => {
     const wf = createCampaignWorkflow();
     wf.nodes[0] = { ...wf.nodes[0], label: "{dir} {label} {id} {constructor}" };
     await importFile(JSON.stringify(draftOf(wf)));
-    expect(screen.getByRole("button", { name: "Move {dir} {label} {id} {constructor} left" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Move {dir} {label} {id} {constructor} left" })).toBeTruthy();
   });
 
   it("ids and types that are not the registry's are refused before React Flow sees them", () => {
@@ -340,7 +340,7 @@ describe("Breach: React Flow's own events and forged connections", () => {
     expect(screen.getByRole("button", { name: /Download validated draft/ })).toHaveProperty("disabled", true);
     expect(screen.getByRole("button", { name: "Save private draft to cloud" })).toHaveProperty("disabled", true);
     edgesChange([{ type: "remove", id: "image->review" }]);
-    expect(screen.getByText("NEEDS REVIEW")).toBeTruthy();
+    expect(screen.getByText(copy.screen.review)).toBeTruthy();
   });
 
   it("onBeforeDelete refuses while focus is off the canvas, so a stray Backspace cannot strip a review", async () => {

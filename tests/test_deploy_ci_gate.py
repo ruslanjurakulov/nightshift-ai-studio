@@ -51,6 +51,8 @@ class Clock:
 
 def drive(answers, env=None):
     """answers: {workflow: [runs-list per poll, ...]} (the last entry repeats). Returns (exit code, output, polls)."""
+    # A workflow a test does not mention answers green, so each test speaks only about the suite it is about.
+    answers = {**{w: [[run("completed", "success")]] for w, _ in gate.REQUIRED}, **answers}
     polls = {w: 0 for w in answers}
 
     def fetch(api, repo, workflow, sha, token):
@@ -130,6 +132,16 @@ class GateTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(polls["tests.yml"], 3)
 
+    def test_a_red_security_lab_stops_the_deploy(self):
+        code, out, _ = drive({"security.yml": [[run("completed", "failure")]]})
+        self.assertEqual(code, 1)
+        self.assertIn("Security lab did not pass", out)
+
+    def test_a_missing_run_names_the_newer_commit_as_the_remedy(self):
+        code, out, _ = drive({"security.yml": [[]]})
+        self.assertEqual(code, 1)
+        self.assertIn("deploy main's newest commit instead", out)
+
     def test_a_suite_that_never_ran_for_the_commit_is_not_a_pass(self):
         code, out, _ = drive({"tests.yml": [[run("completed", "success")]], "frontend.yml": [[]]})
         self.assertEqual(code, 1)
@@ -142,7 +154,7 @@ class GateTest(unittest.TestCase):
                                           "frontend.yml": [[run("completed", "success")]]}, env={"GITHUB_REF": ref})
                 self.assertEqual(code, 1)
                 self.assertIn("runs only on main", out)
-                self.assertEqual(polls, {"tests.yml": 0, "frontend.yml": 0})
+                self.assertEqual(set(polls.values()), {0})
 
     def test_a_run_registered_after_the_gate_started_is_waited_for(self):
         code, out, _ = drive({"tests.yml": [[], [run("completed", "success")]],
@@ -219,8 +231,9 @@ class WiringTest(unittest.TestCase):
         self.assertNotIn("pull_request_target", on)
         self.assertNotIn("workflow_run", on)
 
-    def test_both_suites_run_on_every_main_commit(self):
-        for name in ("tests.yml", "frontend.yml"):
+    def test_every_required_suite_runs_on_every_main_commit(self):
+        # security.yml had a path filter on push: a commit whose RLS lab went red deployed (S7 on #1003).
+        for name, _ in gate.REQUIRED:
             with self.subTest(name):
                 push = wf(name)[True]["push"]
                 self.assertEqual(push["branches"], ["main"])
@@ -230,20 +243,26 @@ class WiringTest(unittest.TestCase):
     def test_the_gate_names_the_workflows_that_exist(self):
         self.assertEqual(wf("tests.yml")["name"], "Tests")
         self.assertEqual(wf("frontend.yml")["name"], "Frontend")
-        self.assertEqual(gate.REQUIRED, (("tests.yml", "Tests"), ("frontend.yml", "Frontend")))
+        self.assertEqual(wf("security.yml")["name"], "Security lab")
+        self.assertEqual(gate.REQUIRED, (("tests.yml", "Tests"), ("frontend.yml", "Frontend"), ("security.yml", "Security lab")))
 
-    def test_tests_never_cancels_a_main_run(self):
+    def test_no_required_suite_ever_cancels_a_main_run(self):
         # A cancelled run is a red gate: superseding main commits would stop every deploy but the newest.
-        conc = wf("tests.yml").get("concurrency")
-        if conc is not None:
-            self.assertIsInstance(conc, dict)
-            self.assertIn(conc.get("cancel-in-progress", False), (False, "${{ github.ref != 'refs/heads/main' }}"))
+        for name, _ in gate.REQUIRED:
+            with self.subTest(name):
+                doc = wf(name)
+                for conc in [doc.get("concurrency"), *(j.get("concurrency") for j in doc["jobs"].values())]:
+                    if conc is None:
+                        continue
+                    self.assertIsInstance(conc, dict)
+                    self.assertIn(conc.get("cancel-in-progress", False), (False, "${{ github.ref != 'refs/heads/main' }}"))
 
     def test_the_gate_outwaits_the_suites_own_limits(self):
         tests_limit = max(j.get("timeout-minutes", 360) for j in wf("tests.yml")["jobs"].values())
         frontend_limit = max(j.get("timeout-minutes", 360) for j in wf("frontend.yml")["jobs"].values())
+        security_limit = max(j.get("timeout-minutes", 360) for j in wf("security.yml")["jobs"].values())
         wait = gate.DEFAULT_WAIT_MINUTES
-        self.assertGreater(wait, max(tests_limit, frontend_limit))
+        self.assertGreater(wait, max(tests_limit, frontend_limit, security_limit))
         self.assertGreater(wf("deploy_web.yml")["jobs"]["ci-green"]["timeout-minutes"], wait)
 
     def test_frontend_never_cancels_a_main_run(self):

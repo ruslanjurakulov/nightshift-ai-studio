@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/PageHeader";
 import "../../app-pages-g2.css";
 import { getDictionary } from "@/lib/i18n/server";
 import { getOrgContext } from "@/lib/orgs-server";
+import { atLeast } from "@/lib/auth/roles-shared";
 import { isMissingRelation, parseStyleId } from "@/lib/style-kits";
 import { LIBRARY_ID_RE } from "@/lib/styles/library";
 import { lookFromQuery } from "@/lib/presets";
@@ -47,7 +48,7 @@ export default async function StylesPage({
       if (error) {
         addState = isMissingRelation(error) ? "not-enabled" : "read-failed";
       } else {
-        addState = "ready";
+        addState = atLeast(org.current.role, "editor") ? "ready" : "read-only";
         for (const row of Array.isArray(data) ? (data as Array<{ id?: unknown; library_id?: unknown }>) : []) {
           const id = parseStyleId(row.id);
           if (id && typeof row.library_id === "string" && LIBRARY_ID_RE.test(row.library_id)) added[row.library_id] = id;

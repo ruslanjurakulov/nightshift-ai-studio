@@ -248,7 +248,7 @@ function draw(
   agentOpen = true,
   channel: { slug: string; name: string } | null = { slug: "my-channel", name: "Night Tales" },
   locale: "en" | "uz" = "en",
-  opts: { reader?: boolean | "constant"; available?: StartAvailable; fillHere?: (w: string, k: "video" | "image" | "audio") => void } = {},
+  opts: { reader?: boolean | "constant"; available?: StartAvailable; canSetUpChannel?: boolean; fillHere?: (w: string, k: "video" | "image" | "audio") => void } = {},
 ) {
   const reader = opts.reader ?? true;
   return render(
@@ -258,6 +258,7 @@ function draw(
         {...(reader === "constant" ? {} : { aiReader: reader })}
         available={opts.available ?? UNKNOWN_START}
         channel={channel}
+        canSetUpChannel={opts.canSetUpChannel}
         fillHere={opts.fillHere}
       />
     </I18nProvider>,
@@ -545,6 +546,16 @@ describe("StartBox", () => {
     fireEvent.click(screen.getByTestId("start-submit"));
     expect(assign).toHaveBeenCalledWith("/my-channel/channels/new");
     // Nothing reads kept words after connecting: kept anyway, a later Create page would fill its box with them by surprise.
+    expect(localStorage.getItem(IDEA_KEY)).toBeNull();
+  });
+
+  it("opens the channel list when Home has no verified channel and setup needs a higher role", () => {
+    draw(false, null, "en", { canSetUpChannel: false });
+    fireEvent.click(screen.getByTestId("start-format-channel"));
+
+    expect(screen.getByText(en.startBox.note.channels)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: en.startBox.submit.channels }));
+    expect(assign).toHaveBeenCalledWith("/my-channel/channels");
     expect(localStorage.getItem(IDEA_KEY)).toBeNull();
   });
 

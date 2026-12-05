@@ -15,7 +15,7 @@ REPO = Path(__file__).resolve().parent.parent
 MIGRATION = REPO / "supabase" / "migrations" / "0269_film_output_preflight.sql"
 ROLLBACK = REPO / "docs" / "sql" / "rollback_0269_film_output_preflight.sql"
 SEC_DB = REPO / "tests" / "security" / "sec_db.py"
-FILM_PRICE_0239 = "02016cc4a695a54c5693a5066247269b"
+FILM_PRICE_0264 = "0a290ff6a655cbd2a930257027926892"
 
 
 TS_LIMITS = REPO / "command-center" / "lib" / "filmRenderLimit.ts"
@@ -69,12 +69,12 @@ class FilmOutputPreflightMigration(unittest.TestCase):
         self.assertEqual({r.strip(' "') for r in offered.split(",")}, {r for _, r in ft.FRAMES})
         self.assertEqual(re.search(r'FILM_DEFAULT_RESOLUTION = "([^"]+)"', ts).group(1), ft.DEFAULT_RESOLUTION)
 
-    def test_the_drift_guards_name_0239s_body_and_this_files_and_agree_with_the_lab(self):
+    def test_the_drift_guards_name_0264s_body_and_this_files_and_agree_with_the_lab(self):
         lab = SEC_DB.read_text(encoding="utf-8")
         pins = [re.search(rf'^{name} = "([0-9a-f]{{32}})"$', lab, re.M).group(1)
                 for name in ("FILM_PRICE_0269", "SAVE_FILM_0166", "SAVE_FILM_0269")]
         for text in (self.sql, self.rollback):
-            for md5 in (FILM_PRICE_0239, *pins):
+            for md5 in (FILM_PRICE_0264, *pins):
                 self.assertIn(md5, text)
         self.assertNotIn("@@", self.sql)
 
@@ -87,7 +87,7 @@ class FilmOutputPreflightMigration(unittest.TestCase):
             verify = text[text.rindex("-- Verify"):]
             for words in ("prosecdef", "search_path=public, pg_temp", "has_function_privilege"):
                 self.assertIn(words, verify)
-        # The lab embeds the rollback inside these dollar quotes (sec_db.rollback_0239_if_on).
+        # The lab embeds the rollback inside these dollar quotes (sec_db.rollback_0269_if_on).
         self.assertNotIn("$rb0269$", self.rollback)
         self.assertNotIn("$if0269$", self.rollback)
 

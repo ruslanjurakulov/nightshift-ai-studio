@@ -1,7 +1,8 @@
 -- 0269_film_output_preflight.sql — a film the assembly cannot render is refused at the quote, by name, before anything is held;
 -- and a paused film refused for its output resolution can have that one setting changed, so it is not left with no way on.
 --
--- DEPENDS ON 0239 (0239_film_keyframe_refs_quote.sql) and 0166 (0166_films_core.sql): film_price is patched on 0239's body and
+-- DEPENDS ON 0264 (0264_film_scene_dialogue.sql) and 0166 (0166_films_core.sql): film_price is patched on 0264's body (0239's
+--   with 0264's dialogue and prompt hunks; 0264 kept 0239's assembly line, which is this file's anchor) and
 -- save_film on 0166's, and the drift guard below refuses any other. No migration after them replaces either.
 --
 -- EVIDENCE. 0166 lets a film save scenes adding up to max_film_seconds (1200 s) and a master resolution of 480p, 720p, 768p, 1080p,
@@ -15,7 +16,7 @@
 --   which quote_film, start_film, film_resume_price and the resume start all call, and which both starts call again under the film
 --   lock BEFORE reserve_credits (0215), so a quote stored before this file cannot be started either.
 -- CHANGE.
---   film_price (0239's body, one hunk marked `-- 0269` in front of the assembly line): an unsupported master format is refused
+--   film_price (0264's body, one hunk marked `-- 0269` in front of the assembly line): an unsupported master format is refused
 --     `film_output_format`, and more than 600 s of scenes `film_too_long` on a draft, or `film_too_long_to_finish` on a paused film
 --     (its scenes cannot change once takes exist, so the remedy is to archive it; the takes made stay in the library). Refused, the
 --     line is unpriced, so the quote has no total and no quote_id (never 0). The figures match modules/film_timeline.py (FRAMES,
@@ -34,14 +35,14 @@
 --
 -- WHAT TO VERIFY BEFORE YOU APPLY (read-only; the SQL editor on the live project). Expected: one row, both true.
 --   select (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc where oid = 'public.film_price(public.films)'::regprocedure)
---            in ('02016cc4a695a54c5693a5066247269b', 'a7c7cf5335bd350b872b6dfec3868a1e') as film_price_is_0239s_or_0269s,
+--            in ('0a290ff6a655cbd2a930257027926892', '85ff1a8832b36d0beee2672c4a7c2229') as film_price_is_0264s_or_0269s,
 --          (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc where oid = 'public.save_film(uuid, integer, jsonb)'::regprocedure)
 --            in ('f13523910eb7c9084052ba5fdcc899a6', 'ca498dd76517514097b05c6dca758a35') as save_film_is_0166s_or_0269s;
 --
 -- APPLY AS ONE TRANSACTION (SQL editor, apply_migration, or psql --single-transaction -v ON_ERROR_STOP=1): `set local lock_timeout`
 -- assumes it, and the last block asserts the end state. Idempotent: a replay finds this file's bodies and changes nothing.
 -- Deploy the worker (modules/film_orchestrator.py, modules/film_timeline.py) with it.
--- Rollback: docs/sql/rollback_0269_film_output_preflight.sql (owner-applied; puts 0239's and 0166's bodies back byte for byte).
+-- Rollback: docs/sql/rollback_0269_film_output_preflight.sql (owner-applied; puts 0264's and 0166's bodies back byte for byte).
 -- Docs: docs/MIGRATIONS.md, "Film Studio: a film the assembly cannot render is refused at the quote (0269)".
 
 set local lock_timeout = '5s';
@@ -55,7 +56,7 @@ declare
 begin
   for r in
     select * from (values
-      ('public.film_price(public.films)', '02016cc4a695a54c5693a5066247269b', 'a7c7cf5335bd350b872b6dfec3868a1e', '0239'),
+      ('public.film_price(public.films)', '0a290ff6a655cbd2a930257027926892', '85ff1a8832b36d0beee2672c4a7c2229', '0264'),
       ('public.save_film(uuid, integer, jsonb)', 'f13523910eb7c9084052ba5fdcc899a6', 'ca498dd76517514097b05c6dca758a35', '0166')
     ) v(sig, was, now_, src)
   loop
@@ -91,7 +92,7 @@ begin
     return;
   end if;
   if anchor = 0 or strpos(substr(body, anchor + length(before_patch)), before_patch) > 0 then
-    raise exception '0269: film_price''s assembly line is not the one 0239 wrote; read the live body first';
+    raise exception '0269: film_price''s assembly line is not the one 0239 wrote and 0264 kept; read the live body first';
   end if;
   execute replace(body, before_patch, after_patch);
 end
@@ -128,7 +129,7 @@ declare
   sf oid := 'public.save_film(uuid, integer, jsonb)'::regprocedure;
   r  text;
 begin
-  if (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc where oid = fp) <> 'a7c7cf5335bd350b872b6dfec3868a1e'
+  if (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc where oid = fp) <> '85ff1a8832b36d0beee2672c4a7c2229'
      or (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc where oid = sf) <> 'ca498dd76517514097b05c6dca758a35' then
     raise exception '0269 verify: film_price or save_film is not 0269''s body';
   end if;

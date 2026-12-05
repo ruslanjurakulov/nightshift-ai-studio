@@ -1,7 +1,7 @@
 -- 0049_media_folders.sql — folders in the media library ("Jildlar"): a flat,
 -- named place per organization that a file can be put in, so a library of a
--- few hundred files stays findable (docs/research/competitors.md: Krea
--- Assets folders, MagicLight "My Creations" projects — done our way).
+-- few hundred files stays findable (asset folders and project lists, as the
+-- leading studios offer them — done our way).
 --
 -- WHAT IT ADDS
 --   media_folders            a named folder of one organization: name 1–60

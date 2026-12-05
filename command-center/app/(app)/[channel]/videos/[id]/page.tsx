@@ -15,6 +15,8 @@ import { publishOnApproveReleased } from "@/lib/server/release-flags";
 import { CopyButton } from "@/components/feedback/CopyButton";
 import { isSupabaseConfigured } from "@/lib/config";
 import { NotConfigured } from "@/components/NotConfigured";
+import { PageHeader } from "@/components/PageHeader";
+import { ErrorState, RestoreReadReloadFocus } from "@/components/ReadError";
 import { Panel, StatCard, EmptyState, StatusPill } from "@/components/ui";
 import { ViewsSparkline } from "@/components/videos/ViewsSparkline";
 import { VideoLifecycle } from "@/components/videos/VideoLifecycle";
@@ -59,6 +61,12 @@ import type { ChannelRow, FeedbackSignalRow, MetricsSnapshotRow, RetentionPointR
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
+const PIPELINE_HEADING = "video-pipeline-heading";
+const ANALYTICS_HEADING = "video-analytics-heading";
+const TRACE_HEADING = "video-trace-heading";
+const STORYBOARD_HEADING = "video-storyboard-heading";
+const REPURPOSE_HEADING = "video-repurpose-heading";
+
 const TONE_COLOR: Record<string, string> = {
   ok: "var(--color-ok)",
   run: "var(--color-primary)",
@@ -94,10 +102,14 @@ export default async function VideoDetail({
   // The flag (server, default off) hides only the entry points that turn it on (the Channels page): with the switch off and the
   // flag off the panel says "Approve" and shows nothing about the feature, as before the feature existed.
   const released = publishOnApproveReleased();
+  let videoReadFailed = !supabase;
   let video: VideoRow | null = null;
   let snapshots: MetricsSnapshotRow[] = [];
   let events: SystemEventRow[] = [];
   let learningSignals: FeedbackSignalRow[] = [];
+  let metricsFailed = false;
+  let eventsFailed = false;
+  let learningFailed = false;
   let topicPerf: TopicPerformanceRow[] = [];
   let autoPublish = false;
   let publishOnApprove = false;
@@ -108,11 +120,11 @@ export default async function VideoDetail({
   // reads as "no".
   let access: ApproveAccess = "not_admin";
   let retentionPoints: RetentionPointRow[] = [];
+  let retentionReadFailed = false;
   let sceneRegens: RegenRow[] = [];
   let channelName = "";
-  // Repurposing (migration 0080). `null` = the migration is not applied, so
-  // the panel is not offered at all (nothing is shown as available that is not).
-  let repurposeRequests: RequestRow[] | null = null;
+  // Older workspaces without migration 0080 cannot offer repurposing.
+  let repurposeRequests: RequestRow[] | "failed" | null = null;
 
   if (supabase) {
     const [vid, snap, ev, fs, ret] = await Promise.all([
@@ -129,7 +141,7 @@ export default async function VideoDetail({
         .order("ts", { ascending: true }),
       supabase.from("feedback_signals").select("*").eq("video_id", id).limit(50),
       // Every snapshot of this video's curve; lib/sceneRetention keeps the
-      // newest measured_date. An error (0002 not applied) reads as "no curve".
+      // newest measured_date.
       supabase
         .from("retention_points")
         .select("elapsed_ratio,watch_ratio,measured_date")
@@ -137,7 +149,8 @@ export default async function VideoDetail({
         .order("measured_date", { ascending: false })
         .limit(1000),
     ]);
-    video = (vid.data as VideoRow | null) ?? null;
+    videoReadFailed = Boolean(vid.error);
+    if (!videoReadFailed) video = (vid.data as VideoRow | null) ?? null;
     // A video id is valid whatever channel is selected — but not across
     // organizations. RLS lets a platform admin read every tenant's video; the
     // page answers exactly as it does for a video that does not exist, and
@@ -145,10 +158,14 @@ export default async function VideoDetail({
     // to its organization.
     if (video && !channelInScope(video.channel_id, await getChannelScope())) video = null;
     if (video) {
-      snapshots = (snap.data as MetricsSnapshotRow[]) ?? [];
-      events = (ev.data as SystemEventRow[]) ?? [];
-      learningSignals = (fs.data as FeedbackSignalRow[]) ?? [];
-      retentionPoints = ret.error ? [] : ((ret.data as RetentionPointRow[]) ?? []);
+      metricsFailed = Boolean(snap.error);
+      eventsFailed = Boolean(ev.error);
+      learningFailed = Boolean(fs.error);
+      if (!metricsFailed) snapshots = (snap.data as MetricsSnapshotRow[]) ?? [];
+      if (!eventsFailed) events = (ev.data as SystemEventRow[]) ?? [];
+      if (!learningFailed) learningSignals = (fs.data as FeedbackSignalRow[]) ?? [];
+      retentionReadFailed = Boolean(ret.error) && !isHeldVideo(video);
+      if (!ret.error) retentionPoints = (ret.data as RetentionPointRow[]) ?? [];
     }
     // Scored against its OWN channel, not the switcher: a link to a video is
     // valid whatever channel is selected, and the score that explains this
@@ -202,7 +219,7 @@ export default async function VideoDetail({
       sceneRegens = regens.error ? [] : parseRegenRows(regens.data);
       if (!isRepurposedClip(video)) {
         // This video's repurpose requests and their clips, through RLS with the
-        // person's own session. An error (0080 not applied) hides the panel.
+        // person's own session.
         const [reqs, clips] = await Promise.all([
           supabase
             .from("repurpose_requests")
@@ -217,7 +234,11 @@ export default async function VideoDetail({
             .order("created_at", { ascending: false })
             .limit(25),
         ]);
-        repurposeRequests = reqs.error ? null : parseRequestRows(reqs.data, clips.error ? [] : parseClipRows(clips.data));
+        if (!reqs.error) {
+          repurposeRequests = parseRequestRows(reqs.data, clips.error ? [] : parseClipRows(clips.data));
+        } else if (reqs.error.code !== "42P01" && reqs.error.code !== "PGRST205") {
+          repurposeRequests = "failed";
+        }
       }
     }
   }
@@ -225,18 +246,18 @@ export default async function VideoDetail({
   if (!video) {
     return (
       <div className="rhythm stagger-enter">
-        <Link
-          href={path("/videos")}
-          className="tap-link tnum text-xs text-[var(--color-primary)] hover:underline"
-        >
-          {t.videoDetail.back}
-        </Link>
-        <Panel title={t.videoDetail.notFound}>
-          <EmptyState>
-            {t.videoDetail.notFoundBodyA} <span className="mono text-[var(--color-fg)]">{id}</span>{" "}
-            {t.videoDetail.notFoundBodyB}
-          </EmptyState>
-        </Panel>
+        <PageHeader
+          icon="videos"
+          title={videoReadFailed ? t.videoDetail.detailsTitle : t.videoDetail.notFound}
+          subtitle={videoReadFailed ? undefined : (
+            <>
+              {t.videoDetail.notFoundBodyA} <span className="mono break-all text-[var(--color-fg)]">{id}</span>{" "}
+              {t.videoDetail.notFoundBodyB}
+            </>
+          )}
+          actions={<Link className="btn-quiet" href={path("/videos")}>{t.videoDetail.back}</Link>}
+        />
+        {videoReadFailed && <ErrorState message={t.videoDetail.readFailed} retryFocusId="main" />}
       </div>
     );
   }
@@ -248,12 +269,8 @@ export default async function VideoDetail({
   // may press and every window are the database's decision.
   const isClip = isRepurposedClip(video);
   const clipMaster = isClip ? clipMasterId(video) : null;
-  const repurposeProposals =
-    repurposeRequests !== null
-      ? proposeClips((video as { manifest?: unknown }).manifest ?? null, retentionPoints)
-      : null;
   const clipHrefs: Record<string, string> = {};
-  for (const r of repurposeRequests ?? []) {
+  for (const r of Array.isArray(repurposeRequests) ? repurposeRequests : []) {
     for (const c of r.clips) {
       if (c.clipVideoId) clipHrefs[c.clipVideoId] = path(`/videos/${encodeURIComponent(c.clipVideoId)}`);
     }
@@ -267,7 +284,7 @@ export default async function VideoDetail({
 
   // `manifest` (migration 0013) is read untyped: the mapping only needs its
   // measured audio duration and parses it defensively.
-  const sceneRetention = summarizeSceneRetention(
+  const sceneRetention = retentionReadFailed ? null : summarizeSceneRetention(
     video.scenes ?? null,
     (video as { manifest?: unknown }).manifest ?? null,
     retentionPoints,
@@ -322,7 +339,8 @@ export default async function VideoDetail({
   ]);
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4 [overflow-wrap:anywhere]">
+      <RestoreReadReloadFocus />
       <ReviewPanel
         video={video}
         autoPublish={autoPublish}
@@ -334,16 +352,22 @@ export default async function VideoDetail({
         request={visibilityRequest}
         evidence={evidence}
       />
-      {video.preview_path && atLeast(orgRole, "admin") && <ShareReviewLink videoId={video.video_id} />}
-      {/* The AI-content label, from the event the upload recorded; no record reads "unknown", never "not labelled". */}
-      <AiDisclosureNote view={aiDisclosureFromEvents(events)} uploaded={Boolean(video.published_at)} />
+      {video.preview_path && atLeast(orgRole, "admin") && <ShareReviewLink key={video.video_id} videoId={video.video_id} />}
+      <AiDisclosureNote
+        view={aiDisclosureFromEvents(events)}
+        uploaded={Boolean(video.published_at)}
+        readFailed={eventsFailed}
+      />
       <PublishPanel
+        key={`${video.video_id}:${publishData.available ? (publishData.socialReadFailed ? "partial" : "ready") : "unavailable"}`}
         video={video}
         channelName={channelName || video.channel_id}
         accounts={publishData.accounts}
         youtube={publishData.youtube}
         requests={publishData.requests}
         available={publishData.available}
+        socialReadFailed={publishData.socialReadFailed}
+        requestsReadFailed={publishData.requestsReadFailed}
         role={orgRole}
         downloads={downloads}
       />
@@ -355,8 +379,7 @@ export default async function VideoDetail({
           >
             {t.videoDetail.back}
           </Link>
-          <h1 className="t-hero mt-2 truncate">{video.title ?? video.video_id}</h1>
-          <p className="t-lead mt-4">
+          <p className="t-lead mt-2">
             {video.topic ?? t.videoDetail.noTopic} ·{" "}
             {held
               ? video.held_at
@@ -452,7 +475,10 @@ export default async function VideoDetail({
         </div>
       </Panel>
 
-      <Panel title={t.videoDetail.storyboard}>
+      <Panel title={t.videoDetail.storyboard} titleFocusId={STORYBOARD_HEADING}>
+        {retentionReadFailed && (
+          <ErrorState compact message={t.videoDetail.storyboardRetentionReadFailed} retryFocusId={STORYBOARD_HEADING} />
+        )}
         <Storyboard
           scenes={video.scenes ?? null}
           scriptText={video.script_text}
@@ -494,30 +520,53 @@ export default async function VideoDetail({
         />
       </Panel>
 
-      {repurposeProposals && repurposeRequests && (
-        <Panel title={t.repurpose.title}>
-          <RepurposePanel
-            videoId={video.video_id}
-            proposals={repurposeProposals}
-            queue={queueBackend}
-            requests={repurposeRequests}
-            hrefs={clipHrefs}
-            labels={t.repurpose}
-            extraOffNote={t.usage.refusal.extraOffShort}
-          />
+      {repurposeRequests !== null && (
+        <Panel title={t.repurpose.title} titleFocusId={REPURPOSE_HEADING}>
+          {repurposeRequests === "failed" ? (
+            <ErrorState compact message={t.repurpose.requestsReadFailed} retryFocusId={REPURPOSE_HEADING} reloadIfStalled />
+          ) : (
+            <RepurposePanel
+              videoId={video.video_id}
+              proposals={proposeClips((video as { manifest?: unknown }).manifest ?? null, retentionPoints)}
+              retentionReadFailed={retentionReadFailed}
+              queue={queueBackend}
+              requests={repurposeRequests}
+              hrefs={clipHrefs}
+              labels={t.repurpose}
+              extraOffNote={t.usage.refusal.extraOffShort}
+            />
+          )}
         </Panel>
       )}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Panel title={t.auto.gateTitle}>
-        <QualityGate events={events} />
-      </Panel>
-
-      <Panel title={t.ops.lifecycleTitle}>
-          <VideoLifecycle events={events} hasMetrics={snapshots.length > 0} hasLearning={learningSignals.length > 0} />
+          {eventsFailed ? (
+            <p className="p-4 text-sm text-[var(--color-muted)]">{t.videoDetail.pipelineReadFailed}</p>
+          ) : (
+            <QualityGate events={events} />
+          )}
         </Panel>
-        <Panel title={t.intel.traceTitle}>
+
+        <Panel title={t.ops.lifecycleTitle}>
+          <VideoLifecycle
+            events={eventsFailed ? null : events}
+            hasMetrics={metricsFailed ? null : snapshots.length > 0}
+            hasLearning={learningFailed ? null : learningSignals.length > 0}
+          />
+        </Panel>
+        <Panel title={t.intel.traceTitle} titleFocusId={TRACE_HEADING}>
+          {learningFailed && (
+            <ErrorState compact message={t.videoDetail.learningReadFailed} retryFocusId={TRACE_HEADING} />
+          )}
           <IntelligenceTrace
+            unavailable={{
+              decision: eventsFailed,
+              generation: eventsFailed,
+              published: eventsFailed,
+              metrics: metricsFailed,
+              signals: learningFailed,
+            }}
             steps={buildTrace(
               video.video_id,
               video.topic,
@@ -531,8 +580,10 @@ export default async function VideoDetail({
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <Panel title={t.videoDetail.pipeline}>
-          {events.length === 0 ? (
+        <Panel title={t.videoDetail.pipeline} titleFocusId={PIPELINE_HEADING}>
+          {eventsFailed ? (
+            <ErrorState compact message={t.videoDetail.pipelineReadFailed} retryFocusId={PIPELINE_HEADING} />
+          ) : events.length === 0 ? (
             <EmptyState>{t.videoDetail.noPipeline}</EmptyState>
           ) : (
             <ol className="divide-y divide-[var(--color-border)]">
@@ -568,8 +619,10 @@ export default async function VideoDetail({
           )}
         </Panel>
 
-        <Panel title={t.videoDetail.analytics}>
-          {latest === null ? (
+        <Panel title={t.videoDetail.analytics} titleFocusId={ANALYTICS_HEADING}>
+          {metricsFailed ? (
+            <ErrorState compact message={t.videoDetail.analyticsReadFailed} retryFocusId={ANALYTICS_HEADING} />
+          ) : latest === null ? (
             <EmptyState>{t.videoDetail.noAnalytics}</EmptyState>
           ) : (
             <div className="flex flex-col gap-4 p-4">

@@ -1,8 +1,8 @@
--- rollback_0269_film_output_preflight.sql — owner-applied, as one transaction. Puts 0239's film_price and 0166's save_film back
+-- rollback_0269_film_output_preflight.sql — owner-applied, as one transaction. Puts 0264's film_price and 0166's save_film back
 -- byte for byte: the assembly line prices again without asking whether the renderer can make the film's master format and length,
 -- and a paused film is again not editable at all. Quotes, holds, segments and saved resolutions are not touched. Run it before
--- rolling back or replaying 0239 or 0166 (whose own guards refuse 0269's bodies).
--- Idempotent: a body already back at 0239's / 0166's is left alone; a body that is neither that nor 0269's is refused, naming the md5.
+-- rolling back or replaying 0264 or 0166 (whose own guards refuse 0269's bodies).
+-- Idempotent: a body already back at 0264's / 0166's is left alone; a body that is neither that nor 0269's is refused, naming the md5.
 set local lock_timeout = '5s';
 
 do $film_output_rollback$
@@ -13,7 +13,7 @@ declare
 begin
   for r in
     select * from (values
-      ('public.film_price(public.films)', '02016cc4a695a54c5693a5066247269b', 'a7c7cf5335bd350b872b6dfec3868a1e',
+      ('public.film_price(public.films)', '0a290ff6a655cbd2a930257027926892', '85ff1a8832b36d0beee2672c4a7c2229',
        $before$  if rate.unit is null then
     ln := ln || jsonb_build_object('priced', false, 'reason', 'unpriced',
       'detail', 'film assembly has no credit price yet; a platform admin sets film_assembly_minute on the Credits page');$before$,
@@ -59,9 +59,9 @@ declare
   sf oid := 'public.save_film(uuid, integer, jsonb)'::regprocedure;
   r  text;
 begin
-  if (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc where oid = fp) <> '02016cc4a695a54c5693a5066247269b'
+  if (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc where oid = fp) <> '0a290ff6a655cbd2a930257027926892'
      or (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc where oid = sf) <> 'f13523910eb7c9084052ba5fdcc899a6' then
-    raise exception 'rollback 0269 verify: film_price or save_film is not back at 0239''s / 0166''s body';
+    raise exception 'rollback 0269 verify: film_price or save_film is not back at 0264''s / 0166''s body';
   end if;
   if exists (select 1 from pg_proc where oid in (fp, sf)
               and not (prosecdef and 'search_path=public, pg_temp' = any (coalesce(proconfig, '{}')))) then

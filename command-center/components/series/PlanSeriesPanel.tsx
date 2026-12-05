@@ -23,10 +23,9 @@ import {
 } from "@/lib/seriesPlan";
 import { FORMAT_TEMPLATES, TEMPLATE_IDS, allowedOptions, isTemplateId, nearestAllowed, type TemplateId } from "@/lib/seriesTemplates";
 
-export interface PlanChannelOption {
-  channel_id: string;
-  name: string;
-}
+import { SeriesChannelField, type SeriesChannelOption } from "./SeriesChannelField";
+
+export type PlanChannelOption = SeriesChannelOption;
 export interface PlanSeriesOption {
   series_id: string;
   channel_id: string;
@@ -187,24 +186,16 @@ export function PlanSeriesPanel({
           void submit();
         }}
       >
-        <label className={label}>
-          <span className="g2-label">{s.entry.channel}</span>
-          <select
-            className={input}
-            value={channel}
-            disabled={disabled}
-            onChange={(e) => {
-              setChannel(e.target.value);
-              setSeriesId("");
-            }}
-          >
-            {channels.map((c) => (
-              <option key={c.channel_id} value={c.channel_id}>
-                {c.name} ({c.channel_id})
-              </option>
-            ))}
-          </select>
-        </label>
+        <SeriesChannelField
+          label={s.entry.channel}
+          channels={channels}
+          value={channel}
+          disabled={disabled}
+          onChange={(value) => {
+            setChannel(value);
+            setSeriesId("");
+          }}
+        />
         <label className={label}>
           <span className="g2-label">{s.entry.topic}</span>
           <input

@@ -147,14 +147,14 @@ describe("dismissing", () => {
     expect(document.activeElement).toBe(screen.getByRole("button", { name: `Dismiss ${first[0]}` }));
   });
 
-  it("the last card to go leaves focus on the search box when there are files, else on the file picker", async () => {
+  it("the last card to go leaves focus on the visible upload button in an empty library", async () => {
     // Nothing else in the library: the page falls back to its empty state, which has no search box.
-    const { container } = render(withI18n(<MediaLibrary orgId={ORG} initial={lib([up("expired", "late.mov", "upload_window_passed")])} />));
+    render(withI18n(<MediaLibrary orgId={ORG} initial={lib([up("expired", "late.mov", "upload_window_passed")])} />));
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Dismiss late.mov" }));
     });
     await waitFor(() => expect(dismissButtons()).toHaveLength(0));
-    expect(document.activeElement).toBe(container.querySelector('input[type="file"]'));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: en.media.upload }));
     expect(document.activeElement).not.toBe(document.body);
   });
 
@@ -194,22 +194,44 @@ describe("dismissing", () => {
     await act(async () => {
       fireEvent.click(b);
     });
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(tm.errors.not_dismissable));
+    const card = container.querySelector<HTMLElement>("[data-upload-status='rejected']")!;
+    const alert = await within(card).findByRole("alert");
+    expect(alert.textContent).toBe(tm.errors.not_dismissable);
+    expect(b.getAttribute("aria-describedby")).toBe(alert.id);
     expect(container.querySelectorAll("[data-upload-status]")).toHaveLength(1);
     expect(document.activeElement).toBe(b);
     expect(b.getAttribute("aria-disabled")).not.toBe("true");
   });
 
   it("a lost connection keeps the card and says the connection failed", async () => {
+    const row = up("rejected", "empty.png", "empty");
     fetchMock.mockImplementation((url: string) =>
-      String(url).endsWith("/dismiss") ? Promise.reject(new Error("offline")) : json(lib([up("rejected", "empty.png", "empty")])),
+      String(url).endsWith("/dismiss") ? Promise.reject(new Error("offline")) : json(lib([row])),
     );
-    render(withI18n(<MediaLibrary orgId={ORG} initial={lib([up("rejected", "empty.png", "empty")])} />));
+    render(withI18n(<MediaLibrary orgId={ORG} initial={lib([row])} />));
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Dismiss empty.png" }));
     });
     await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(tm.errors.network));
     expect(screen.getByText("empty.png")).toBeTruthy();
+  });
+
+  it("preserves focus when the user moves to search during a dismissal", async () => {
+    let finish!: (response: Response) => void;
+    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => { finish = resolve; }));
+    render(withI18n(<MediaLibrary orgId={ORG} initial={lib([
+      up("rejected", "empty.png", "empty"),
+      up("expired", "late.mov", "upload_window_passed"),
+    ])} />));
+    const trigger = screen.getByRole("button", { name: "Dismiss empty.png" });
+    const search = screen.getByRole("searchbox");
+    trigger.focus();
+    fireEvent.click(trigger);
+    expect(document.activeElement).toBe(trigger);
+    search.focus();
+    await act(async () => { finish(await json({ ok: true })); });
+    expect(screen.queryByRole("button", { name: "Dismiss empty.png" })).toBeNull();
+    expect(document.activeElement).toBe(search);
   });
 
   it("a card the server no longer knows leaves the list instead of staying stuck", async () => {
@@ -233,6 +255,7 @@ describe("dismissing", () => {
     });
     expect(first.textContent).toBe(tm.dismissing);
     expect(first.getAttribute("aria-disabled")).toBe("true");
+    expect(first.getAttribute("aria-busy")).toBe("true");
     expect(second.getAttribute("aria-disabled")).toBe("true");
     await act(async () => {
       fireEvent.click(first);
@@ -247,10 +270,11 @@ describe("dismissing", () => {
 });
 
 describe("a read that was already running", () => {
-  it("cannot bring a dismissed card back when it lands afterwards", async () => {
+  it("keeps the rest of an in-flight read without returning a dismissed card", async () => {
     const a = up("rejected", "empty.png", "empty");
     const b = up("rejected", "other.png", "empty");
-    // The page's own read (the 5-minute re-sign timer) is slow and still has both cards in it.
+    const c = up("expired", "arrived.png", "upload_window_passed");
+    // The re-sign read still has the first card as well as a newly visible one.
     let landStale!: (r: Response) => void;
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     try {
@@ -269,10 +293,11 @@ describe("a read that was already running", () => {
       await waitFor(() => expect(screen.queryByText("empty.png")).toBeNull());
 
       await act(async () => {
-        landStale(new Response(JSON.stringify(lib([a, b])), { status: 200 }));
+        landStale(new Response(JSON.stringify(lib([a, b, c])), { status: 200 }));
       });
       expect(screen.queryByText("empty.png")).toBeNull();
       expect(screen.getByText("other.png")).toBeTruthy();
+      expect(screen.getByText("arrived.png")).toBeTruthy();
     } finally {
       vi.useRealTimers();
     }

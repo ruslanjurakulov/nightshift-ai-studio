@@ -1,14 +1,14 @@
 import { ownerToolHref } from "@/lib/owner-console/tool-routes";
 import {
-  ArrowUpRight, BellRing, Clock3, CreditCard, DatabaseBackup, KeyRound, LockKeyhole,
+  BellRing, Clock3, CreditCard, DatabaseBackup, KeyRound, LockKeyhole,
   ScrollText, Shield, ShieldAlert, ShieldCheck, UserCheck, UserRoundX, Users,
 } from "lucide-react";
-import Link from "next/link";
 import { ErrorState } from "@/components/ReadError";
 import { PresentToggle } from "@/components/owner-analytics/Controls";
 import { Count, Kpi, Kpis, Tag } from "@/components/owner-console/OwnerFacts";
 import { OwnerAuditTrend } from "@/components/owner-console/OwnerAuditTrend";
 import { OwnerDetails, OwnerPage, OwnerTools } from "@/components/owner-console/OwnerPage";
+import { OwnerToolLink } from "@/components/owner-console/OwnerToolLink";
 import { OwnerReadout } from "@/components/owner-console/OwnerReadout";
 import { OwnerSecurityEvents } from "@/components/owner-console/OwnerSecurityEvents";
 import { OwnerSecurityPanel } from "@/components/security/OwnerSecurityPanel";
@@ -28,6 +28,8 @@ import "@/app/(app)/[channel]/owner-analytics/owner-analytics.css";
 import "../../(app)/app-pages-g5.css";
 
 export const dynamic = "force-dynamic";
+
+const AUDIT_HEADING_ID = "owner-audit-trail-heading";
 
 export default async function OwnerConsoleSettings() {
   await requireOwnerConsole();
@@ -62,8 +64,8 @@ export default async function OwnerConsoleSettings() {
     { label: d.sessionGate, state: gate ? data?.caller.passes ?? null : null, enabledLabel: d.passesGate, disabledLabel: d.failsGate },
   ];
   const tones = { critical: "fail", warning: "warn", notice: undefined, info: undefined } as const;
-  const auditLink = <Link className="oc-tool" href={ownerToolHref("/audit")} prefetch={false}>{c.tools.audit}<ArrowUpRight size={14} aria-hidden /></Link>;
-  const securityLink = <Link className="oc-tool" href={ownerToolHref("/security")} prefetch={false}>{c.tools.security}<ArrowUpRight size={14} aria-hidden /></Link>;
+  const auditLink = <OwnerToolLink opening={f.openingTool} href={ownerToolHref("/audit")} prefetch={false} label={c.tools.audit} />;
+  const securityLink = <OwnerToolLink opening={f.openingTool} href={ownerToolHref("/security")} prefetch={false} label={c.tools.security} />;
   const unavailableFeed = !enabled ? d.off : events?.state === "unsupported" ? s.unsupported : s.eventsFailed;
 
   function alertRows(rows: OwnerSecurityTrailRow[] | undefined, empty: string) {
@@ -129,7 +131,7 @@ export default async function OwnerConsoleSettings() {
 
           <section className="oc-card oc-audit-card oc-security-trail" data-present={present || undefined}>
             <div className="oc-chart-head">
-              <h2 className="oc-h2"><ScrollText size={17} aria-hidden />{d.auditTrail}</h2>
+              <h2 className="oc-h2" id={AUDIT_HEADING_ID} tabIndex={-1}><ScrollText size={17} aria-hidden />{d.auditTrail}</h2>
               {auditLink}
             </div>
             {trail ? (
@@ -141,10 +143,21 @@ export default async function OwnerConsoleSettings() {
             ) : !enabled || events?.state === "unsupported" ? (
               <p className="oc-note" role="status">{unavailableFeed}</p>
             ) : (
-              <ErrorState compact message={unavailableFeed} />
+              <ErrorState compact message={unavailableFeed} retryFocusId={AUDIT_HEADING_ID} />
             )}
           </section>
         </div>
+
+        {daily && trail && (
+          <div className="oc-dashboard-grid oc-security-charts">
+            <OwnerAuditTrend points={daily} d={d} locale={locale} />
+            <OwnerReadout layout="ring" title={d.severityMix} f={f} format={count}
+              items={SECURITY_SEVERITIES.map((severity) => ({ label: s.severity[severity], count: trail.counts[severity], tone: tones[severity] }))}
+            >
+              <p className="oc-note">{fill(d.sample, { limit: count(SECURITY_EVENT_LIMIT) })}</p>
+            </OwnerReadout>
+          </div>
+        )}
 
         <div className="oc-dashboard-grid oc-security-review">
           <OwnerReadout title={d.roleOverview} layout="ring" f={f} format={count}
@@ -157,12 +170,12 @@ export default async function OwnerConsoleSettings() {
           <section className="oc-card oc-security-alerts">
             <div className="oc-chart-head"><h2 className="oc-h2"><ShieldAlert size={16} aria-hidden />{d.suspiciousActivity}</h2></div>
             {alertRows(alerts?.suspicious, d.noAlerts)}
-            <Link className="oc-tool oc-security-card-link" href={ownerToolHref("/audit")} prefetch={false}>{c.tools.audit}<ArrowUpRight size={14} aria-hidden /></Link>
+            <OwnerToolLink opening={f.openingTool} className="oc-tool oc-security-card-link" href={ownerToolHref("/audit")} prefetch={false} label={c.tools.audit} />
           </section>
           <section className="oc-card oc-security-alerts oc-security-billing">
             <div className="oc-chart-head"><h2 className="oc-h2"><CreditCard size={16} aria-hidden />{d.billingRisk}</h2></div>
             {alertRows(alerts?.billing, d.noBillingAlerts)}
-            <Link className="oc-tool oc-security-card-link" href="/owner/subscriptions">{c.sections.subscriptions.title}<ArrowUpRight size={14} aria-hidden /></Link>
+            <OwnerToolLink opening={f.openingTool} className="oc-tool oc-security-card-link" href="/owner/subscriptions" label={c.sections.subscriptions.title} />
           </section>
         </div>
 
@@ -182,16 +195,6 @@ export default async function OwnerConsoleSettings() {
           </dl>
         </section>
 
-        {daily && trail && (
-          <OwnerDetails label={d.eventAnalytics}>
-            <div className="oc-dashboard-grid oc-security-charts">
-              <OwnerAuditTrend points={daily} d={d} locale={locale} />
-              <OwnerReadout layout="ring" title={d.severityMix} f={f} format={count}
-                items={SECURITY_SEVERITIES.map((severity) => ({ label: s.severity[severity], count: trail.counts[severity], tone: tones[severity] }))}
-              />
-            </div>
-          </OwnerDetails>
-        )}
         {security && (
           <OwnerDetails label={s.title}>
             <OwnerSecurityPanel state={security.state} security={data && present ? { ...data, admins: [] } : data} hideAdminList={present} />

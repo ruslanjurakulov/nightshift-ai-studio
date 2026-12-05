@@ -372,6 +372,7 @@ export function OwnerAssistant({
         title: a.ai,
         newChat: a.newChat,
         greeting,
+        greetingSub: a.greetingSub,
         label: a.label,
         placeholder: a.placeholder,
         send: a.ask,
