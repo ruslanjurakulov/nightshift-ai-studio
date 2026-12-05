@@ -8,7 +8,7 @@ import type { TrendRange } from "@/lib/owner-console/trend";
 import { customerGrowth, customerPurchases } from "@/lib/owner-console/customers";
 import { modelActivity, providerSpendActivity, type ModelActivity, type ProviderSpendActivity } from "@/lib/owner-console/models";
 import { paymentActivity, recurringRevenueSeries, type PaymentActivityData } from "@/lib/owner-console/payments";
-import { presentMode, readJobs, readMoney, readPeople, readSpend } from "@/lib/server/owner-analytics";
+import { presentMode, readJobs, readMoney, readPeople, readSpend, secondFactorAsked } from "@/lib/server/owner-analytics";
 import { buildOwnerFacts, OwnerOnlyError, SecondFactorRequiredError, type OwnerFacts } from "@/lib/server/owner-brain-facts";
 import { readProviderProbeLatencies, type ProviderProbeLatency } from "@/lib/server/owner-infrastructure";
 
@@ -44,6 +44,12 @@ export type FactsLoad =
     }
   | { ok: false; kind: "second_factor" | "failed" };
 
+/**
+ * buildOwnerFacts() asked admin_aal_ok() first, but the database's window can close between that and a chart's read (0286 gates
+ * the reads themselves): a refused read is the second-factor page, never a chart quietly left out.
+ */
+const SECOND_FACTOR: FactsLoad = { ok: false, kind: "second_factor" };
+
 export async function loadOwnerFacts({
   trend,
   range = "30d",
@@ -61,6 +67,7 @@ export async function loadOwnerFacts({
         readPeople(),
         readMoney(HISTORY_FROM, new Date(asOf.getTime() + 86_400_000).toISOString()),
       ]);
+      if (secondFactorAsked(people, money)) return SECOND_FACTOR;
       return {
         ok: true,
         facts,
@@ -75,6 +82,7 @@ export async function loadOwnerFacts({
         readJobs(calendar.from, calendar.to),
         readProviderProbeLatencies(),
       ]);
+      if (secondFactorAsked(jobs)) return SECOND_FACTOR;
       return {
         ok: true,
         facts,
@@ -91,6 +99,7 @@ export async function loadOwnerFacts({
         readJobs(calendar.from, calendar.to),
         readSpend(calendar.from, calendar.to),
       ]);
+      if (secondFactorAsked(jobs, spend)) return SECOND_FACTOR;
       return {
         ok: true,
         facts,
@@ -109,6 +118,7 @@ export async function loadOwnerFacts({
           : readMoney(HISTORY_FROM, new Date(asOf.getTime() + 86_400_000).toISOString()),
         readSpend(calendar.from, period.to),
       ]);
+      if (secondFactorAsked(money, spend)) return SECOND_FACTOR;
       const moneyRows = money?.ok && !money.truncated ? money.data : null;
       const spendRows = spend.ok && !spend.truncated ? spend.data : null;
       return {
@@ -126,6 +136,7 @@ export async function loadOwnerFacts({
     if (facts.revenue.state === "unknown" || facts.revenue.value.truncated) return { ok: true, facts, period: trend === "payments" ? period : undefined };
     // The KPI calculation and the chart share the same cached read after the second-factor check.
     const money = await readMoney(HISTORY_FROM, new Date(asOf.getTime() + 86_400_000).toISOString());
+    if (secondFactorAsked(money)) return SECOND_FACTOR;
     if (!money.ok || money.truncated) return { ok: true, facts, period: trend === "payments" ? period : undefined };
     const revenueTrend = moneySeries(money.data, period);
     if (trend === "payments") {

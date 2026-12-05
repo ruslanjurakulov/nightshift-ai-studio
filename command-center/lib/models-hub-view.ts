@@ -15,8 +15,12 @@ import type { RunwayStatus } from "@/lib/owner-analytics/runway";
 import type { PriceHistoryEntry } from "@/lib/owner-reads";
 import type { CreditPrice } from "@/lib/credits";
 
-/** One read behind a section. `failed` = it was asked and did not answer; `missing` = its migration is not on this database. */
-export type SectionRead = "ok" | "failed" | "missing";
+/**
+ * One read behind a section. `failed` = it was asked and did not answer; `missing` = its migration is not on this database;
+ * `second_factor` = the database refused this session for its second factor (0286: balances and model activity), so the page
+ * asks for the code rather than calling it a fault.
+ */
+export type SectionRead = "ok" | "failed" | "missing" | "second_factor";
 
 /**
  * The hub's sale state: the catalog's (fromAdminRow), plus `price_unknown`. The database sells only a model with a price, so
