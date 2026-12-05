@@ -11,7 +11,7 @@
 --     (model_vendor_balance_state, provider_balance_state, provider_balance_alert, vendor_balance_stop_unsent): dropping them would
 --     make that function fail with 42883 on its next call (plpgsql keeps no dependency on a function it calls).
 -- The body that remains is the one 0273 patched: 0228's creative_price (with 0265's and 0272's hunks where they were applied),
--- 0124's advance_creative_job, 0192's api_creative_refusal and 0226's start_workflow_run, byte for byte.
+-- 0124's advance_creative_job, 0192's api_creative_refusal and start_workflow_run (0266's, or 0226's), byte for byte.
 -- KEPT on purpose: public.provider_balance_floors (the owner's floors) and creative_jobs.vendor_balance_state (what was recorded on
 -- the jobs made while 0273 was on). Neither is read by anything once the functions are gone, and applying 0273 again picks both up.
 -- The alert_events rows 0273 wrote stay: alerts are a record.

@@ -670,7 +670,7 @@ SIGS = {
     "public.creative_price(uuid, text, text, jsonb)": (sec_db.CREATIVE_PRICE_0228, sec_db.CREATIVE_PRICE_0273),
     "public.advance_creative_job(uuid, text, text, text, jsonb)": (sec_db.ADVANCE_CREATIVE_JOB_0124, sec_db.ADVANCE_CREATIVE_JOB_0273),
     "public.api_creative_refusal(text, text, text)": (sec_db.API_CREATIVE_REFUSAL_0192, sec_db.API_CREATIVE_REFUSAL_0273),
-    "public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)": (sec_db.START_WORKFLOW_RUN_0226, sec_db.START_WORKFLOW_RUN_0273),
+    "public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)": (sec_db.START_WORKFLOW_RUN_0266, sec_db.START_WORKFLOW_RUN_0273),
 }
 CP = "public.creative_price(uuid, text, text, jsonb)"
 GATE_BLOCK = ("  if not public.model_is_available(mdl) then\n    perform public.creative_refuse('model_temporarily_off',\n"

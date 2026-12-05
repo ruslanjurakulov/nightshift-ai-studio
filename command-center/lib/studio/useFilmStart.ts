@@ -46,9 +46,11 @@ export type FilmStartState =
 
 /**
  * What the person can do about a refusal. `requote`: ask for a new price (the old quote is spent). `fix_and_requote`: change the
- * project first. `wait`: the server's state, try again later. `support`: not the person's to fix. `none`: nothing on this screen helps.
+ * project first. `wait`: the server's state, try again later. `retry`: the quote is still good, so the key asks to confirm the same
+ * quote again (a new press, a new idempotency key; nothing was held). `support`: not the person's to fix. `none`: nothing on this
+ * screen helps.
  */
-export type StartRemedy = "add_credits" | "plans" | "requote" | "fix_and_requote" | "wait" | "support" | "sign_in" | "none";
+export type StartRemedy = "add_credits" | "plans" | "requote" | "fix_and_requote" | "wait" | "retry" | "support" | "sign_in" | "none";
 
 /**
  * Every word the start and quote paths can answer (start_film, quote_film, film_price, film_precheck, film_check_model, creative_price
@@ -104,6 +106,11 @@ export const START_REMEDIES: Readonly<Record<string, StartRemedy>> = {
   sound_option_unused: "fix_and_requote",
   // 0264 (rule 6): a sound option on a model whose sound is inside its one price; the person removes the option.
   sound_option_not_offered: "fix_and_requote",
+  // 0266: start_film could not confirm the visitor's country. The quote is still good: turn off a VPN or proxy, reload, try again.
+  country_unverified: "retry",
+  // 0266: a model of the project may not be used in the visitor's country. A project's models are chosen when the film is planned, and
+  // no new price helps: nothing on this screen does but the support link (FilmCreateButton), and nothing is swapped (rule 4).
+  country_blocked: "none",
   limit_reached: "wait",
   rate_limited: "wait",
   rate_limit_unavailable: "wait",
@@ -525,7 +532,8 @@ export function useFilmStart({
     else if (s.at === "network_error") void send(s.quote);
     else if (s.at === "session_expired") {
       if (resumeRef.current) void (s.resume.kind === "start" ? send(s.resume.quote) : askAgain(s.resume.from));
-    } else if (s.at === "refused" && s.remedy !== "none" && s.remedy !== "sign_in") void askAgain(s.quote);
+    } else if (s.at === "refused" && s.remedy === "retry") setState({ at: "confirming", quote: s.quote, change: null });
+    else if (s.at === "refused" && s.remedy !== "none" && s.remedy !== "sign_in") void askAgain(s.quote);
     else if (s.at === "requote_failed" && s.remedy !== "none") void askAgain(s.from);
   }, [starter, send, askAgain, setState]);
 

@@ -365,10 +365,15 @@ def test_the_lab_takes_0265_off_with_the_chain_and_puts_it_back_last(conn, sc):
         assert _md5_conn(conn) == sec_db.CREATIVE_PRICE_LIVE
     for name in ("ON_0156", "ON_0139", "ON_0125", "ON_0124"):
         seq = list(getattr(sec_db, name))
-        # 0285 (on 0273's reader) is last of all, 0273 (the vendor balance guard) before it; before that 0265, or 0265 then 0264 (on
-        # 0239's film_price and film_save_scenes; it names nothing of 0265's).
-        assert seq[-1] == sec_db.MIGRATION_0285.name and seq[-2] == sec_db.MIGRATION_0273.name, name
-        assert seq[-3] == sec_db.MIGRATION_0265.name or seq[-4:-2] == [sec_db.MIGRATION_0265.name, sec_db.MIGRATION_0264.name], name
+        # 0265 is put back after every file on 0228's creative_price; only 0266 (the country carry), 0277 (Film's ByteDance
+        # check) and 0273 (the vendor balance guard, one marked hunk by anchor, last of all) follow it, in that order.
+        # 0264 (on 0239's film_price) comes right before it.
+        after = seq[seq.index(sec_db.MIGRATION_0265.name) + 1:]
+        # 0285 (the channel pipeline's gate, on 0273's reader) follows 0273, last of all.
+        assert after == [f for f in ("0266_geo_claim_carry.sql", "0277_film_no_bytedance.sql", sec_db.MIGRATION_0273.name,
+                                     sec_db.MIGRATION_0285.name) if f in after], (name, after)
+        assert seq[-2:] == [sec_db.MIGRATION_0273.name, sec_db.MIGRATION_0285.name], name
+        assert seq.index(sec_db.MIGRATION_0264.name) < seq.index(sec_db.MIGRATION_0265.name), name
         assert seq.index("0228_music_per_request_price.sql") < seq.index(sec_db.MIGRATION_0265.name), name
 
 
